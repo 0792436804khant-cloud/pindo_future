@@ -45,7 +45,7 @@ class _AttendanceExcelSheetModalState extends State<AttendanceExcelSheetModal> {
 
   bool _isLoading = true;
   bool _isSaving = false;
-  bool _isTableView = false; // Default: List Roster View divided by paid sessions cycle
+  bool _isTableView = true; // Default: Excel Grid Table matching structured register
   String? _error;
 
   int _includedSessionsCount = 8;
@@ -232,12 +232,12 @@ class _AttendanceExcelSheetModalState extends State<AttendanceExcelSheetModal> {
     }
   }
 
-  Future<void> _showAddSessionDialog() async {
+  Future<void> _showAddSessionDialog({String? initialLabel}) async {
     final now = DateTime.now();
     DateTime pickedDate = now.add(const Duration(days: 1));
     TimeOfDay pickedTime = const TimeOfDay(hour: 18, minute: 0);
     String selectedCategory = 'regular';
-    final labelCtrl = TextEditingController(text: 'الحصة ${_sessions.length + 1}');
+    final labelCtrl = TextEditingController(text: initialLabel ?? 'الحصة ${_sessions.length + 1}');
     final extraPriceCtrl = TextEditingController(
       text: _extraSessionPriceDzd > 0 ? _extraSessionPriceDzd.toStringAsFixed(0) : '500',
     );
@@ -635,7 +635,7 @@ class _AttendanceExcelSheetModalState extends State<AttendanceExcelSheetModal> {
                         color: _brightCyan,
                       ),
                       label: Text(
-                        _isTableView ? 'عرض القائمة' : 'جدول Excel',
+                        _isTableView ? 'عرض البطاقات' : 'جدول Excel',
                         style: const TextStyle(fontSize: 11, color: Colors.white),
                       ),
                       style: OutlinedButton.styleFrom(
@@ -721,9 +721,9 @@ class _AttendanceExcelSheetModalState extends State<AttendanceExcelSheetModal> {
                       ? Center(child: Text(_error!, style: const TextStyle(color: Colors.redAccent, fontSize: 13)))
                       : _students.isEmpty
                           ? _buildNoStudentsState()
-                          : _sessions.isEmpty
-                              ? _buildNoSessionsYetState()
-                              : (_isTableView ? _buildExcelTableView() : _buildSegmentedRosterListView()),
+                          : (_isTableView
+                              ? _buildExcelTableView()
+                              : (_sessions.isEmpty ? _buildNoSessionsYetState() : _buildSegmentedRosterListView())),
             ),
 
             const SizedBox(height: 12),
@@ -1051,145 +1051,377 @@ class _AttendanceExcelSheetModalState extends State<AttendanceExcelSheetModal> {
   }
 
   Widget _buildExcelTableView() {
+    // Build ordered column slots: all scheduled regular sessions + remaining paid slots up to full cycle(s), then extra sessions
+    final regular = _regularSessions;
+    final extra = _extraSessions;
+    final totalRegularCycles = regular.isEmpty ? 1 : ((regular.length - 1) ~/ _includedSessionsCount) + 1;
+    final totalRegularSlots = totalRegularCycles * _includedSessionsCount;
+
+    final List<Map<String, dynamic>> columnsMeta = [];
+    for (int i = 0; i < totalRegularSlots; i++) {
+      if (i < regular.length) {
+        columnsMeta.add({
+          'isScheduled': true,
+          'slotNumber': i + 1,
+          'cycleIndex': (i ~/ _includedSessionsCount) + 1,
+          'session': regular[i],
+        });
+      } else {
+        columnsMeta.add({
+          'isScheduled': false,
+          'slotNumber': i + 1,
+          'cycleIndex': (i ~/ _includedSessionsCount) + 1,
+          'session': null,
+        });
+      }
+    }
+    for (final ex in extra) {
+      columnsMeta.add({
+        'isScheduled': true,
+        'slotNumber': null,
+        'cycleIndex': null,
+        'session': ex,
+      });
+    }
+
+    int countAbsencesForSession(int sessionId) {
+      int absent = 0;
+      for (final st in _students) {
+        final sId = st['student_id'] as int;
+        if (_recordsMap['${sId}_$sessionId'] == 'A') absent++;
+      }
+      return absent;
+    }
+
+    int countAbsencesForStudent(int studentId) {
+      int absent = 0;
+      for (final s in _sessions) {
+        final sId = s['id'] as int;
+        if (_recordsMap['${studentId}_$sId'] == 'A') absent++;
+      }
+      return absent;
+    }
+
+    final int grandTotalAbsences = _students.fold<int>(
+      0,
+      (sum, st) => sum + countAbsencesForStudent(st['student_id'] as int),
+    );
+
+    final Map<int, TableColumnWidth> colWidths = {
+      0: const FixedColumnWidth(44), // #
+      1: const FixedColumnWidth(165), // اسم الطالب
+    };
+    for (int c = 0; c < columnsMeta.length; c++) {
+      colWidths[2 + c] = const FixedColumnWidth(96);
+    }
+    colWidths[2 + columnsMeta.length] = const FixedColumnWidth(72); // الغيابات
+    colWidths[3 + columnsMeta.length] = const FixedColumnWidth(84); // الالتزام
+    colWidths[4 + columnsMeta.length] = const FixedColumnWidth(115); // ملاحظات
+
+    Widget excelCell({
+      required Widget child,
+      Color? bg,
+      EdgeInsets padding = const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+      Alignment alignment = Alignment.center,
+    }) {
+      return Container(
+        color: bg,
+        padding: padding,
+        alignment: alignment,
+        child: child,
+      );
+    }
+
     return Container(
       decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.3),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.white12),
+        color: const Color(0xFF090F1E),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.white24),
       ),
+      clipBehavior: Clip.antiAlias,
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: SingleChildScrollView(
           scrollDirection: Axis.vertical,
-          child: DataTable(
-            headingRowColor: WidgetStateProperty.all(
-              _electricPurple.withValues(alpha: 0.25),
-            ),
-            dataRowColor: WidgetStateProperty.resolveWith((_) => Colors.transparent),
-            columnSpacing: 16,
-            horizontalMargin: 14,
-            columns: [
-              const DataColumn(
-                label: Text('#', style: TextStyle(color: _brightCyan, fontWeight: FontWeight.bold, fontSize: 13)),
-              ),
-              const DataColumn(
-                label: Text('اسم الطالب', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
-              ),
-              const DataColumn(
-                label: Text('الرصيد', style: TextStyle(color: Color(0xFF34D399), fontWeight: FontWeight.bold, fontSize: 12)),
-              ),
-              ..._sessions.map(
-                (s) => DataColumn(
-                  label: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            '${s['label']} • ${_cycleLabel(s)}',
-                            style: const TextStyle(color: _brightCyan, fontWeight: FontWeight.w600, fontSize: 11.5),
-                          ),
-                          Text(
-                            '${s['session_date']} (${s['time_formatted'] ?? '18:00'})',
-                            style: const TextStyle(color: Colors.white54, fontSize: 10),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(width: 4),
-                      InkWell(
-                        onTap: () => _deleteSession(s['id'] as int, s['label'].toString()),
-                        child: const Icon(Icons.close_rounded, color: Colors.redAccent, size: 14),
-                      ),
-                    ],
+          child: Table(
+            columnWidths: colWidths,
+            defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+            border: TableBorder.all(color: Colors.white.withValues(alpha: 0.16), width: 1),
+            children: [
+              // Row 1: Summary Row — "عدد الغائبين" per session & total (matches Excel sheet structure)
+              TableRow(
+                decoration: BoxDecoration(color: const Color(0xFF10B981).withValues(alpha: 0.16)),
+                children: [
+                  excelCell(
+                    child: const Text('∑', style: TextStyle(color: Color(0xFF34D399), fontWeight: FontWeight.bold, fontSize: 13)),
                   ),
-                ),
-              ),
-              const DataColumn(
-                label: Text('نسبة الالتزام', style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold, fontSize: 12)),
-              ),
-            ],
-            rows: List.generate(_students.length, (studentIdx) {
-              final student = _students[studentIdx];
-              final studentId = student['student_id'] as int;
-              final studentName = student['name'].toString();
-              final quota = student['sessions_quota'] is num ? (student['sessions_quota'] as num).toInt() : _includedSessionsCount;
-              final attended = student['sessions_attended'] is num ? (student['sessions_attended'] as num).toInt() : 0;
-              final rate = _calculateAttendanceRate(studentId);
-
-              return DataRow(
-                cells: [
-                  DataCell(
-                    Container(
-                      width: 26,
-                      height: 26,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: _electricPurple.withValues(alpha: 0.35),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: _brightCyan.withValues(alpha: 0.4)),
-                      ),
+                  excelCell(
+                    alignment: Alignment.centerRight,
+                    child: const Text(
+                      'عدد الغائبين',
+                      style: TextStyle(color: Color(0xFF6EE7B7), fontWeight: FontWeight.bold, fontSize: 12.5),
+                    ),
+                  ),
+                  ...columnsMeta.map((meta) {
+                    final s = meta['session'] as Map<String, dynamic>?;
+                    if (s == null) {
+                      return excelCell(
+                        child: const Text('—', style: TextStyle(color: Colors.white30, fontSize: 11)),
+                      );
+                    }
+                    final absentCount = countAbsencesForSession(s['id'] as int);
+                    final isHigh = absentCount >= 3;
+                    return excelCell(
+                      bg: isHigh ? Colors.red.withValues(alpha: 0.28) : null,
                       child: Text(
-                        '${studentIdx + 1}',
-                        style: const TextStyle(color: _brightCyan, fontSize: 12, fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                  ),
-                  DataCell(
-                    Text(
-                      studentName,
-                      style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                  DataCell(
-                    Text(
-                      '$attended/$quota',
-                      style: TextStyle(
-                        color: attended >= quota ? Colors.amber : const Color(0xFF34D399),
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                  ..._sessions.map((s) {
-                    final sessionId = s['id'] as int;
-                    final status = _recordsMap['${studentId}_$sessionId'] ?? 'P';
-                    return DataCell(
-                      InkWell(
-                        onTap: () => _cycleStatus(studentId, sessionId),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: _getStatusBg(status),
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: Colors.white10),
-                          ),
-                          child: Text(_getStatusSymbol(status), style: const TextStyle(fontSize: 14)),
+                        '$absentCount',
+                        style: TextStyle(
+                          color: isHigh ? const Color(0xFFFCA5A5) : Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
                         ),
                       ),
                     );
                   }),
-                  DataCell(
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: rate >= 80 ? Colors.green.withValues(alpha: 0.15) : Colors.orange.withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(8),
+                  excelCell(
+                    bg: grandTotalAbsences > 0 ? const Color(0xFF0F766E).withValues(alpha: 0.5) : null,
+                    child: Text(
+                      '$grandTotalAbsences',
+                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
+                    ),
+                  ),
+                  excelCell(
+                    child: Text(
+                      '${_students.length} تلميذ',
+                      style: const TextStyle(color: _brightCyan, fontWeight: FontWeight.bold, fontSize: 11),
+                    ),
+                  ),
+                  excelCell(
+                    child: Text(
+                      'دورة $_includedSessionsCount حصص',
+                      style: const TextStyle(color: Colors.white70, fontSize: 10.5, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ],
+              ),
+
+              // Row 2: Column Headers (اسم الطالب + Paid Session Columns 1..N sorted chronologically + الغيابات + ملاحظات)
+              TableRow(
+                decoration: BoxDecoration(color: const Color(0xFF0E4D64).withValues(alpha: 0.72)),
+                children: [
+                  excelCell(
+                    child: const Text('#', style: TextStyle(color: _brightCyan, fontWeight: FontWeight.bold, fontSize: 12.5)),
+                  ),
+                  excelCell(
+                    alignment: Alignment.centerRight,
+                    child: const Text('اسم الطالب', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
+                  ),
+                  ...columnsMeta.map((meta) {
+                    final s = meta['session'] as Map<String, dynamic>?;
+                    final slotNum = meta['slotNumber'] as int?;
+                    final cycleIndex = meta['cycleIndex'] as int?;
+                    if (s == null) {
+                      return InkWell(
+                        onTap: () => _showAddSessionDialog(initialLabel: 'الحصة $slotNum'),
+                        child: excelCell(
+                          bg: Colors.white.withValues(alpha: 0.04),
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 7),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                'حصة $slotNum',
+                                style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.bold, fontSize: 11),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                '+ تعيين (دورة $cycleIndex)',
+                                style: const TextStyle(color: _brightCyan, fontSize: 9.5),
+                                textAlign: TextAlign.center,
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    }
+
+                    final isExtra = (s['session_category'] ?? 'regular') != 'regular';
+                    final titleColor = isExtra ? Colors.amberAccent : _brightCyan;
+                    return excelCell(
+                      bg: isExtra ? Colors.amber.withValues(alpha: 0.10) : null,
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  slotNum != null ? 'ح$slotNum • ${s['label']}' : s['label'].toString(),
+                                  style: TextStyle(color: titleColor, fontWeight: FontWeight.bold, fontSize: 10.5),
+                                  textAlign: TextAlign.center,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              InkWell(
+                                onTap: () => _deleteSession(s['id'] as int, s['label'].toString()),
+                                child: const Icon(Icons.close, size: 13, color: Colors.redAccent),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${s['session_date']}',
+                            style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w600),
+                          ),
+                          Text(
+                            '${s['time_formatted'] ?? '18:00'} • ${_cycleLabel(s)}',
+                            style: const TextStyle(color: Colors.white70, fontSize: 9),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
                       ),
+                    );
+                  }),
+                  excelCell(
+                    child: const Text('الغيابات', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12)),
+                  ),
+                  excelCell(
+                    child: const Text('الالتزام', style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold, fontSize: 12)),
+                  ),
+                  excelCell(
+                    child: const Text('ملاحظات', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12)),
+                  ),
+                ],
+              ),
+
+              // Student Data Rows (real students 1..N)
+              ...List.generate(_students.length, (studentIdx) {
+                final student = _students[studentIdx];
+                final studentId = student['student_id'] as int;
+                final studentName = student['name'].toString();
+                final quota = student['sessions_quota'] is num
+                    ? (student['sessions_quota'] as num).toInt()
+                    : _includedSessionsCount;
+                final attended = student['sessions_attended'] is num
+                    ? (student['sessions_attended'] as num).toInt()
+                    : 0;
+                final absences = countAbsencesForStudent(studentId);
+                final rate = _calculateAttendanceRate(studentId);
+                final hasWarning = absences >= 3;
+                final quotaExhausted = attended >= quota;
+                final rowTint = studentIdx.isEven
+                    ? Colors.white.withValues(alpha: 0.02)
+                    : const Color(0xFF0F172A).withValues(alpha: 0.7);
+
+                String noteText = 'مواظب ✅';
+                Color noteColor = const Color(0xFF34D399);
+                Color? noteBg;
+                if (hasWarning) {
+                  noteText = 'إنذار ⚠️';
+                  noteColor = const Color(0xFFFCA5A5);
+                  noteBg = Colors.red.withValues(alpha: 0.22);
+                } else if (quotaExhausted) {
+                  noteText = 'يحتاج تجديد';
+                  noteColor = Colors.amberAccent;
+                  noteBg = Colors.amber.withValues(alpha: 0.16);
+                }
+
+                return TableRow(
+                  decoration: BoxDecoration(color: rowTint),
+                  children: [
+                    excelCell(
+                      child: Text(
+                        '${studentIdx + 1}',
+                        style: const TextStyle(color: _brightCyan, fontWeight: FontWeight.bold, fontSize: 12.5),
+                      ),
+                    ),
+                    excelCell(
+                      alignment: Alignment.centerRight,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            studentName,
+                            style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.bold),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          Text(
+                            'الرصيد: $attended / $quota حصص',
+                            style: TextStyle(
+                              color: quotaExhausted ? Colors.amberAccent : const Color(0xFF6EE7B7),
+                              fontSize: 10,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    ...columnsMeta.map((meta) {
+                      final s = meta['session'] as Map<String, dynamic>?;
+                      final slotNum = meta['slotNumber'] as int?;
+                      if (s == null) {
+                        return InkWell(
+                          onTap: () => _showAddSessionDialog(initialLabel: 'الحصة $slotNum'),
+                          child: excelCell(
+                            child: const Text('—', style: TextStyle(color: Colors.white24, fontSize: 13)),
+                          ),
+                        );
+                      }
+
+                      final sessionId = s['id'] as int;
+                      final status = _recordsMap['${studentId}_$sessionId'] ?? 'P';
+                      final statusText = status == 'A' ? '0 🔴' : _getStatusSymbol(status);
+                      return InkWell(
+                        onTap: () => _cycleStatus(studentId, sessionId),
+                        child: excelCell(
+                          bg: _getStatusBg(status),
+                          child: Text(
+                            statusText,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.bold,
+                              color: status == 'A' ? const Color(0xFFFCA5A5) : Colors.white,
+                            ),
+                          ),
+                        ),
+                      );
+                    }),
+                    excelCell(
+                      bg: hasWarning ? Colors.red.withValues(alpha: 0.25) : null,
+                      child: Text(
+                        '$absences',
+                        style: TextStyle(
+                          color: hasWarning ? const Color(0xFFFCA5A5) : Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ),
+                    excelCell(
                       child: Text(
                         '${rate.toStringAsFixed(0)}%',
                         style: TextStyle(
-                          color: rate >= 80 ? const Color(0xFF10B981) : Colors.orangeAccent,
+                          color: rate >= 80 ? const Color(0xFF34D399) : Colors.amberAccent,
                           fontWeight: FontWeight.bold,
                           fontSize: 12,
                         ),
                       ),
                     ),
-                  ),
-                ],
-              );
-            }),
+                    excelCell(
+                      bg: noteBg,
+                      child: Text(
+                        noteText,
+                        style: TextStyle(color: noteColor, fontWeight: FontWeight.bold, fontSize: 11.5),
+                      ),
+                    ),
+                  ],
+                );
+              }),
+            ],
           ),
         ),
       ),

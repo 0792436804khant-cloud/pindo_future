@@ -33,7 +33,7 @@ void main() {
 
     expect(find.text('سجل الحضور الفعلي وتحديد الحصص'), findsOneWidget);
     expect(find.text('إضافة حصة +'), findsOneWidget);
-    expect(find.text('جدول Excel'), findsOneWidget);
+    expect(find.text('عرض البطاقات'), findsOneWidget);
 
     await tester.tap(find.text('إضافة حصة +'));
     await tester.pump();
