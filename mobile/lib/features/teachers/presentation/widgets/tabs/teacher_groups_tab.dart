@@ -372,9 +372,10 @@ class _TeacherGroupsTabState extends State<TeacherGroupsTab> {
                     context,
                     cohortId: cohort.id,
                     cohortName: cohort.name,
+                    onSessionsChanged: widget.onRefresh,
                   ),
-                  icon: const Icon(Icons.table_chart_rounded, size: 16, color: Color(0xFF10B981)),
-                  label: const Text('جدول الحضور Excel', style: TextStyle(color: Colors.white, fontSize: 12)),
+                  icon: const Icon(Icons.fact_check_rounded, size: 16, color: Color(0xFF10B981)),
+                  label: const Text('سجل الحضور والحصص', style: TextStyle(color: Colors.white, fontSize: 12)),
                   style: OutlinedButton.styleFrom(
                     side: const BorderSide(color: Color(0xFF10B981)),
                     padding: const EdgeInsets.symmetric(vertical: 10),

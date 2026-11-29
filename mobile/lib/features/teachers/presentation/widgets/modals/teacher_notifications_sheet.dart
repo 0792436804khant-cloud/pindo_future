@@ -23,7 +23,9 @@ class TeacherNotificationsSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Container(
       constraints: BoxConstraints(
         maxHeight: MediaQuery.of(context).size.height * 0.75,
       ),
@@ -132,14 +134,17 @@ class TeacherNotificationsSheet extends StatelessWidget {
                                   Row(
                                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                     children: [
-                                      Text(
-                                        item.title,
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontWeight: FontWeight.bold,
-                                          fontSize: 13.5,
+                                      Expanded(
+                                        child: Text(
+                                          item.title,
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 13.5,
+                                          ),
                                         ),
                                       ),
+                                      const SizedBox(width: 8),
                                       Text(
                                         item.time,
                                         style: const TextStyle(
@@ -169,6 +174,7 @@ class TeacherNotificationsSheet extends StatelessWidget {
           ),
         ],
       ),
+    ),
     );
   }
 
@@ -177,9 +183,12 @@ class TeacherNotificationsSheet extends StatelessWidget {
       case 'student':
         return Icons.person_add_rounded;
       case 'payment':
+      case 'cohort_receipt_submitted':
         return Icons.verified_rounded;
       case 'session':
-        return Icons.video_call_rounded;
+      case 'live_session_starting':
+      case 'live_session_started':
+        return Icons.alarm_on_rounded;
       case 'library':
         return Icons.video_library_rounded;
       default:
@@ -192,8 +201,11 @@ class TeacherNotificationsSheet extends StatelessWidget {
       case 'student':
         return const Color(0xFF10B981);
       case 'payment':
+      case 'cohort_receipt_submitted':
         return const Color(0xFFF59E0B);
       case 'session':
+      case 'live_session_starting':
+      case 'live_session_started':
         return const Color(0xFF00E5FF);
       case 'library':
         return const Color(0xFFEC4899);

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../../../core/network/api_client.dart';
 import '../../../../auth/data/datasources/auth_local_datasource.dart';
@@ -57,6 +58,7 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
   int _currentTabIndex = 0;
   late StudentDashboardData _dashboardData;
   bool _isLoading = false;
+  Timer? _notificationSyncTimer;
 
   final ApiClient _apiClient = ApiClient();
 
@@ -65,6 +67,15 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
     super.initState();
     _dashboardData = StudentDashboardData.fallback(widget.user.name, widget.user.email);
     _loadDashboardData();
+    _notificationSyncTimer = Timer.periodic(const Duration(seconds: 60), (_) {
+      if (mounted) _loadDashboardData();
+    });
+  }
+
+  @override
+  void dispose() {
+    _notificationSyncTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> _loadDashboardData() async {
@@ -273,8 +284,34 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
           ),
           IconButton(
             tooltip: 'الإشعارات والتنبيهات',
-            icon: const Icon(Icons.notifications_outlined, color: Colors.white70, size: 21),
-            onPressed: () => StudentNotificationsSheet.show(context, _dashboardData.notifications),
+            icon: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                const Icon(Icons.notifications_outlined, color: Colors.white70, size: 21),
+                if (_dashboardData.notifications.any((n) => !n.isRead))
+                  Positioned(
+                    top: -1,
+                    right: -1,
+                    child: Container(
+                      width: 8,
+                      height: 8,
+                      decoration: const BoxDecoration(
+                        color: Color(0xFF00E5FF),
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            onPressed: () async {
+              StudentNotificationsSheet.show(context, _dashboardData.notifications);
+              try {
+                final token = widget.user.token ?? await AuthLocalDataSourceImpl().getToken();
+                if (token != null && token.isNotEmpty) {
+                  await _apiClient.post('/notifications/read-all', body: {}, token: token);
+                }
+              } catch (_) {}
+            },
           ),
           IconButton(
             tooltip: 'الإعدادات والأمان',

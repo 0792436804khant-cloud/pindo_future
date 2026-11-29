@@ -9,6 +9,8 @@ use App\Models\CohortMember;
 use App\Models\StudyCohort;
 use App\Models\User;
 use App\Services\CacheManagerService;
+use App\Services\CohortSessionSyncService;
+use App\Services\NotificationService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -345,6 +347,8 @@ class CohortController extends Controller
             'scheduled_at' => $scheduledAt,
         ]);
 
+        app(CohortSessionSyncService::class)->syncCohortSessions($cohort);
+
         $cache->invalidateTeacher($teacher->id);
 
         $activeStudentIds = $cohort->members()
@@ -359,6 +363,21 @@ class CohortController extends Controller
             default => "الحصة رقم {$sessionNumber}",
         };
         $formattedDate = $scheduledAt->format('Y-m-d H:i');
+
+        AppNotification::create([
+            'user_id' => $teacher->id,
+            'type' => 'session',
+            'title' => "تمت جدولة {$categoryLabel}: {$cohort->name}",
+            'body' => "تم إدراج حصة \"{$session->title}\" بتاريخ {$formattedDate} وربطها بالرزنامة وسجل الحضور.",
+            'data' => [
+                'session_id' => $session->session_id,
+                'cohort_id' => $cohort->id,
+                'session_number' => $sessionNumber,
+                'session_category' => $sessionCategory,
+                'scheduled_at' => $scheduledAt->toIso8601String(),
+            ],
+        ]);
+
         foreach ($activeStudentIds as $studentId) {
             $cache->invalidateStudent((int) $studentId);
             AppNotification::create([
@@ -375,6 +394,10 @@ class CohortController extends Controller
                     'scheduled_at' => $scheduledAt->toIso8601String(),
                 ],
             ]);
+        }
+
+        if ($scheduledAt->isFuture() && $scheduledAt->lte(now()->addHours(24))) {
+            app(NotificationService::class)->dispatchUpcomingSessionReminders();
         }
 
         return response()->json([

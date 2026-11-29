@@ -23,6 +23,10 @@ class StudentDashboardController extends Controller
     {
         $user = $request->user();
 
+        if (\Illuminate\Support\Facades\Cache::add("pindo:rem_tick:{$user->id}", 1, 45)) {
+            app(\App\Services\NotificationService::class)->dispatchUpcomingSessionReminders($user->id);
+        }
+
         $data = \Illuminate\Support\Facades\Cache::remember(
             "student:dashboard:{$user->id}",
             \App\Services\CacheManagerService::TTL_STUDENT_DASHBOARD,

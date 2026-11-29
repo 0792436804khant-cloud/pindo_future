@@ -83,7 +83,7 @@ void main() {
 
       expect(find.text('👥 إدارة الأفواج الدراسية'), findsOneWidget);
       expect(find.text('فوج جديد'), findsOneWidget);
-      expect(find.text('جدول الحضور Excel'), findsWidgets);
+      expect(find.text('سجل الحضور والحصص'), findsWidgets);
     });
 
     testWidgets('TeacherFinanceTab renders net earnings and subscription packages', (tester) async {

@@ -3,25 +3,37 @@
 namespace App\Http\Controllers\Api\Teacher;
 
 use App\Http\Controllers\Controller;
+use App\Models\AppNotification;
+use App\Models\ClassroomSession;
 use App\Models\CohortAttendanceRecord;
 use App\Models\CohortAttendanceSession;
+use App\Services\CacheManagerService;
+use App\Services\CohortSessionSyncService;
+use App\Services\NotificationService;
+use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class CohortAttendanceController extends Controller
 {
     /**
-     * Get real enrolled students, monthly attendance sessions, and saved records.
+     * Get real enrolled students, synchronized chronologically-ordered sessions,
+     * cycle quota division, and saved attendance records.
      */
-    public function index(int $id, Request $request): JsonResponse
+    public function index(int $id, Request $request, CohortSessionSyncService $syncService): JsonResponse
     {
         $teacher = $request->user();
         $cohort = $teacher->cohorts()->findOrFail($id);
 
-        $monthKey = $request->query('month', now()->format('Y-m'));
-        if (! preg_match('/^\d{4}-\d{2}$/', $monthKey)) {
-            $monthKey = now()->format('Y-m');
-        }
+        // Automatically keep Attendance Sheet synced with all Teacher Schedule sessions
+        $syncService->syncCohortSessions($cohort);
+
+        $rawMonth = (string) $request->query('month', 'all');
+        $monthKey = $rawMonth === 'all' || preg_match('/^\d{4}-\d{2}$/', $rawMonth)
+            ? $rawMonth
+            : 'all';
+
+        $includedQuota = max(1, (int) ($cohort->included_sessions_count ?? 8));
 
         $members = $cohort->members()
             ->where('status', 'active')
@@ -29,7 +41,10 @@ class CohortAttendanceController extends Controller
             ->orderBy('joined_at', 'asc')
             ->get()
             ->values()
-            ->map(function ($m, int $index): array {
+            ->map(function ($m, int $index) use ($includedQuota): array {
+                $quota = max(1, (int) ($m->sessions_quota ?? $includedQuota));
+                $attended = max(0, (int) ($m->sessions_attended ?? 0));
+
                 return [
                     'number' => $index + 1,
                     'student_id' => $m->student_id,
@@ -37,21 +52,57 @@ class CohortAttendanceController extends Controller
                     'name' => $m->student?->name ?? ('طالب #' . $m->student_id),
                     'email' => $m->student?->email ?? '',
                     'package_type' => $m->package_type ?? 'full_bundle',
+                    'sessions_quota' => $quota,
+                    'sessions_attended' => $attended,
+                    'first_session_number' => (int) ($m->first_session_number ?? 1),
+                    'last_session_number' => (int) ($m->last_session_number ?? $quota),
                     'joined_at' => $m->joined_at?->toIso8601String(),
                 ];
             });
 
-        $sessions = CohortAttendanceSession::where('cohort_id', $cohort->id)
-            ->where('month_key', $monthKey)
-            ->orderBy('session_date', 'asc')
+        $sessionsQuery = CohortAttendanceSession::where('cohort_id', $cohort->id)
+            ->with('classroomSession:id,session_id,status');
+
+        if ($monthKey !== 'all') {
+            $sessionsQuery->where('month_key', $monthKey);
+        }
+
+        $regularCounter = 0;
+        $sessions = $sessionsQuery
+            ->orderByRaw('COALESCE(scheduled_at, session_date) asc')
             ->orderBy('id', 'asc')
-            ->get(['id', 'label', 'session_date', 'month_key'])
-            ->map(fn ($s) => [
-                'id' => $s->id,
-                'label' => $s->label,
-                'session_date' => $s->session_date?->format('Y-m-d'),
-                'month_key' => $s->month_key,
-            ]);
+            ->get()
+            ->map(function (CohortAttendanceSession $s) use ($includedQuota, &$regularCounter): array {
+                $category = $s->session_category ?? ClassroomSession::CATEGORY_REGULAR;
+                $cycleIndex = null;
+                $sessionNumber = $s->session_number;
+
+                if ($category === ClassroomSession::CATEGORY_REGULAR) {
+                    $regularCounter++;
+                    $sessionNumber = $sessionNumber ?? $regularCounter;
+                    $cycleIndex = (int) floor(($regularCounter - 1) / $includedQuota) + 1;
+                }
+
+                $scheduledAt = $s->scheduled_at;
+                $timeFormatted = $scheduledAt?->format('H:i');
+
+                return [
+                    'id' => $s->id,
+                    'classroom_session_id' => $s->classroom_session_id,
+                    'session_uuid' => $s->classroomSession?->session_id,
+                    'status' => $s->classroomSession?->status ?? 'scheduled',
+                    'label' => $s->label,
+                    'session_date' => $s->session_date?->format('Y-m-d'),
+                    'scheduled_at' => $scheduledAt?->toIso8601String(),
+                    'time_formatted' => $timeFormatted ?? '18:00',
+                    'month_key' => $s->month_key,
+                    'session_number' => $sessionNumber,
+                    'session_category' => $category,
+                    'extra_price_dzd' => (float) ($s->extra_price_dzd ?? 0),
+                    'cycle_index' => $cycleIndex,
+                ];
+            })
+            ->values();
 
         $sessionIds = $sessions->pluck('id')->all();
         $recordsMap = [];
@@ -69,6 +120,12 @@ class CohortAttendanceController extends Controller
                 'cohort_id' => $cohort->id,
                 'cohort_name' => $cohort->name,
                 'month_key' => $monthKey,
+                'cohort_quota' => [
+                    'included_sessions_count' => $includedQuota,
+                    'extra_sessions_count' => (int) ($cohort->extra_sessions_count ?? 0),
+                    'extra_sessions_is_paid' => (bool) ($cohort->extra_sessions_is_paid ?? false),
+                    'extra_session_price_dzd' => (float) ($cohort->extra_session_price_dzd ?? 0),
+                ],
                 'students' => $members,
                 'sessions' => $sessions,
                 'records' => (object) $recordsMap,
@@ -77,44 +134,147 @@ class CohortAttendanceController extends Controller
     }
 
     /**
-     * Create a new attendance session column for this cohort & month.
+     * Create a new session directly from Attendance Sheet (also registers real ClassroomSession,
+     * syncs with Teacher Calendar & Student Dashboard, sorts chronologically, and sends notifications).
      */
-    public function storeSession(int $id, Request $request): JsonResponse
-    {
+    public function storeSession(
+        int $id,
+        Request $request,
+        CacheManagerService $cache,
+        NotificationService $notificationService
+    ): JsonResponse {
         $teacher = $request->user();
         $cohort = $teacher->cohorts()->findOrFail($id);
 
         $validated = $request->validate([
             'label' => ['required', 'string', 'max:120'],
             'session_date' => ['required', 'date'],
+            'session_time' => ['nullable', 'regex:/^\d{2}:\d{2}$/'],
             'month_key' => ['nullable', 'regex:/^\d{4}-\d{2}$/'],
+            'session_category' => ['nullable', 'string', 'in:regular,extra_free,extra_paid'],
+            'extra_price_dzd' => ['nullable', 'numeric', 'min:0'],
+            'duration_minutes' => ['nullable', 'integer', 'min:15', 'max:360'],
         ]);
 
-        $monthKey = $validated['month_key'] ?? substr($validated['session_date'], 0, 7);
+        $timePart = $validated['session_time'] ?? '18:00';
+        $datePart = Carbon::parse($validated['session_date'])->format('Y-m-d');
+        $scheduledAt = Carbon::parse("{$datePart} {$timePart}");
+        $monthKey = $scheduledAt->format('Y-m');
 
-        $session = CohortAttendanceSession::create([
+        $category = $validated['session_category'] ?? ClassroomSession::CATEGORY_REGULAR;
+        $sessionNumber = ((int) $cohort->sessions()
+            ->where('session_category', $category)
+            ->max('session_number')) + 1;
+
+        $extraPrice = 0.0;
+        if ($category === ClassroomSession::CATEGORY_EXTRA_PAID) {
+            $extraPrice = isset($validated['extra_price_dzd'])
+                ? (float) $validated['extra_price_dzd']
+                : (float) ($cohort->extra_session_price_dzd ?? 0);
+        }
+
+        $classroomSession = ClassroomSession::create([
+            'user_id' => $teacher->id,
             'cohort_id' => $cohort->id,
+            'session_number' => $sessionNumber,
+            'session_category' => $category,
+            'extra_price_dzd' => $extraPrice,
+            'title' => trim($validated['label']),
+            'status' => ClassroomSession::STATUS_SCHEDULED,
+            'max_participants' => $cohort->max_students,
+            'settings' => [
+                'allow_chat' => true,
+                'mute_on_entry' => true,
+                'recording_enabled' => true,
+                'duration_minutes' => (int) ($validated['duration_minutes'] ?? 120),
+            ],
+            'scheduled_at' => $scheduledAt,
+        ]);
+
+        $attendanceSession = CohortAttendanceSession::create([
+            'cohort_id' => $cohort->id,
+            'classroom_session_id' => $classroomSession->id,
             'month_key' => $monthKey,
             'label' => trim($validated['label']),
-            'session_date' => $validated['session_date'],
+            'session_number' => $sessionNumber,
+            'session_category' => $category,
+            'extra_price_dzd' => $extraPrice,
+            'session_date' => $scheduledAt->toDateString(),
+            'scheduled_at' => $scheduledAt,
         ]);
+
+        $cache->invalidateTeacher($teacher->id);
+
+        $categoryLabel = match ($category) {
+            ClassroomSession::CATEGORY_EXTRA_FREE => 'حصة إضافية مجانية',
+            ClassroomSession::CATEGORY_EXTRA_PAID => "حصة إضافية مدفوعة ({$extraPrice} دج)",
+            default => "الحصة رقم {$sessionNumber}",
+        };
+        $formattedDate = $scheduledAt->format('Y-m-d H:i');
+
+        AppNotification::create([
+            'user_id' => $teacher->id,
+            'type' => 'session',
+            'title' => "تمت إضافة {$categoryLabel}: {$cohort->name}",
+            'body' => "تم تسجيل حصة \"{$attendanceSession->label}\" بتاريخ {$formattedDate} في سجل الحضور والرزنامة.",
+            'data' => [
+                'session_id' => $classroomSession->session_id,
+                'cohort_id' => $cohort->id,
+                'scheduled_at' => $scheduledAt->toIso8601String(),
+            ],
+        ]);
+
+        $activeStudentIds = $cohort->members()
+            ->where('status', 'active')
+            ->pluck('student_id')
+            ->unique()
+            ->values();
+
+        foreach ($activeStudentIds as $studentId) {
+            $cache->invalidateStudent((int) $studentId);
+            AppNotification::create([
+                'user_id' => $studentId,
+                'type' => AppNotification::TYPE_LIVE_SESSION_STARTING,
+                'title' => "{$categoryLabel}: {$cohort->name}",
+                'body' => "أضاف الأستاذ {$teacher->name} {$categoryLabel} بعنوان \"{$attendanceSession->label}\" بتاريخ {$formattedDate}.",
+                'data' => [
+                    'session_id' => $classroomSession->session_id,
+                    'cohort_id' => $cohort->id,
+                    'session_number' => $sessionNumber,
+                    'session_category' => $category,
+                    'extra_price_dzd' => $extraPrice,
+                    'scheduled_at' => $scheduledAt->toIso8601String(),
+                ],
+            ]);
+        }
+
+        if ($scheduledAt->isFuture() && $scheduledAt->lte(now()->addHours(24))) {
+            $notificationService->dispatchUpcomingSessionReminders();
+        }
 
         return response()->json([
             'status' => 'success',
-            'message' => 'تمت إضافة الحصة إلى جدول الحضور بنجاح',
+            'message' => 'تمت إضافة الحصة وترتيبها زمنياً وإرسال الإشعارات بنجاح',
             'data' => [
-                'id' => $session->id,
-                'label' => $session->label,
-                'session_date' => $session->session_date?->format('Y-m-d'),
-                'month_key' => $session->month_key,
+                'id' => $attendanceSession->id,
+                'classroom_session_id' => $classroomSession->id,
+                'session_uuid' => $classroomSession->session_id,
+                'label' => $attendanceSession->label,
+                'session_date' => $attendanceSession->session_date?->format('Y-m-d'),
+                'scheduled_at' => $scheduledAt->toIso8601String(),
+                'time_formatted' => $scheduledAt->format('H:i'),
+                'month_key' => $attendanceSession->month_key,
+                'session_number' => $sessionNumber,
+                'session_category' => $category,
+                'extra_price_dzd' => $extraPrice,
             ],
         ], 201);
     }
 
     /**
-     * Delete an attendance session column.
+     * Delete an attendance session column (and cancel its linked scheduled ClassroomSession if still scheduled).
      */
-    public function destroySession(int $id, int $sessionId, Request $request): JsonResponse
+    public function destroySession(int $id, int $sessionId, Request $request, CacheManagerService $cache): JsonResponse
     {
         $teacher = $request->user();
         $cohort = $teacher->cohorts()->findOrFail($id);
@@ -122,7 +282,19 @@ class CohortAttendanceController extends Controller
         $session = CohortAttendanceSession::where('cohort_id', $cohort->id)
             ->findOrFail($sessionId);
 
+        if ($session->classroom_session_id) {
+            ClassroomSession::where('id', $session->classroom_session_id)
+                ->where('cohort_id', $cohort->id)
+                ->where('status', ClassroomSession::STATUS_SCHEDULED)
+                ->update(['status' => ClassroomSession::STATUS_CANCELLED]);
+        }
+
         $session->delete();
+
+        $cache->invalidateTeacher($teacher->id);
+        foreach ($cohort->members()->where('status', 'active')->pluck('student_id') as $studentId) {
+            $cache->invalidateStudent((int) $studentId);
+        }
 
         return response()->json([
             'status' => 'success',

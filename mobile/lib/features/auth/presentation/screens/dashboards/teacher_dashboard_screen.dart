@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:pindo_future_mobile/core/network/api_client.dart';
 import 'package:pindo_future_mobile/core/widgets/glassmorphism.dart';
@@ -57,6 +58,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
   bool _isLoading = false;
   late TeacherDashboardModel _dashboard;
   late User _currentUser;
+  Timer? _notificationSyncTimer;
 
   static const Color _brightCyan = Color(0xFF00E5FF);
 
@@ -76,6 +78,15 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
       ),
     );
     _fetchDashboardData();
+    _notificationSyncTimer = Timer.periodic(const Duration(seconds: 60), (_) {
+      if (mounted) _fetchDashboardData();
+    });
+  }
+
+  @override
+  void dispose() {
+    _notificationSyncTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> _fetchDashboardData() async {
@@ -205,8 +216,14 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
     setState(() => _currentTabIndex = index);
   }
 
-  void _openNotificationsModal() {
+  Future<void> _openNotificationsModal() async {
     TeacherNotificationsSheet.show(context, _dashboard.notifications);
+    try {
+      final token = _currentUser.token ?? await AuthLocalDataSourceImpl().getToken();
+      if (token != null && token.isNotEmpty) {
+        await ApiClient().post('/notifications/read-all', body: {}, token: token);
+      }
+    } catch (_) {}
   }
 
   void _openProfileEditorModal() {
