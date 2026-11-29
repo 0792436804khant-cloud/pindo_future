@@ -86,7 +86,11 @@ class _TeacherGroupsTabState extends State<TeacherGroupsTab> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   OutlinedButton.icon(
-                    onPressed: () => CohortChatsHubModal.show(context),
+                    onPressed: () => CohortChatsHubModal.show(
+                      context,
+                      currentUserName: widget.teacherName ?? 'الأستاذ',
+                      currentUserRole: 'teacher',
+                    ),
                     icon: const Icon(Icons.forum_outlined, size: 16, color: _brightCyan),
                     label: const Text('المحادثات 💬', style: TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.bold)),
                     style: OutlinedButton.styleFrom(

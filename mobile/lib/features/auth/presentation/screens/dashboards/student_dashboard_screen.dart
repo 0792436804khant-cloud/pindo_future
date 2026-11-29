@@ -83,6 +83,9 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
     try {
       final token = widget.user.token ?? await AuthLocalDataSourceImpl().getToken();
       final response = await _apiClient.get('/student/dashboard', token: token);
+      if (token != null && token.isNotEmpty) {
+        unawaited(CohortChatService().syncSummariesFromApi(token: token).catchError((_) => <CohortSummary>[]));
+      }
       if (response is Map<String, dynamic> && response['data'] is Map<String, dynamic>) {
         if (mounted) {
           setState(() {
@@ -256,22 +259,27 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
                 Positioned(
                   top: -2,
                   right: -2,
-                  child: Container(
-                    padding: const EdgeInsets.all(3),
-                    decoration: const BoxDecoration(
-                      color: Color(0xFF00E5FF),
-                      shape: BoxShape.circle,
-                    ),
-                    constraints: const BoxConstraints(minWidth: 13, minHeight: 13),
-                    child: Text(
-                      '${CohortChatService().getTotalUnreadCount()}',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        color: Color(0xFF070B14),
-                        fontSize: 8.5,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
+                  child: ValueListenableBuilder<int>(
+                    valueListenable: CohortChatService().unreadCountNotifier,
+                    builder: (_, unread, __) {
+                      return Container(
+                        padding: const EdgeInsets.all(3),
+                        decoration: const BoxDecoration(
+                          color: Color(0xFF00E5FF),
+                          shape: BoxShape.circle,
+                        ),
+                        constraints: const BoxConstraints(minWidth: 13, minHeight: 13),
+                        child: Text(
+                          '$unread',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Color(0xFF070B14),
+                            fontSize: 8.5,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      );
+                    },
                   ),
                 ),
               ],

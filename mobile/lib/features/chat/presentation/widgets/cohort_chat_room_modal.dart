@@ -140,17 +140,27 @@ class _CohortChatRoomModalState extends State<CohortChatRoomModal> {
   Future<void> _dispatchMessage(CohortChatMessage newMsg) async {
     if (_authToken != null && _authToken!.isNotEmpty) {
       try {
-        await _chatService.sendMessageToApi(
+        final saved = await _chatService.sendMessageToApi(
           newMsg,
           token: _authToken!,
           currentUserId: _resolvedUserId,
           currentUserName: _resolvedUserName,
         );
-        _loadMessages();
-        await _syncFromApi();
+        if (saved != null) {
+          _loadMessages();
+          await _syncFromApi();
+          return;
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('تعذر حفظ الرسالة على الخادم: $e'),
+              backgroundColor: Colors.redAccent,
+            ),
+          );
+        }
         return;
-      } catch (_) {
-        // Fallback locally if transient error
       }
     }
     _chatService.sendMessage(newMsg);
@@ -206,9 +216,9 @@ class _CohortChatRoomModalState extends State<CohortChatRoomModal> {
         id: 'msg_img_${DateTime.now().millisecondsSinceEpoch}',
         cohortId: widget.cohortId,
         cohortName: widget.cohortName,
-        senderId: widget.currentUserRole == 'teacher' ? 'TCH_01' : 'STU_ME',
-        senderName: widget.currentUserName,
-        senderRole: widget.currentUserRole,
+        senderId: _resolvedUserId ?? (_resolvedUserRole == 'teacher' ? 'TCH_01' : 'STU_ME'),
+        senderName: _resolvedUserName,
+        senderRole: _resolvedUserRole,
         text: '📷 صورة ملتقطة بالكاميرا الحية',
         messageType: 'image',
         imageBytes: result.bytes,
@@ -217,11 +227,11 @@ class _CohortChatRoomModalState extends State<CohortChatRoomModal> {
         isMine: true,
       );
 
-      _dispatchMessage(newMsg);
+      await _dispatchMessage(newMsg);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('تم إرسال الصورة الحية إلى محادثة الفوج بنجاح! 📸'),
+            content: Text('تم إرسال الصورة الحية وحفظها في محادثة الفوج بنجاح! 📸'),
             backgroundColor: Color(0xFF10B981),
           ),
         );
@@ -239,9 +249,9 @@ class _CohortChatRoomModalState extends State<CohortChatRoomModal> {
           id: 'msg_gal_${DateTime.now().millisecondsSinceEpoch}',
           cohortId: widget.cohortId,
           cohortName: widget.cohortName,
-          senderId: widget.currentUserRole == 'teacher' ? 'TCH_01' : 'STU_ME',
-          senderName: widget.currentUserName,
-          senderRole: widget.currentUserRole,
+          senderId: _resolvedUserId ?? (_resolvedUserRole == 'teacher' ? 'TCH_01' : 'STU_ME'),
+          senderName: _resolvedUserName,
+          senderRole: _resolvedUserRole,
           text: '🖼️ صورة من المعرض',
           messageType: 'image',
           imageBytes: bytes,

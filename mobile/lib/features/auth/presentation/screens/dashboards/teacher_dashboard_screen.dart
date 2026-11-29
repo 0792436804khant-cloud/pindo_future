@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:pindo_future_mobile/core/network/api_client.dart';
+import 'package:pindo_future_mobile/core/utils/session_window_helper.dart';
 import 'package:pindo_future_mobile/core/widgets/glassmorphism.dart';
 import 'package:pindo_future_mobile/core/widgets/pindo_brand_logo.dart';
 import 'package:pindo_future_mobile/features/auth/data/datasources/auth_local_datasource.dart';
@@ -97,6 +98,9 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
       final token = _currentUser.token ?? await authLocal.getToken();
 
       final response = await apiClient.get('/teacher/dashboard', token: token);
+      if (token != null && token.isNotEmpty) {
+        unawaited(CohortChatService().syncSummariesFromApi(token: token).catchError((_) => <CohortSummary>[]));
+      }
       if (response is Map<String, dynamic> && response['data'] != null) {
         final parsed = TeacherDashboardModel.fromJson(response);
         final mergedYears = parsed.teacherProfile.teachingYears.isNotEmpty
@@ -293,20 +297,73 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
     }
   }
 
-  Future<void> _launchLiveSession({String? sessionId, String? roomTitle}) async {
+  Future<void> _launchLiveSession({
+    String? sessionId,
+    String? roomTitle,
+    DateTime? scheduledAt,
+    int durationMinutes = 120,
+  }) async {
     final targetSessionId = (sessionId != null && sessionId.isNotEmpty)
         ? sessionId
         : (_dashboard.upcomingSession?.sessionId ?? 'SES_MATH_BAC_01');
     final targetTitle = (roomTitle != null && roomTitle.isNotEmpty)
         ? roomTitle
         : (_dashboard.upcomingSession?.title ?? 'حصة البث المباشر');
+    final effectiveScheduled = scheduledAt ??
+        SessionWindowHelper.parseScheduledAt(_dashboard.upcomingSession?.scheduledAt);
+    final effectiveDuration = durationMinutes > 0
+        ? durationMinutes
+        : (_dashboard.upcomingSession?.durationMinutes ?? 120);
+
+    final windowState = SessionWindowHelper.evaluateWindow(
+      effectiveScheduled,
+      durationMinutes: effectiveDuration,
+    );
+    if (windowState == BroadcastWindowState.tooEarly) {
+      final when = effectiveScheduled != null
+          ? SessionWindowHelper.formatDateTimeArabic(effectiveScheduled)
+          : '';
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('لا يمكن بدء البث المباشر قبل الموعد المحدد في البرنامج ($when). يُفتح البث قبل 15 دقيقة من الموعد.'),
+            backgroundColor: Colors.redAccent,
+          ),
+        );
+      }
+      return;
+    }
+    if (windowState == BroadcastWindowState.expired) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('انتهت الفترة الزمنية المحددة لهذه الحصة في البرنامج. يرجى برمجة حصة جديدة.'),
+            backgroundColor: Colors.orangeAccent,
+          ),
+        );
+      }
+      return;
+    }
+
     final apiClient = ApiClient();
     final authLocalDataSource = AuthLocalDataSourceImpl();
     final token = _currentUser.token ?? await authLocalDataSource.getToken();
 
-    // Mark scheduled session as LIVE before entering so enrolled students can join immediately
+    // Mark scheduled session as LIVE ONLY if backend validates the broadcast time window
     if (token != null && token.isNotEmpty && targetSessionId.isNotEmpty) {
-      apiClient.post('/teacher/sessions/$targetSessionId/start', token: token).catchError((_) {});
+      try {
+        await apiClient.post('/teacher/sessions/$targetSessionId/start', token: token);
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(e.toString().replaceFirst('Exception: ', '')),
+              backgroundColor: Colors.redAccent,
+            ),
+          );
+        }
+        return;
+      }
     }
 
     final classroomRemote = ClassroomRemoteDataSourceImpl(apiClient: apiClient);
@@ -404,22 +461,27 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                   Positioned(
                     top: 2,
                     right: 2,
-                    child: Container(
-                      padding: const EdgeInsets.all(3),
-                      decoration: const BoxDecoration(
-                        color: _brightCyan,
-                        shape: BoxShape.circle,
-                      ),
-                      constraints: const BoxConstraints(minWidth: 14, minHeight: 14),
-                      child: Text(
-                        '${CohortChatService().getTotalUnreadCount()}',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          color: Color(0xFF070B14),
-                          fontSize: 9,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
+                    child: ValueListenableBuilder<int>(
+                      valueListenable: CohortChatService().unreadCountNotifier,
+                      builder: (_, unread, __) {
+                        return Container(
+                          padding: const EdgeInsets.all(3),
+                          decoration: const BoxDecoration(
+                            color: _brightCyan,
+                            shape: BoxShape.circle,
+                          ),
+                          constraints: const BoxConstraints(minWidth: 14, minHeight: 14),
+                          child: Text(
+                            '$unread',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: Color(0xFF070B14),
+                              fontSize: 9,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        );
+                      },
                     ),
                   ),
                 ],
@@ -545,6 +607,8 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                 onStartScheduledSession: (item) => _launchLiveSession(
                   sessionId: item.sessionId,
                   roomTitle: item.title,
+                  scheduledAt: item.scheduledAt,
+                  durationMinutes: item.durationMinutes,
                 ),
                 onCreateSession: _createSession,
               ),

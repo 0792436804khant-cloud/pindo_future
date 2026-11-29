@@ -36,10 +36,28 @@ class _CohortChatsHubModalState extends State<CohortChatsHubModal> {
   final CohortChatService _chatService = CohortChatService();
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
+  bool _isSyncing = false;
 
   static const Color _brightCyan = Color(0xFF00E5FF);
   static const Color _electricPurple = Color(0xFF7C4DFF);
   static const Color _deepIndigo = Color(0xFF311B92);
+
+  @override
+  void initState() {
+    super.initState();
+    _syncRooms();
+  }
+
+  Future<void> _syncRooms() async {
+    if (mounted) setState(() => _isSyncing = true);
+    try {
+      await _chatService.syncSummariesFromApi();
+    } catch (_) {
+      // Keep local/cached summaries if offline or in unit tests
+    } finally {
+      if (mounted) setState(() => _isSyncing = false);
+    }
+  }
 
   @override
   void dispose() {
@@ -49,11 +67,17 @@ class _CohortChatsHubModalState extends State<CohortChatsHubModal> {
 
   @override
   Widget build(BuildContext context) {
-    final summaries = _chatService.getAllCohortSummaries().where((c) {
-      if (_searchQuery.isEmpty) return true;
-      return c.cohortName.toLowerCase().contains(_searchQuery.toLowerCase()) ||
-          c.subject.toLowerCase().contains(_searchQuery.toLowerCase());
-    }).toList();
+    return ValueListenableBuilder<List<CohortSummary>>(
+      valueListenable: _chatService.summariesNotifier,
+      builder: (context, notifiedList, _) {
+        final baseList = notifiedList.isNotEmpty
+            ? notifiedList
+            : _chatService.getAllCohortSummaries();
+        final summaries = baseList.where((c) {
+          if (_searchQuery.isEmpty) return true;
+          return c.cohortName.toLowerCase().contains(_searchQuery.toLowerCase()) ||
+              c.subject.toLowerCase().contains(_searchQuery.toLowerCase());
+        }).toList();
 
     return Container(
       height: MediaQuery.of(context).size.height * 0.85,
@@ -157,7 +181,11 @@ class _CohortChatsHubModalState extends State<CohortChatsHubModal> {
 
           // Cohort Chats List
           Expanded(
-            child: summaries.isEmpty
+            child: (_isSyncing && summaries.isEmpty)
+                ? const Center(
+                    child: CircularProgressIndicator(color: _brightCyan),
+                  )
+                : summaries.isEmpty
                 ? Center(
                     child: Text(
                       _searchQuery.isNotEmpty
@@ -180,12 +208,14 @@ class _CohortChatsHubModalState extends State<CohortChatsHubModal> {
         ],
       ),
     );
+      },
+    );
   }
 
   Widget _buildCohortChatTile(CohortSummary item) {
     return InkWell(
-      onTap: () {
-        CohortChatRoomModal.show(
+      onTap: () async {
+        await CohortChatRoomModal.show(
           context,
           cohortId: item.cohortId,
           cohortName: item.cohortName,
@@ -193,6 +223,7 @@ class _CohortChatsHubModalState extends State<CohortChatsHubModal> {
           currentUserName: widget.currentUserName,
           currentUserRole: widget.currentUserRole,
         );
+        await _syncRooms();
       },
       borderRadius: BorderRadius.circular(16),
       child: Container(

@@ -41,6 +41,30 @@ class SessionTokenController extends Controller
             ], 422);
         }
 
+        // Normalize any prematurely activated future session back to scheduled
+        $session->normalizePrematureActiveState();
+
+        $window = $session->getBroadcastWindow();
+        if ($window['state'] === 'too_early') {
+            $scheduledStr = $window['scheduled_at']->format('Y-m-d H:i');
+
+            return response()->json([
+                'status' => 'error',
+                'window_state' => 'too_early',
+                'opens_at' => $window['opens_at']->toIso8601String(),
+                'scheduled_at' => $window['scheduled_at']->toIso8601String(),
+                'message' => "قاعة البث مغلقة حالياً. لا يمكن الدخول إلا في الموعد المحدد للحصة ({$scheduledStr}).",
+            ], 422);
+        }
+
+        if ($window['state'] === 'expired' && ! $session->isActive()) {
+            return response()->json([
+                'status' => 'error',
+                'window_state' => 'expired',
+                'message' => 'انتهت الفترة الزمنية المخصصة لهذه الحصة في البرنامج.',
+            ], 422);
+        }
+
         // Authenticated user via Sanctum (or active auth guard)
         $user = $request->user('sanctum') ?? $request->user();
 
@@ -108,6 +132,15 @@ class SessionTokenController extends Controller
             }
 
             if ($isCohortMember) {
+                if ($activeMember->ends_at && $activeMember->ends_at->isPast() && $creditBalance <= 0) {
+                    return response()->json([
+                        'status' => 'error',
+                        'message' => 'انتهت صلاحية اشتراكك في هذا الفوج. يرجى تجديد الاشتراك للمشاركة في الحصص المباشرة.',
+                        'requires_renewal' => true,
+                        'cohort_id' => $session->cohort_id,
+                    ], 403);
+                }
+
                 $sessionCategory = $session->session_category ?? ClassroomSession::CATEGORY_REGULAR;
                 if ($sessionCategory === ClassroomSession::CATEGORY_REGULAR && ! $activeMember->live_access && $creditBalance <= 0) {
                     return response()->json([

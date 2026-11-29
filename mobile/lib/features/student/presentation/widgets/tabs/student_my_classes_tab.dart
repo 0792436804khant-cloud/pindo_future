@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:pindo_future_mobile/core/utils/session_window_helper.dart';
 import 'package:pindo_future_mobile/features/student/data/models/student_dashboard_model.dart';
 import 'package:pindo_future_mobile/features/chat/presentation/widgets/cohort_chat_room_modal.dart';
 import 'package:pindo_future_mobile/features/chat/presentation/widgets/cohort_chats_hub_modal.dart';
@@ -75,9 +76,14 @@ class _StudentMyClassesTabState extends State<StudentMyClassesTab> {
                   elevation: 2,
                 ),
                 icon: const Icon(Icons.forum_outlined, size: 16),
-                label: Text(
-                  'المحادثات (${CohortChatService().getTotalUnreadCount()})',
-                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                label: ValueListenableBuilder<int>(
+                  valueListenable: CohortChatService().unreadCountNotifier,
+                  builder: (_, unread, __) {
+                    return Text(
+                      'المحادثات ($unread)',
+                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                    );
+                  },
                 ),
               ),
             ],
@@ -213,13 +219,17 @@ class _StudentMyClassesTabState extends State<StudentMyClassesTab> {
       children: [
         if (nextSession != null)
           _cohortCard(
-            cohortId: nextSession.sessionId,
+            cohortId: (nextSession.cohortId ?? nextSession.sessionId).toString(),
+            sessionId: nextSession.sessionId,
             title: nextSession.cohortName,
             subject: nextSession.subject,
             teacherName: nextSession.teacherName,
-            remainingCredits: subs.remainingCredits,
+            remainingCredits: subs.remainingSessions > 0 ? subs.remainingSessions : subs.remainingCredits,
             initialEnrollmentDate: 'فوج نشط ومسجل',
-            nextSession: nextSession.isLive ? 'جارية الآن 🔴' : 'الحصة القادمة قريباً',
+            scheduledAtRaw: nextSession.scheduledAt,
+            durationMinutes: nextSession.durationMinutes,
+            isLiveNow: nextSession.isLive,
+            hasQuota: nextSession.hasRemainingSessions,
             status: 'فعال ومفعل ✓',
             statusColor: const Color(0xFF10B981),
           ),
@@ -241,16 +251,31 @@ class _StudentMyClassesTabState extends State<StudentMyClassesTab> {
 
   Widget _cohortCard({
     required String cohortId,
+    required String sessionId,
     required String title,
     required String subject,
     required String teacherName,
     required int remainingCredits,
     required String initialEnrollmentDate,
-    required String nextSession,
+    required String scheduledAtRaw,
+    required int durationMinutes,
+    required bool isLiveNow,
+    required bool hasQuota,
     required String status,
     required Color statusColor,
   }) {
     final student = widget.dashboardData.student;
+    final windowState = SessionWindowHelper.evaluateFromRaw(
+      scheduledAtRaw,
+      durationMinutes: durationMinutes,
+    );
+    final bool canJoinLive = isLiveNow && windowState == BroadcastWindowState.open && hasQuota;
+    final String formattedTime = SessionWindowHelper.formatArabicSchedule(scheduledAtRaw);
+    final String nextSession = !hasQuota
+        ? 'انتهى رصيد حصصك (يرجى التجديد)'
+        : canJoinLive
+            ? 'جارية الآن 🔴'
+            : (windowState == BroadcastWindowState.tooEarly ? 'موعد الحصة: $formattedTime' : 'بانتظار الأستاذ ($formattedTime)');
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -320,15 +345,22 @@ class _StudentMyClassesTabState extends State<StudentMyClassesTab> {
             children: [
               Expanded(
                 child: ElevatedButton.icon(
-                  onPressed: () => widget.onJoinLiveClassroom(cohortId),
+                  onPressed: canJoinLive ? () => widget.onJoinLiveClassroom(sessionId) : null,
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: _brightCyan,
-                    foregroundColor: const Color(0xFF070B14),
+                    backgroundColor: canJoinLive ? _brightCyan : Colors.white.withValues(alpha: 0.08),
+                    foregroundColor: canJoinLive ? const Color(0xFF070B14) : Colors.white54,
+                    disabledBackgroundColor: Colors.white.withValues(alpha: 0.08),
+                    disabledForegroundColor: Colors.white54,
                     padding: const EdgeInsets.symmetric(vertical: 10),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                   ),
-                  icon: const Icon(Icons.sensors_rounded, size: 16),
-                  label: const Text('دخول الحصة 🔴', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                  icon: Icon(canJoinLive ? Icons.sensors_rounded : Icons.lock_clock_rounded, size: 16),
+                  label: Text(
+                    !hasQuota
+                        ? 'انتهى رصيدك'
+                        : (canJoinLive ? 'دخول الحصة 🔴' : 'يُفتح بالموعد'),
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                  ),
                 ),
               ),
               const SizedBox(width: 8),

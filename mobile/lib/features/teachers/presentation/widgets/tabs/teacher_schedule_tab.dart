@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:pindo_future_mobile/core/utils/session_window_helper.dart';
 import 'package:pindo_future_mobile/features/teachers/data/models/teacher_dashboard_model.dart';
 import '../modals/create_session_modal.dart';
 
@@ -379,8 +380,13 @@ class _TeacherScheduleTabState extends State<TeacherScheduleTab> {
   }
 
   Widget _buildSessionTimelineCard(BuildContext context, TeacherScheduleItem item) {
-    final isLive = item.status == 'active';
     final scheduledAt = item.scheduledAt;
+    final windowState = SessionWindowHelper.evaluateWindow(
+      scheduledAt,
+      durationMinutes: item.durationMinutes,
+    );
+    final isLive = item.status == 'active' && windowState == BroadcastWindowState.open;
+    final canLaunch = windowState == BroadcastWindowState.open && item.status != 'ended';
     final dateTag = scheduledAt != null
         ? '${_dayHeadlineLabel(scheduledAt)} ${scheduledAt.day}/${scheduledAt.month}'
         : '';
@@ -433,7 +439,11 @@ class _TeacherScheduleTabState extends State<TeacherScheduleTab> {
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: Text(
-                  isLive ? 'بث مباشر الآن' : 'مجدولة • ${item.durationMinutes} د',
+                  isLive
+                      ? 'بث مباشر الآن'
+                      : (windowState == BroadcastWindowState.expired
+                          ? 'انتهى الوقت • ${item.durationMinutes} د'
+                          : 'مجدولة • ${item.durationMinutes} د'),
                   style: TextStyle(
                     color: isLive ? _brightCyan : Colors.white70,
                     fontSize: 10.5,
@@ -457,21 +467,34 @@ class _TeacherScheduleTabState extends State<TeacherScheduleTab> {
           SizedBox(
             width: double.infinity,
             child: ElevatedButton.icon(
-              onPressed: () {
-                if (widget.onStartScheduledSession != null) {
-                  widget.onStartScheduledSession!(item);
-                } else {
-                  widget.onStartLiveSession();
-                }
-              },
-              icon: Icon(isLive ? Icons.play_circle_fill_rounded : Icons.video_camera_front_rounded, size: 18),
+              onPressed: canLaunch
+                  ? () {
+                      if (widget.onStartScheduledSession != null) {
+                        widget.onStartScheduledSession!(item);
+                      } else {
+                        widget.onStartLiveSession();
+                      }
+                    }
+                  : null,
+              icon: Icon(
+                !canLaunch
+                    ? Icons.lock_clock_rounded
+                    : (isLive ? Icons.play_circle_fill_rounded : Icons.video_camera_front_rounded),
+                size: 18,
+              ),
               label: Text(
-                isLive ? 'الدخول لقاعة البث الجارية' : 'بدء الحصة المباشرة',
+                windowState == BroadcastWindowState.tooEarly
+                    ? 'يُفتح البث في الموعد (${item.timeFormatted})'
+                    : windowState == BroadcastWindowState.expired
+                        ? 'انتهى وقت الحصة'
+                        : (isLive ? 'الدخول لقاعة البث الجارية' : 'بدء الحصة المباشرة'),
                 style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
               ),
               style: ElevatedButton.styleFrom(
                 backgroundColor: isLive ? _brightCyan : _electricPurple,
                 foregroundColor: isLive ? const Color(0xFF0A0F1E) : Colors.white,
+                disabledBackgroundColor: Colors.white.withValues(alpha: 0.08),
+                disabledForegroundColor: Colors.white54,
                 padding: const EdgeInsets.symmetric(vertical: 12),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),

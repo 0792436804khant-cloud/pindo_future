@@ -1,8 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:pindo_future_mobile/features/teachers/data/models/teacher_dashboard_model.dart';
-import '../../../../monetization/domain/entities/subscription_payment_receipt.dart';
-import '../../../../monetization/services/subscription_payment_service.dart';
-import '../modals/verify_payment_receipt_modal.dart';
 
 class TeacherFinanceTab extends StatelessWidget {
   final TeacherDashboardModel dashboard;
@@ -59,8 +56,8 @@ class TeacherFinanceTab extends StatelessWidget {
 
           const SizedBox(height: 20),
 
-          // Pending Receipts Alert Banner
-          _buildPendingReceiptsAlert(context),
+          // Central Admin Verification Info Notice (Read-only for Teacher)
+          _buildCentralVerificationNotice(),
 
           // Total Net Earnings Hero Card
           _buildEarningsHeroCard(context, stats),
@@ -281,83 +278,37 @@ class TeacherFinanceTab extends StatelessWidget {
     );
   }
 
-  Widget _buildPendingReceiptsAlert(BuildContext context) {
-    return ValueListenableBuilder<List<SubscriptionPaymentReceipt>>(
-      valueListenable: SubscriptionPaymentService.instance.receiptsListenable,
-      builder: (context, receipts, _) {
-        final pending = receipts.where((r) => r.isPending).toList();
-        if (pending.isEmpty) return const SizedBox.shrink();
-
-        return Container(
-          margin: const EdgeInsets.only(bottom: 20),
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: [
-                Colors.amber.shade900.withValues(alpha: 0.35),
-                const Color(0xFF1E1B4B).withValues(alpha: 0.7),
+  Widget _buildCentralVerificationNotice() {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 18),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: _brightCyan.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: _brightCyan.withValues(alpha: 0.3)),
+      ),
+      child: const Row(
+        children: [
+          Icon(Icons.admin_panel_settings_outlined, color: _brightCyan, size: 22),
+          SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'مراجعة الوصولات وتفعيل الاشتراكات مسؤولية الإدارة',
+                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12.5),
+                ),
+                SizedBox(height: 2),
+                Text(
+                  'تقوم إدارة المنصة بفحص وتأكيد وصولات دفع التلاميذ مركزياً، وتُضاف مستحقاتك الصافية هنا تلقائياً فور التفعيل.',
+                  style: TextStyle(color: Colors.white70, fontSize: 11, height: 1.35),
+                ),
               ],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
             ),
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: Colors.amber.shade400.withValues(alpha: 0.7), width: 1.2),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.amber.withValues(alpha: 0.15),
-                blurRadius: 16,
-                offset: const Offset(0, 4),
-              ),
-            ],
           ),
-          child: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: Colors.amber.withValues(alpha: 0.2),
-                  border: Border.all(color: Colors.amber, width: 1.2),
-                ),
-                child: const Icon(Icons.mark_email_unread_rounded, color: Colors.amber, size: 22),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '🔔 وصلات جديدة بانتظار التأكيد (${pending.length})',
-                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13.5),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      'وصل من: ${pending.first.studentName} (${pending.first.priceDzd} دج • ${pending.first.paymentMethod})',
-                      style: const TextStyle(color: Colors.white70, fontSize: 11),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              ElevatedButton.icon(
-                onPressed: () {
-                  VerifyPaymentReceiptModal.show(context, receipt: pending.first);
-                },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.amber,
-                  foregroundColor: const Color(0xFF0F172A),
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                  elevation: 2,
-                ),
-                icon: const Icon(Icons.receipt_long, size: 14),
-                label: const Text('فحص وتفعيل', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11)),
-              ),
-            ],
-          ),
-        );
-      },
+        ],
+      ),
     );
   }
 
@@ -389,31 +340,10 @@ class TeacherFinanceTab extends StatelessWidget {
             separatorBuilder: (_, __) => const SizedBox(height: 10),
             itemBuilder: (context, idx) {
               final tx = list[idx];
-              final isConfirmed = tx.status == 'مؤكد';
+              final isConfirmed = tx.status == 'مؤكد' || tx.status == 'available' || tx.status == 'paid_out';
 
               return InkWell(
-                onTap: () {
-                  final all = SubscriptionPaymentService.instance.allReceipts;
-                  final match = all.firstWhere(
-                    (r) => r.studentName.contains(tx.studentName) || tx.studentName.contains(r.studentName),
-                    orElse: () => SubscriptionPaymentReceipt(
-                      id: 'TX_${tx.id}',
-                      referenceNumber: 'TRX-ALG-2026-${tx.id.toString().padLeft(4, '0')}',
-                      studentName: tx.studentName,
-                      studentEmail: 'student@pindofuture.com',
-                      studentId: 'STU_${tx.id}_2026',
-                      cohortName: tx.title,
-                      teacherName: dashboard.teacherProfile.name,
-                      subject: 'الرياضيات',
-                      packageName: 'باقة الحصص',
-                      priceDzd: tx.amount.toInt(),
-                      paymentMethod: 'BaridiMob',
-                      status: isConfirmed ? ReceiptStatus.approved : ReceiptStatus.pending,
-                      submittedAt: DateTime.now().subtract(const Duration(hours: 4)),
-                    ),
-                  );
-                  VerifyPaymentReceiptModal.show(context, receipt: match);
-                },
+                onTap: () => _showReadOnlyTransactionSheet(context, tx, isConfirmed),
                 borderRadius: BorderRadius.circular(14),
                 child: Container(
                   padding: const EdgeInsets.all(14),
@@ -455,17 +385,78 @@ class TeacherFinanceTab extends StatelessWidget {
                             style: const TextStyle(color: Color(0xFF10B981), fontWeight: FontWeight.bold, fontSize: 13.5),
                           ),
                           const SizedBox(height: 2),
-                          Text(tx.date, style: const TextStyle(color: Colors.white38, fontSize: 10.5)),
+                          Text(
+                            isConfirmed ? 'معتمد من الإدارة' : tx.status,
+                            style: const TextStyle(color: Colors.white54, fontSize: 10.5),
+                          ),
                         ],
                       ),
                       const SizedBox(width: 8),
-                      const Icon(Icons.arrow_forward_ios_rounded, color: Colors.white24, size: 12),
+                      const Icon(Icons.info_outline_rounded, color: Colors.white38, size: 16),
                     ],
                   ),
                 ),
               );
             },
           ),
+      ],
+    );
+  }
+
+  void _showReadOnlyTransactionSheet(BuildContext context, TeacherTransactionItem tx, bool isConfirmed) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF0F172A),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: BorderSide(color: _brightCyan.withValues(alpha: 0.4)),
+        ),
+        title: const Row(
+          children: [
+            Icon(Icons.receipt_long_rounded, color: _brightCyan, size: 20),
+            SizedBox(width: 8),
+            Text('تفاصيل المستحقات (للعرض فقط)', style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold)),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _txDetailRow('التلميذ', tx.studentName),
+            const Divider(color: Colors.white12, height: 16),
+            _txDetailRow('البيان / الفوج', tx.title),
+            const Divider(color: Colors.white12, height: 16),
+            _txDetailRow('صافي مستحقاتك', '+${tx.amount.toStringAsFixed(0)} دج', color: const Color(0xFF10B981)),
+            const Divider(color: Colors.white12, height: 16),
+            _txDetailRow('الحالة', isConfirmed ? 'مؤكد ومعتمد من الإدارة ✓' : 'قيد مراجعة الإدارة ⏳',
+                color: isConfirmed ? const Color(0xFF10B981) : Colors.orangeAccent),
+            const Divider(color: Colors.white12, height: 16),
+            _txDetailRow('التاريخ', tx.date),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('إغلاق', style: TextStyle(color: _brightCyan, fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _txDetailRow(String label, String value, {Color color = Colors.white}) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(label, style: const TextStyle(color: Colors.white60, fontSize: 12)),
+        const SizedBox(width: 12),
+        Flexible(
+          child: Text(
+            value,
+            style: TextStyle(color: color, fontSize: 12.5, fontWeight: FontWeight.bold),
+            textAlign: TextAlign.end,
+          ),
+        ),
       ],
     );
   }

@@ -3,15 +3,99 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\ClassroomSession;
 use App\Models\CohortChatMessage;
 use App\Models\CohortMessageRead;
 use App\Models\StudyCohort;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 class CohortChatController extends Controller
 {
+    /**
+     * List all cohort chat rooms accessible to the authenticated teacher, student, or admin.
+     * Includes persisted last message preview, unread count, members count, and live broadcast flag.
+     */
+    public function rooms(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $roleStr = is_string($user->role) ? $user->role : ($user->role?->value ?? 'student');
+
+        if ($roleStr === 'admin') {
+            $cohorts = StudyCohort::query()->orderByDesc('updated_at')->get();
+        } elseif ($roleStr === 'teacher') {
+            $cohorts = StudyCohort::where('teacher_id', $user->id)
+                ->orderByDesc('updated_at')
+                ->get();
+        } else {
+            $cohorts = StudyCohort::whereHas('members', function ($q) use ($user) {
+                $q->where('student_id', $user->id)->where('status', 'active');
+            })->orderByDesc('updated_at')->get();
+        }
+
+        $rooms = $cohorts->map(function (StudyCohort $cohort) use ($user) {
+            $latestMsg = CohortChatMessage::where('cohort_id', $cohort->id)
+                ->with('sender:id,name')
+                ->latest('created_at')
+                ->first();
+
+            $unreadCount = CohortChatMessage::where('cohort_id', $cohort->id)
+                ->where('sender_id', '!=', $user->id)
+                ->whereDoesntHave('reads', function ($q) use ($user) {
+                    $q->where('user_id', $user->id)->whereNotNull('read_at');
+                })
+                ->count();
+
+            $activeMembersCount = $cohort->members()->where('status', 'active')->count();
+            $totalMembersCount = $activeMembersCount + ($cohort->teacher_id ? 1 : 0);
+
+            $isLiveNow = ClassroomSession::where('cohort_id', $cohort->id)
+                ->where('status', ClassroomSession::STATUS_ACTIVE)
+                ->get()
+                ->contains(fn (ClassroomSession $s) => $s->isEffectivelyLive());
+
+            $previewText = null;
+            if ($latestMsg) {
+                $previewText = trim((string) ($latestMsg->text ?? ''));
+                if ($previewText === '' && $latestMsg->message_type === 'image') {
+                    $previewText = '📷 صورة مرفقة';
+                } elseif ($previewText === '' && $latestMsg->file_name) {
+                    $previewText = '📄 ' . $latestMsg->file_name;
+                } elseif ($previewText === '' && $latestMsg->link_url) {
+                    $previewText = '🔗 ' . ($latestMsg->link_title ?: $latestMsg->link_url);
+                }
+            }
+
+            return [
+                'cohort_id' => (string) $cohort->id,
+                'cohort_code' => $cohort->cohort_code,
+                'cohort_name' => $cohort->name,
+                'subject' => $cohort->subject ?? 'مادة دراسية',
+                'academic_level' => $cohort->academic_level ?? 'ثانوي / متوسط',
+                'last_message_text' => $previewText,
+                'last_message_sender' => $latestMsg?->sender?->name,
+                'last_message_time' => $latestMsg?->created_at?->diffForHumans(),
+                'last_message_at' => $latestMsg?->created_at?->toIso8601String(),
+                'unread_count' => $unreadCount,
+                'members_count' => $totalMembersCount,
+                'is_live_now' => $isLiveNow,
+            ];
+        })->sortByDesc(function (array $room) {
+            return $room['last_message_at'] ?? '';
+        })->values();
+
+        return response()->json([
+            'status' => 'success',
+            'data' => [
+                'total_unread' => $rooms->sum('unread_count'),
+                'rooms' => $rooms,
+            ],
+        ]);
+    }
+
     /**
      * List cohort chat messages, mark incoming messages delivered+read by the
      * current user, and include full social-style delivery/read receipt telemetry.
@@ -74,11 +158,64 @@ class CohortChatController extends Controller
             'text' => ['nullable', 'string', 'max:5000'],
             'message_type' => ['nullable', 'in:text,image,link,file'],
             'image_url' => ['nullable', 'string'],
+            'image_base64' => ['nullable', 'string'],
+            'file_base64' => ['nullable', 'string'],
+            'image' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp,gif', 'max:10240'],
+            'file' => ['nullable', 'file', 'max:20480'],
             'link_url' => ['nullable', 'string', 'max:500'],
             'link_title' => ['nullable', 'string', 'max:255'],
             'file_name' => ['nullable', 'string', 'max:255'],
             'file_size_bytes' => ['nullable', 'integer'],
         ]);
+
+        $imageUrl = $validated['image_url'] ?? null;
+        $linkUrl = $validated['link_url'] ?? null;
+        $fileName = $validated['file_name'] ?? null;
+        $fileSize = $validated['file_size_bytes'] ?? null;
+
+        if ($request->hasFile('image') && $request->file('image')->isValid()) {
+            $path = Storage::disk('public')->putFile('chat_media', $request->file('image'));
+            if ($path) {
+                $imageUrl = '/storage/' . $path;
+                $fileName = $fileName ?: $request->file('image')->getClientOriginalName();
+                $fileSize = $fileSize ?: $request->file('image')->getSize();
+            }
+        } elseif (! empty($validated['image_base64'])) {
+            $raw = $validated['image_base64'];
+            if (str_contains($raw, ',')) {
+                $raw = substr($raw, strpos($raw, ',') + 1);
+            }
+            $decoded = base64_decode($raw, true);
+            if ($decoded !== false && strlen($decoded) > 0) {
+                $ext = pathinfo($fileName ?: 'photo.jpg', PATHINFO_EXTENSION) ?: 'jpg';
+                $path = 'chat_media/' . Str::uuid() . '.' . strtolower($ext);
+                Storage::disk('public')->put($path, $decoded);
+                $imageUrl = '/storage/' . $path;
+                $fileSize = $fileSize ?: strlen($decoded);
+            }
+        }
+
+        if ($request->hasFile('file') && $request->file('file')->isValid()) {
+            $path = Storage::disk('public')->putFile('chat_files', $request->file('file'));
+            if ($path) {
+                $linkUrl = '/storage/' . $path;
+                $fileName = $fileName ?: $request->file('file')->getClientOriginalName();
+                $fileSize = $fileSize ?: $request->file('file')->getSize();
+            }
+        } elseif (! empty($validated['file_base64'])) {
+            $raw = $validated['file_base64'];
+            if (str_contains($raw, ',')) {
+                $raw = substr($raw, strpos($raw, ',') + 1);
+            }
+            $decoded = base64_decode($raw, true);
+            if ($decoded !== false && strlen($decoded) > 0) {
+                $ext = pathinfo($fileName ?: 'attachment.bin', PATHINFO_EXTENSION) ?: 'bin';
+                $path = 'chat_files/' . Str::uuid() . '.' . strtolower($ext);
+                Storage::disk('public')->put($path, $decoded);
+                $linkUrl = '/storage/' . $path;
+                $fileSize = $fileSize ?: strlen($decoded);
+            }
+        }
 
         $roleStr = is_string($user->role) ? $user->role : ($user->role?->value ?? 'student');
         $msg = CohortChatMessage::create([
@@ -87,11 +224,11 @@ class CohortChatController extends Controller
             'sender_role' => $cohort->teacher_id === $user->id ? 'teacher' : $roleStr,
             'text' => $validated['text'] ?? '',
             'message_type' => $validated['message_type'] ?? 'text',
-            'image_url' => $validated['image_url'] ?? null,
-            'link_url' => $validated['link_url'] ?? null,
+            'image_url' => $imageUrl,
+            'link_url' => $linkUrl,
             'link_title' => $validated['link_title'] ?? null,
-            'file_name' => $validated['file_name'] ?? null,
-            'file_size_bytes' => $validated['file_size_bytes'] ?? null,
+            'file_name' => $fileName,
+            'file_size_bytes' => $fileSize,
             'reactions' => [],
         ]);
 
@@ -179,7 +316,18 @@ class CohortChatController extends Controller
     {
         $cohort = StudyCohort::where('cohort_code', $cohortIdentifier)
             ->when(is_numeric($cohortIdentifier), fn ($q) => $q->orWhere('id', (int) $cohortIdentifier))
-            ->firstOrFail();
+            ->first();
+
+        if (! $cohort && str_starts_with($cohortIdentifier, 'SES_')) {
+            $session = ClassroomSession::where('session_id', $cohortIdentifier)->first();
+            if ($session && $session->cohort_id) {
+                $cohort = StudyCohort::find($session->cohort_id);
+            }
+        }
+
+        if (! $cohort) {
+            abort(404, 'لم يتم العثور على الفوج المطلوب.');
+        }
 
         $isTeacher = $cohort->teacher_id === $user->id;
         $isMember = $cohort->hasStudent($user->id);

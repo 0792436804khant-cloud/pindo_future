@@ -131,7 +131,7 @@ void main() {
       expect(service.allReceipts.firstWhere((r) => r.id == receipt.id).isApproved, isTrue);
     });
 
-    testWidgets('TeacherFinanceTab renders pending receipts alert banner', (tester) async {
+    testWidgets('TeacherFinanceTab shows central Admin verification notice without teacher receipt approval buttons', (tester) async {
       tester.view.physicalSize = const Size(1200, 1800);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() => tester.view.resetPhysicalSize());
@@ -152,9 +152,9 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
-      // Alert banner should exist because service starts with 1 pending receipt
-      expect(find.textContaining('وصلات جديدة بانتظار التأكيد'), findsOneWidget);
-      expect(find.textContaining('فحص وتفعيل'), findsOneWidget);
+      // Receipt verification belongs exclusively to Admin, not the teacher
+      expect(find.textContaining('مراجعة الوصولات وتفعيل الاشتراكات مسؤولية الإدارة'), findsOneWidget);
+      expect(find.textContaining('فحص وتفعيل'), findsNothing);
     });
 
     testWidgets('StudentSubscriptionsTab dynamically renders pending receipt banner and history items', (tester) async {

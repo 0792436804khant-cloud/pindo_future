@@ -1,5 +1,6 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:pindo_future_mobile/core/constants/api_constants.dart';
 import 'package:pindo_future_mobile/core/network/api_client.dart';
 import 'package:pindo_future_mobile/core/widgets/bento_card.dart';
 import 'package:pindo_future_mobile/core/widgets/glassmorphism.dart';
@@ -139,6 +140,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           ),
           pendingVerifications: _dashboard.pendingVerifications,
           pendingPayouts: _dashboard.pendingPayouts.where((p) => p.id != payoutId).toList(),
+          pendingReceipts: _dashboard.pendingReceipts,
         );
       });
 
@@ -149,6 +151,98 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         ),
       );
     }
+  }
+
+  Future<void> _approveReceipt(AdminPendingReceipt r) async {
+    try {
+      final apiClient = ApiClient();
+      final token = widget.user.token ?? await AuthLocalDataSourceImpl().getToken();
+      await apiClient.post('/admin/receipts/${r.id}/approve', body: {}, token: token);
+      if (!mounted) return;
+      setState(() {
+        _dashboard = AdminDashboardModel(
+          kpis: _dashboard.kpis,
+          pendingVerifications: _dashboard.pendingVerifications,
+          pendingPayouts: _dashboard.pendingPayouts,
+          pendingReceipts: _dashboard.pendingReceipts.where((item) => item.id != r.id).toList(),
+        );
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('تم تأكيد الوصل وتفعيل اشتراك «${r.studentName}» واحتساب مستحقات الأستاذ.'),
+          backgroundColor: _neonGreen,
+        ),
+      );
+      await _fetchDashboardData();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تعذر تأكيد الوصل: $e'), backgroundColor: Colors.redAccent),
+        );
+      }
+    }
+  }
+
+  Future<void> _rejectReceipt(AdminPendingReceipt r, String reason) async {
+    try {
+      final apiClient = ApiClient();
+      final token = widget.user.token ?? await AuthLocalDataSourceImpl().getToken();
+      await apiClient.post('/admin/receipts/${r.id}/reject', body: {'reason': reason}, token: token);
+      if (!mounted) return;
+      setState(() {
+        _dashboard = AdminDashboardModel(
+          kpis: _dashboard.kpis,
+          pendingVerifications: _dashboard.pendingVerifications,
+          pendingPayouts: _dashboard.pendingPayouts,
+          pendingReceipts: _dashboard.pendingReceipts.where((item) => item.id != r.id).toList(),
+        );
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('تم رفض وصل «${r.studentName}» وإشعاره بالسبب.'),
+          backgroundColor: Colors.orangeAccent,
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تعذر رفض الوصل: $e'), backgroundColor: Colors.redAccent),
+        );
+      }
+    }
+  }
+
+  void _showRejectReceiptDialog(AdminPendingReceipt r) {
+    final ctrl = TextEditingController(text: 'صورة الوصل غير واضحة أو المبلغ لا يطابق قيمة الباقة.');
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF0F172A),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: const Text('رفض وصل الدفع', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15)),
+        content: TextField(
+          controller: ctrl,
+          maxLines: 3,
+          style: const TextStyle(color: Colors.white, fontSize: 13),
+          decoration: const InputDecoration(
+            labelText: 'سبب الرفض (يصل كإشعار للتلميذ)',
+            labelStyle: TextStyle(color: Colors.white60),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('إلغاء', style: TextStyle(color: Colors.white54))),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent),
+            onPressed: () {
+              final reason = ctrl.text.trim();
+              Navigator.of(ctx).pop();
+              _rejectReceipt(r, reason);
+            },
+            child: const Text('تأكيد الرفض', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -233,8 +327,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   // 3. Tab Body
                   if (_selectedTab == 0) _buildOverviewTab(),
                   if (_selectedTab == 1) _buildVerificationsTab(),
-                  if (_selectedTab == 2) _buildPayoutsTab(),
-                  if (_selectedTab == 3) _buildClusterMonitoringTab(),
+                  if (_selectedTab == 2) _buildReceiptsTab(),
+                  if (_selectedTab == 3) _buildPayoutsTab(),
+                  if (_selectedTab == 4) _buildClusterMonitoringTab(),
 
                   const SizedBox(height: 40),
                 ],
@@ -344,6 +439,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     final tabs = [
       {'title': 'نظرة عامة', 'icon': Icons.dashboard_rounded},
       {'title': 'توثيق الأساتذة (${_dashboard.pendingVerifications.length})', 'icon': Icons.verified_user_rounded},
+      {'title': 'إيصالات الدفع (${_dashboard.pendingReceipts.length})', 'icon': Icons.receipt_long_rounded},
       {'title': 'طلبات السحب (${_dashboard.pendingPayouts.length})', 'icon': Icons.payments_rounded},
       {'title': 'مراقبة البث SFU', 'icon': Icons.speed_rounded},
     ];
@@ -537,6 +633,135 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                             padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 14),
                           ),
                           child: const Text('رفض', style: TextStyle(color: Colors.redAccent, fontSize: 12)),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+      ],
+    );
+  }
+
+  Widget _buildReceiptsTab() {
+    final list = _dashboard.pendingReceipts;
+    final origin = ApiConstants.defaultBaseUrl.replaceFirst(RegExp(r'/api/v\d+$'), '');
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          '🧾 مراجعة وتفعيل وصولات دفع الطلاب (حصري للإدارة)',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white),
+        ),
+        const SizedBox(height: 4),
+        const Text(
+          'فحص وصولات BaridiMob / CCP وتفعيل اشتراكات الطلبة واحتساب مستحقات الأساتذة تلقائياً',
+          style: TextStyle(fontSize: 12, color: Colors.white60),
+        ),
+        const SizedBox(height: 16),
+        if (list.isEmpty)
+          Container(
+            padding: const EdgeInsets.all(24),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.04),
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: const Center(
+              child: Text('لا توجد وصولات دفع قيد المراجعة حالياً.', style: TextStyle(color: Colors.white54, fontSize: 13)),
+            ),
+          )
+        else
+          ListView.separated(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: list.length,
+            separatorBuilder: (_, __) => const SizedBox(height: 12),
+            itemBuilder: (context, idx) {
+              final r = list[idx];
+              final fullImageUrl = (r.receiptUrl != null && r.receiptUrl!.startsWith('/'))
+                  ? '$origin${r.receiptUrl}'
+                  : r.receiptUrl;
+
+              return Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.05),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: _brightCyan.withValues(alpha: 0.35)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${r.studentName} • ${r.cohortName}',
+                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
+                          ),
+                        ),
+                        Text(
+                          '${r.priceDzd.toStringAsFixed(0)} دج',
+                          style: const TextStyle(color: _brightCyan, fontWeight: FontWeight.bold, fontSize: 15),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'الأستاذ: ${r.teacherName} • ${r.packageName} • ${r.paymentMethod}',
+                      style: const TextStyle(color: Colors.white70, fontSize: 12),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'المرجع: ${r.referenceNumber} • حصة الأستاذ: ${r.teacherPayoutDzd.toStringAsFixed(0)} دج • عمولة المنصة: ${r.platformCommissionDzd.toStringAsFixed(0)} دج',
+                      style: const TextStyle(color: Colors.white54, fontSize: 11),
+                    ),
+                    if (fullImageUrl != null && fullImageUrl.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: Image.network(
+                          fullImageUrl,
+                          height: 140,
+                          width: double.infinity,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) => Container(
+                            padding: const EdgeInsets.all(10),
+                            color: Colors.black26,
+                            child: Text('ملف الوصل: ${r.receiptName ?? r.orderNumber}', style: const TextStyle(color: Colors.white60, fontSize: 11)),
+                          ),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: ElevatedButton.icon(
+                            onPressed: () => _approveReceipt(r),
+                            icon: const Icon(Icons.check_circle_rounded, size: 16),
+                            label: const Text('تأكيد الدفع وتفعيل الاشتراك', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: _neonGreen,
+                              foregroundColor: Colors.white,
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                              padding: const EdgeInsets.symmetric(vertical: 10),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        OutlinedButton(
+                          onPressed: () => _showRejectReceiptDialog(r),
+                          style: OutlinedButton.styleFrom(
+                            side: const BorderSide(color: Colors.redAccent),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 14),
+                          ),
+                          child: const Text('رفض الوصل', style: TextStyle(color: Colors.redAccent, fontSize: 12)),
                         ),
                       ],
                     ),

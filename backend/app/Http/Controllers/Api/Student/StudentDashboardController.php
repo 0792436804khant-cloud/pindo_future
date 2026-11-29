@@ -36,10 +36,27 @@ class StudentDashboardController extends Controller
                 // 1. Active Cohort Memberships & Real Credit Ledger Balance
                 $activeMemberships = CohortMember::where('student_id', $user->id)
                     ->active()
-                    ->get(['cohort_id', 'ends_at']);
+                    ->get(['cohort_id', 'ends_at', 'live_access', 'library_access', 'sessions_quota', 'sessions_attended']);
                 $cohortIds = $activeMemberships->pluck('cohort_id')->toArray();
                 $activeCohortsCount = count($cohortIds);
                 $remainingCredits = CreditLedger::getStudentBalance($user->id);
+
+                $sessionsQuotaTotal = (int) $activeMemberships
+                    ->where('live_access', true)
+                    ->sum(fn ($m) => (int) ($m->sessions_quota ?? 8));
+                $sessionsAttendedTotal = (int) $activeMemberships
+                    ->where('live_access', true)
+                    ->sum(fn ($m) => (int) ($m->sessions_attended ?? 0));
+                $remainingCohortSessions = (int) $activeMemberships
+                    ->where('live_access', true)
+                    ->sum(fn ($m) => max(0, (int) ($m->sessions_quota ?? 8) - (int) ($m->sessions_attended ?? 0)));
+
+                if (!empty($cohortIds)) {
+                    ClassroomSession::whereIn('cohort_id', $cohortIds)
+                        ->where('status', ClassroomSession::STATUS_ACTIVE)
+                        ->get()
+                        ->each(fn (ClassroomSession $s) => $s->normalizePrematureActiveState());
+                }
 
                 // 2. Next Upcoming or Active Classroom Session in Student's Enrolled Cohorts
                 $nextSession = !empty($cohortIds)
@@ -59,7 +76,7 @@ class StudentDashboardController extends Controller
 
                 $nextSessionData = null;
                 if ($nextSession) {
-                    $isLive = $nextSession->status === 'active';
+                    $isLive = $nextSession->isEffectivelyLive($now);
                     $scheduledAt = Carbon::parse($nextSession->scheduled_at);
                     $minutesRemaining = $now->diffInMinutes($scheduledAt, false);
 
@@ -72,17 +89,26 @@ class StudentDashboardController extends Controller
                         $statusLabel = 'imminent';
                     }
 
+                    $membershipForCohort = $activeMemberships->firstWhere('cohort_id', $nextSession->cohort_id);
+                    $cohortQuota = (int) ($membershipForCohort?->sessions_quota ?? 8);
+                    $cohortAttended = (int) ($membershipForCohort?->sessions_attended ?? 0);
+
                     $nextSessionData = [
                         'id' => $nextSession->id,
                         'session_id' => $nextSession->session_id,
+                        'cohort_id' => $nextSession->cohort_id,
                         'title' => $nextSession->title,
                         'subject' => $nextSession->cohort?->subject ?? 'مادة دراسية',
                         'teacher_name' => $nextSession->teacher?->name ?? 'الأستاذ',
                         'cohort_name' => $nextSession->cohort?->name ?? 'فوج عام',
                         'scheduled_at' => $scheduledAt->toIso8601String(),
+                        'duration_minutes' => $nextSession->getDurationMinutes(),
                         'status' => $statusLabel,
                         'is_live' => $isLive,
                         'minutes_remaining' => (int) $minutesRemaining,
+                        'sessions_attended' => $cohortAttended,
+                        'sessions_quota' => $cohortQuota,
+                        'has_remaining_sessions' => ($cohortQuota - $cohortAttended) > 0 || $remainingCredits > 0,
                     ];
                 }
 
@@ -96,16 +122,18 @@ class StudentDashboardController extends Controller
                         ->with(['teacher:id,name', 'cohort:id,name,subject'])
                         ->orderBy('scheduled_at', 'asc')
                         ->get()
-                        ->map(function ($s) {
+                        ->map(function ($s) use ($now) {
                             return [
                                 'session_id' => $s->session_id,
+                                'cohort_id' => $s->cohort_id,
                                 'cohort_name' => $s->cohort?->name ?? 'فوج عام',
                                 'scheduled_at' => $s->scheduled_at?->toIso8601String(),
                                 'time' => $s->scheduled_at?->format('H:i') ?? '00:00',
+                                'duration_minutes' => $s->getDurationMinutes(),
                                 'subject' => $s->cohort?->subject ?? 'مادة تعليمية',
                                 'teacher' => $s->teacher?->name ?? 'الأستاذ',
                                 'topic' => $s->title,
-                                'status' => $s->status === 'active' ? 'live' : 'scheduled',
+                                'status' => $s->isEffectivelyLive($now) ? 'live' : 'scheduled',
                             ];
                         })->toArray()
                     : [];
@@ -186,6 +214,9 @@ class StudentDashboardController extends Controller
                             ? 'باقة الأفواج النشطة والمكتبة الرقمية'
                             : 'لا يوجد اشتراك نشط',
                         'remaining_credits' => (int) $remainingCredits,
+                        'remaining_sessions' => $remainingCohortSessions,
+                        'sessions_attended' => $sessionsAttendedTotal,
+                        'sessions_quota' => $sessionsQuotaTotal,
                         'active_cohorts_count' => (int) $activeCohortsCount,
                         'library_access' => $hasActiveSub,
                         'status' => $hasActiveSub ? 'active' : 'inactive',

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:pindo_future_mobile/core/utils/session_window_helper.dart';
 import 'package:pindo_future_mobile/core/widgets/glassmorphism.dart';
 import 'package:pindo_future_mobile/core/widgets/bento_card.dart';
 import 'package:pindo_future_mobile/features/student/data/models/student_dashboard_model.dart';
@@ -353,22 +354,27 @@ class _StudentHomeTabState extends State<StudentHomeTab> {
                 Positioned(
                   top: 7,
                   right: 7,
-                  child: Container(
-                    padding: const EdgeInsets.all(3),
-                    decoration: const BoxDecoration(
-                      color: _brightCyan,
-                      shape: BoxShape.circle,
-                    ),
-                    constraints: const BoxConstraints(minWidth: 14, minHeight: 14),
-                    child: Text(
-                      '${CohortChatService().getTotalUnreadCount()}',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        color: Color(0xFF070B14),
-                        fontSize: 8.5,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
+                  child: ValueListenableBuilder<int>(
+                    valueListenable: CohortChatService().unreadCountNotifier,
+                    builder: (_, unread, __) {
+                      return Container(
+                        padding: const EdgeInsets.all(3),
+                        decoration: const BoxDecoration(
+                          color: _brightCyan,
+                          shape: BoxShape.circle,
+                        ),
+                        constraints: const BoxConstraints(minWidth: 14, minHeight: 14),
+                        child: Text(
+                          '$unread',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Color(0xFF070B14),
+                            fontSize: 8.5,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      );
+                    },
                   ),
                 ),
               ],
@@ -921,7 +927,14 @@ class _StudentHomeTabState extends State<StudentHomeTab> {
 
   // 5. Next Session Hero Card
   Widget _buildNextSessionHeroCard(BuildContext context, StudentNextSession session) {
-    final bool isLive = session.isLive;
+    final windowState = SessionWindowHelper.evaluateFromRaw(
+      session.scheduledAt,
+      durationMinutes: session.durationMinutes,
+    );
+    final bool isLive = session.isLive && windowState == BroadcastWindowState.open;
+    final bool hasQuota = session.hasRemainingSessions;
+    final bool canJoinNow = isLive && hasQuota;
+    final String formattedSchedule = SessionWindowHelper.formatArabicSchedule(session.scheduledAt);
 
     return GlassmorphicContainer(
       borderRadius: BorderRadius.circular(22),
@@ -989,7 +1002,7 @@ class _StudentHomeTabState extends State<StudentHomeTab> {
                 ),
               ),
               Text(
-                isLive ? '🔴 LIVE' : 'اليوم 18:00',
+                isLive ? '🔴 LIVE' : formattedSchedule,
                 style: const TextStyle(
                   color: Colors.white70,
                   fontSize: 12,
@@ -1037,28 +1050,41 @@ class _StudentHomeTabState extends State<StudentHomeTab> {
           const SizedBox(height: 18),
 
           ElevatedButton(
-            onPressed: () => widget.onJoinLiveClassroom(session.sessionId),
+            onPressed: canJoinNow ? () => widget.onJoinLiveClassroom(session.sessionId) : null,
             style: ElevatedButton.styleFrom(
-              backgroundColor: isLive ? const Color(0xFFEF4444) : _brightCyan,
-              foregroundColor: isLive ? Colors.white : const Color(0xFF070B14),
+              backgroundColor: canJoinNow ? const Color(0xFFEF4444) : Colors.white.withValues(alpha: 0.08),
+              foregroundColor: canJoinNow ? Colors.white : Colors.white54,
+              disabledBackgroundColor: Colors.white.withValues(alpha: 0.08),
+              disabledForegroundColor: Colors.white54,
               padding: const EdgeInsets.symmetric(vertical: 13),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-              elevation: 4,
+              elevation: canJoinNow ? 4 : 0,
             ),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Icon(
-                  isLive ? Icons.sensors_rounded : Icons.login_rounded,
+                  !canJoinNow
+                      ? Icons.lock_clock_rounded
+                      : Icons.sensors_rounded,
                   size: 18,
                 ),
                 const SizedBox(width: 8),
-                Text(
-                  isLive ? 'ادخل إلى الحصة الآن 🔴' : 'تفاصيل ودخول الحصة',
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: 0.2,
+                Flexible(
+                  child: Text(
+                    !hasQuota
+                        ? 'انتهى رصيد الحصص — يرجى تجديد الاشتراك'
+                        : windowState == BroadcastWindowState.tooEarly
+                            ? 'يُفتح البث في الموعد ($formattedSchedule)'
+                            : windowState == BroadcastWindowState.expired
+                                ? 'انتهى وقت هذه الحصة'
+                                : (isLive ? 'ادخل إلى الحصة الآن 🔴' : 'بانتظار بدء الأستاذ ($formattedSchedule)'),
+                    style: const TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 0.2,
+                    ),
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
               ],
@@ -1068,7 +1094,7 @@ class _StudentHomeTabState extends State<StudentHomeTab> {
           OutlinedButton.icon(
             onPressed: () => CohortChatRoomModal.show(
               context,
-              cohortId: session.sessionId,
+              cohortId: (session.cohortId ?? session.sessionId).toString(),
               cohortName: session.cohortName,
               academicLevel: 'ثالثة ثانوي',
               currentUserName: widget.dashboardData.student.name,

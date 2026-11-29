@@ -5,11 +5,13 @@ class AdminDashboardModel {
   final AdminKpis kpis;
   final List<AdminPendingTeacherVerification> pendingVerifications;
   final List<AdminPendingPayout> pendingPayouts;
+  final List<AdminPendingReceipt> pendingReceipts;
 
   const AdminDashboardModel({
     required this.kpis,
     required this.pendingVerifications,
     required this.pendingPayouts,
+    this.pendingReceipts = const [],
   });
 
   factory AdminDashboardModel.fromJson(Map<String, dynamic> json) {
@@ -24,6 +26,10 @@ class AdminDashboardModel {
       pendingPayouts: (data['pending_payouts'] as List<dynamic>? ?? [])
           .whereType<Map<String, dynamic>>()
           .map((e) => AdminPendingPayout.fromJson(e))
+          .toList(),
+      pendingReceipts: (data['pending_receipts'] as List<dynamic>? ?? [])
+          .whereType<Map<String, dynamic>>()
+          .map((e) => AdminPendingReceipt.fromJson(e))
           .toList(),
     );
   }
@@ -264,6 +270,72 @@ class AdminPendingPayout {
       destinationAccount: json['destination_account']?.toString() ?? '',
       status: json['status']?.toString() ?? 'requested',
       requestedAt: json['requested_at']?.toString() ?? 'مؤخراً',
+    );
+  }
+}
+
+@immutable
+class AdminPendingReceipt {
+  final int id;
+  final String orderNumber;
+  final String referenceNumber;
+  final String studentId;
+  final String studentName;
+  final String studentEmail;
+  final String cohortName;
+  final String teacherName;
+  final String subject;
+  final String packageName;
+  final double priceDzd;
+  final double teacherPayoutDzd;
+  final double platformCommissionDzd;
+  final String paymentMethod;
+  final String? receiptUrl;
+  final String? receiptName;
+  final String status;
+  final String? submittedAt;
+
+  const AdminPendingReceipt({
+    required this.id,
+    required this.orderNumber,
+    required this.referenceNumber,
+    required this.studentId,
+    required this.studentName,
+    required this.studentEmail,
+    required this.cohortName,
+    required this.teacherName,
+    required this.subject,
+    required this.packageName,
+    required this.priceDzd,
+    required this.teacherPayoutDzd,
+    required this.platformCommissionDzd,
+    required this.paymentMethod,
+    this.receiptUrl,
+    this.receiptName,
+    required this.status,
+    this.submittedAt,
+  });
+
+  factory AdminPendingReceipt.fromJson(Map<String, dynamic> json) {
+    return AdminPendingReceipt(
+      id: json['id'] is num ? (json['id'] as num).toInt() : 0,
+      orderNumber: json['order_number']?.toString() ?? '',
+      referenceNumber: json['reference_number']?.toString() ?? '',
+      studentId: json['student_id']?.toString() ?? '',
+      studentName: json['student_name']?.toString() ?? 'تلميذ',
+      studentEmail: json['student_email']?.toString() ?? '',
+      cohortName: json['cohort_name']?.toString() ?? 'فوج',
+      teacherName: json['teacher_name']?.toString() ?? 'أستاذ',
+      subject: json['subject']?.toString() ?? 'مادة',
+      packageName: json['package_name']?.toString() ?? 'باقة اشتراك',
+      priceDzd: json['price_dzd'] is num ? (json['price_dzd'] as num).toDouble() : 0.0,
+      teacherPayoutDzd: json['teacher_payout_dzd'] is num ? (json['teacher_payout_dzd'] as num).toDouble() : 0.0,
+      platformCommissionDzd: json['platform_commission_dzd'] is num ? (json['platform_commission_dzd'] as num).toDouble() : 0.0,
+      paymentMethod: json['payment_method']?.toString() ?? 'BaridiMob',
+      receiptUrl: json['receipt_url']?.toString(),
+      receiptName: json['receipt_name']?.toString(),
+      status: json['status']?.toString() ?? 'pending',
+      submittedAt: json['submitted_at']?.toString(),
     );
   }
 }

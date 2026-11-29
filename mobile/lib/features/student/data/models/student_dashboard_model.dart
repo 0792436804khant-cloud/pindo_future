@@ -181,40 +181,55 @@ class StudentProfile {
 class StudentNextSession {
   final int id;
   final String sessionId;
+  final int? cohortId;
   final String title;
   final String subject;
   final String teacherName;
   final String cohortName;
   final String scheduledAt;
+  final int durationMinutes;
   final String status;
   final bool isLive;
   final int minutesRemaining;
+  final int sessionsAttended;
+  final int sessionsQuota;
+  final bool hasRemainingSessions;
 
   const StudentNextSession({
     required this.id,
     required this.sessionId,
+    this.cohortId,
     required this.title,
     required this.subject,
     required this.teacherName,
     required this.cohortName,
     required this.scheduledAt,
+    this.durationMinutes = 120,
     required this.status,
     required this.isLive,
     required this.minutesRemaining,
+    this.sessionsAttended = 0,
+    this.sessionsQuota = 8,
+    this.hasRemainingSessions = true,
   });
 
   factory StudentNextSession.fromJson(Map<String, dynamic> json) {
     return StudentNextSession(
-      id: json['id'] as int? ?? 0,
-      sessionId: json['session_id'] as String? ?? 'SES_000',
-      title: json['title'] as String? ?? 'Upcoming Session',
-      subject: json['subject'] as String? ?? 'Academics',
-      teacherName: json['teacher_name'] as String? ?? 'Teacher',
-      cohortName: json['cohort_name'] as String? ?? 'Cohort',
-      scheduledAt: json['scheduled_at'] as String? ?? '',
-      status: json['status'] as String? ?? 'scheduled',
-      isLive: json['is_live'] as bool? ?? false,
-      minutesRemaining: json['minutes_remaining'] as int? ?? 0,
+      id: json['id'] is num ? (json['id'] as num).toInt() : 0,
+      sessionId: json['session_id']?.toString() ?? 'SES_000',
+      cohortId: json['cohort_id'] is num ? (json['cohort_id'] as num).toInt() : null,
+      title: json['title']?.toString() ?? 'Upcoming Session',
+      subject: json['subject']?.toString() ?? 'Academics',
+      teacherName: json['teacher_name']?.toString() ?? 'Teacher',
+      cohortName: json['cohort_name']?.toString() ?? 'Cohort',
+      scheduledAt: json['scheduled_at']?.toString() ?? '',
+      durationMinutes: json['duration_minutes'] is num ? (json['duration_minutes'] as num).toInt() : 120,
+      status: json['status']?.toString() ?? 'scheduled',
+      isLive: json['is_live'] == true,
+      minutesRemaining: json['minutes_remaining'] is num ? (json['minutes_remaining'] as num).toInt() : 0,
+      sessionsAttended: json['sessions_attended'] is num ? (json['sessions_attended'] as num).toInt() : 0,
+      sessionsQuota: json['sessions_quota'] is num ? (json['sessions_quota'] as num).toInt() : 8,
+      hasRemainingSessions: json['has_remaining_sessions'] != false,
     );
   }
 }
@@ -222,6 +237,9 @@ class StudentNextSession {
 class StudentSubscriptionSummary {
   final String packageName;
   final int remainingCredits;
+  final int remainingSessions;
+  final int sessionsAttended;
+  final int sessionsQuota;
   final int activeCohortsCount;
   final bool libraryAccess;
   final String status;
@@ -230,6 +248,9 @@ class StudentSubscriptionSummary {
   const StudentSubscriptionSummary({
     required this.packageName,
     required this.remainingCredits,
+    this.remainingSessions = 0,
+    this.sessionsAttended = 0,
+    this.sessionsQuota = 0,
     required this.activeCohortsCount,
     required this.libraryAccess,
     required this.status,
@@ -238,21 +259,26 @@ class StudentSubscriptionSummary {
 
   factory StudentSubscriptionSummary.fromJson(Map<String, dynamic> json) {
     return StudentSubscriptionSummary(
-      packageName: json['package_name'] as String? ?? 'باقة الدروس + المكتبة',
-      remainingCredits: json['remaining_credits'] as int? ?? 0,
-      activeCohortsCount: json['active_cohorts_count'] as int? ?? 0,
-      libraryAccess: json['library_access'] as bool? ?? true,
-      status: json['status'] as String? ?? 'active',
-      expiresAt: json['expires_at'] as String? ?? '',
+      packageName: json['package_name']?.toString() ?? 'باقة الدروس + المكتبة',
+      remainingCredits: json['remaining_credits'] is num ? (json['remaining_credits'] as num).toInt() : 0,
+      remainingSessions: json['remaining_sessions'] is num ? (json['remaining_sessions'] as num).toInt() : 0,
+      sessionsAttended: json['sessions_attended'] is num ? (json['sessions_attended'] as num).toInt() : 0,
+      sessionsQuota: json['sessions_quota'] is num ? (json['sessions_quota'] as num).toInt() : 0,
+      activeCohortsCount: json['active_cohorts_count'] is num ? (json['active_cohorts_count'] as num).toInt() : 0,
+      libraryAccess: json['library_access'] == true,
+      status: json['status']?.toString() ?? 'active',
+      expiresAt: json['expires_at']?.toString() ?? '',
     );
   }
 }
 
 class TodayScheduleItem {
   final String sessionId;
+  final int? cohortId;
   final String cohortName;
   final DateTime? scheduledAt;
   final String time;
+  final int durationMinutes;
   final String subject;
   final String teacher;
   final String topic;
@@ -260,9 +286,11 @@ class TodayScheduleItem {
 
   const TodayScheduleItem({
     this.sessionId = '',
+    this.cohortId,
     this.cohortName = '',
     this.scheduledAt,
     required this.time,
+    this.durationMinutes = 120,
     required this.subject,
     required this.teacher,
     required this.topic,
@@ -272,16 +300,18 @@ class TodayScheduleItem {
   factory TodayScheduleItem.fromJson(Map<String, dynamic> json) {
     final rawScheduledAt = json['scheduled_at']?.toString();
     return TodayScheduleItem(
-      sessionId: json['session_id'] as String? ?? '',
-      cohortName: json['cohort_name'] as String? ?? '',
+      sessionId: json['session_id']?.toString() ?? '',
+      cohortId: json['cohort_id'] is num ? (json['cohort_id'] as num).toInt() : null,
+      cohortName: json['cohort_name']?.toString() ?? '',
       scheduledAt: rawScheduledAt != null && rawScheduledAt.isNotEmpty
           ? DateTime.tryParse(rawScheduledAt)?.toLocal()
           : null,
-      time: json['time'] as String? ?? '',
-      subject: json['subject'] as String? ?? '',
-      teacher: json['teacher'] as String? ?? '',
-      topic: json['topic'] as String? ?? '',
-      status: json['status'] as String? ?? 'scheduled',
+      time: json['time']?.toString() ?? '',
+      durationMinutes: json['duration_minutes'] is num ? (json['duration_minutes'] as num).toInt() : 120,
+      subject: json['subject']?.toString() ?? '',
+      teacher: json['teacher']?.toString() ?? '',
+      topic: json['topic']?.toString() ?? '',
+      status: json['status']?.toString() ?? 'scheduled',
     );
   }
 }

@@ -107,7 +107,30 @@ class SessionController extends Controller
             ], 422);
         }
 
+        $window = $session->getBroadcastWindow();
+        if ($window['state'] === 'too_early') {
+            $opensAt = $window['opens_at'];
+            $scheduledStr = $window['scheduled_at']->format('Y-m-d H:i');
+
+            return response()->json([
+                'status' => 'error',
+                'window_state' => 'too_early',
+                'opens_at' => $opensAt->toIso8601String(),
+                'scheduled_at' => $window['scheduled_at']->toIso8601String(),
+                'message' => "لا يمكن بدء البث المباشر قبل الموعد المحدد في البرنامج ({$scheduledStr}). تُفتح القاعة قبل 15 دقيقة من الموعد.",
+            ], 422);
+        }
+
+        if ($window['state'] === 'expired') {
+            return response()->json([
+                'status' => 'error',
+                'window_state' => 'expired',
+                'message' => 'انتهت الفترة الزمنية المحددة لهذه الحصة في البرنامج. يرجى برمجة حصة جديدة.',
+            ], 422);
+        }
+
         $session->start();
+        \Illuminate\Support\Facades\Cache::forget("teacher:dashboard:{$request->user()->id}");
 
         // Dispatch asynchronous broadcast job to background queue workers
         \App\Jobs\BroadcastLiveSessionJob::dispatch($session);
@@ -144,6 +167,7 @@ class SessionController extends Controller
         }
 
         $session->end();
+        \Illuminate\Support\Facades\Cache::forget("teacher:dashboard:{$request->user()->id}");
 
         return response()->json([
             'status' => 'success',

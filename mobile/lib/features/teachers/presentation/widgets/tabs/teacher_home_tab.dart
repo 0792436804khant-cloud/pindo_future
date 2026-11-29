@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:pindo_future_mobile/core/utils/session_window_helper.dart';
 import 'package:pindo_future_mobile/features/teachers/data/models/teacher_dashboard_model.dart';
 import '../modals/create_cohort_modal.dart';
 import '../modals/create_session_modal.dart';
@@ -193,7 +194,13 @@ class TeacherHomeTab extends StatelessWidget {
       );
     }
 
-    final isLive = session.isLive;
+    final windowState = SessionWindowHelper.evaluateFromRaw(
+      session.scheduledAt,
+      durationMinutes: session.durationMinutes,
+    );
+    final isLive = session.isLive && windowState == BroadcastWindowState.open;
+    final canLaunch = windowState == BroadcastWindowState.open;
+    final formattedSchedule = SessionWindowHelper.formatArabicSchedule(session.scheduledAt);
 
     return Container(
       padding: const EdgeInsets.all(20),
@@ -239,7 +246,9 @@ class TeacherHomeTab extends StatelessWidget {
                     ),
                     const SizedBox(width: 5),
                     Text(
-                      isLive ? 'الحصة مباشرة الآن' : 'الحصة القادمة',
+                      isLive
+                          ? 'الحصة مباشرة الآن'
+                          : (windowState == BroadcastWindowState.expired ? 'انتهت الحصة' : 'الحصة القادمة'),
                       style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11),
                     ),
                   ],
@@ -281,8 +290,8 @@ class TeacherHomeTab extends StatelessWidget {
               ),
               const SizedBox(width: 10),
               Text(
-                session.scheduledAt,
-                style: const TextStyle(color: Colors.white60, fontSize: 12),
+                formattedSchedule,
+                style: const TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w600),
               ),
             ],
           ),
@@ -291,20 +300,30 @@ class TeacherHomeTab extends StatelessWidget {
             width: double.infinity,
             height: 44,
             child: ElevatedButton.icon(
-              onPressed: onStartLiveSession,
+              onPressed: canLaunch ? onStartLiveSession : null,
               icon: Icon(
-                isLive ? Icons.meeting_room_rounded : Icons.videocam_rounded,
+                !canLaunch
+                    ? Icons.lock_clock_rounded
+                    : (isLive ? Icons.meeting_room_rounded : Icons.videocam_rounded),
                 size: 20,
               ),
               label: Text(
-                isLive ? 'انضم إلى البث المباشر فوراً' : 'ابدأ البث المباشر الآن',
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                windowState == BroadcastWindowState.tooEarly
+                    ? 'يُفتح البث في الموعد ($formattedSchedule)'
+                    : windowState == BroadcastWindowState.expired
+                        ? 'انتهى وقت الحصة'
+                        : (isLive ? 'انضم إلى البث المباشر فوراً' : 'ابدأ البث المباشر الآن'),
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
               ),
               style: ElevatedButton.styleFrom(
-                backgroundColor: isLive ? Colors.redAccent : const Color(0xFF10B981),
+                backgroundColor: !canLaunch
+                    ? Colors.white.withValues(alpha: 0.08)
+                    : (isLive ? Colors.redAccent : const Color(0xFF10B981)),
                 foregroundColor: Colors.white,
+                disabledBackgroundColor: Colors.white.withValues(alpha: 0.08),
+                disabledForegroundColor: Colors.white54,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                elevation: 4,
+                elevation: canLaunch ? 4 : 0,
               ),
             ),
           ),
@@ -315,7 +334,7 @@ class TeacherHomeTab extends StatelessWidget {
             child: OutlinedButton.icon(
               onPressed: () => CohortChatRoomModal.show(
                 context,
-                cohortId: session.sessionId,
+                cohortId: (session.cohortId ?? session.sessionId).toString(),
                 cohortName: session.cohortName,
                 academicLevel: 'ثالثة ثانوي',
                 currentUserName: dashboard.teacherProfile.name,

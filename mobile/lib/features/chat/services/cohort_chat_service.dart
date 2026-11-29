@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:pindo_future_mobile/core/network/api_client.dart';
+import 'package:pindo_future_mobile/features/auth/data/datasources/auth_local_datasource.dart';
 import '../domain/entities/cohort_chat_message.dart';
 
 class CohortSummary {
@@ -26,6 +28,21 @@ class CohortSummary {
     this.membersCount = 42,
     this.isLiveNow = false,
   });
+
+  factory CohortSummary.fromJson(Map<String, dynamic> json) {
+    return CohortSummary(
+      cohortId: json['cohort_id']?.toString() ?? '',
+      cohortName: json['cohort_name']?.toString() ?? 'فوج دراسي',
+      subject: json['subject']?.toString() ?? 'مادة دراسية',
+      academicLevel: json['academic_level']?.toString() ?? 'ثانوي',
+      lastMessageText: json['last_message_text']?.toString(),
+      lastMessageTime: json['last_message_time']?.toString(),
+      lastMessageSender: json['last_message_sender']?.toString(),
+      unreadCount: json['unread_count'] is num ? (json['unread_count'] as num).toInt() : 0,
+      membersCount: json['members_count'] is num ? (json['members_count'] as num).toInt() : 1,
+      isLiveNow: json['is_live_now'] == true,
+    );
+  }
 }
 
 class CohortChatService {
@@ -36,6 +53,13 @@ class CohortChatService {
 
   final Map<String, List<CohortChatMessage>> _messagesByCohort = {};
   final List<CohortSummary> _summaries = [];
+  final ValueNotifier<List<CohortSummary>> summariesNotifier = ValueNotifier<List<CohortSummary>>([]);
+  final ValueNotifier<int> unreadCountNotifier = ValueNotifier<int>(0);
+
+  void _notifySummaryChanges() {
+    summariesNotifier.value = List.unmodifiable(_summaries);
+    unreadCountNotifier.value = getTotalUnreadCount();
+  }
 
   @visibleForTesting
   void seedForTesting() {
@@ -80,6 +104,7 @@ class CohortChatService {
         isLiveNow: false,
       ),
     ]);
+    _notifySummaryChanges();
   }
 
   void _initPreSeededMessages() {
@@ -226,6 +251,31 @@ class CohortChatService {
     return List.unmodifiable(_messagesByCohort[key]!);
   }
 
+  /// Fetch all accessible cohort chat rooms for the authenticated teacher or student.
+  Future<List<CohortSummary>> syncSummariesFromApi({String? token}) async {
+    final resolvedToken = (token != null && token.isNotEmpty)
+        ? token
+        : await AuthLocalDataSourceImpl().getToken();
+    if (resolvedToken == null || resolvedToken.isEmpty) {
+      return getAllCohortSummaries();
+    }
+
+    final response = await ApiClient().get('/cohorts/chats', token: resolvedToken);
+    if (response is Map<String, dynamic> && response['data'] is Map) {
+      final data = Map<String, dynamic>.from(response['data'] as Map);
+      final rooms = (data['rooms'] as List<dynamic>? ?? [])
+          .whereType<Map>()
+          .map((r) => CohortSummary.fromJson(Map<String, dynamic>.from(r)))
+          .toList();
+      _summaries
+        ..clear()
+        ..addAll(rooms);
+      _notifySummaryChanges();
+      return List.unmodifiable(_summaries);
+    }
+    return getAllCohortSummaries();
+  }
+
   /// Sync messages + real delivery/read receipts from backend API.
   Future<List<CohortChatMessage>> fetchMessagesFromApi(
     String cohortId, {
@@ -247,12 +297,32 @@ class CohortChatService {
               ))
           .toList();
       _messagesByCohort[key] = rawMsgs;
+
+      // Clear unread counter locally for this room once fetched/read
+      final idx = _summaries.indexWhere((s) => s.cohortId == cohortId || s.cohortId == key);
+      if (idx != -1 && _summaries[idx].unreadCount > 0) {
+        final s = _summaries[idx];
+        _summaries[idx] = CohortSummary(
+          cohortId: s.cohortId,
+          cohortName: s.cohortName,
+          subject: s.subject,
+          academicLevel: s.academicLevel,
+          lastMessageText: rawMsgs.isNotEmpty ? rawMsgs.last.text : s.lastMessageText,
+          lastMessageTime: rawMsgs.isNotEmpty ? 'الآن' : s.lastMessageTime,
+          lastMessageSender: rawMsgs.isNotEmpty ? rawMsgs.last.senderName : s.lastMessageSender,
+          unreadCount: 0,
+          membersCount: s.membersCount,
+          isLiveNow: s.isLiveNow,
+        );
+        _notifySummaryChanges();
+      }
+
       return List.unmodifiable(rawMsgs);
     }
     return getMessages(cohortId);
   }
 
-  /// Post a real message to the backend cohort chat room.
+  /// Post a real message (including images via base64) to the backend cohort chat room.
   Future<CohortChatMessage?> sendMessageToApi(
     CohortChatMessage message, {
     required String token,
@@ -263,6 +333,9 @@ class CohortChatService {
     final body = <String, dynamic>{
       'text': message.text,
       'message_type': message.messageType,
+      if (message.imageBytes != null && message.imageBytes!.isNotEmpty)
+        'image_base64': base64Encode(message.imageBytes!),
+      if (message.imageUrl != null) 'image_url': message.imageUrl,
       if (message.linkUrl != null) 'link_url': message.linkUrl,
       if (message.linkTitle != null) 'link_title': message.linkTitle,
       if (message.fileName != null) 'file_name': message.fileName,
@@ -279,9 +352,43 @@ class CohortChatService {
       final key = _normalizeCohortId(message.cohortId);
       final list = _messagesByCohort.putIfAbsent(key, () => []);
       list.add(saved);
+
+      final idx = _summaries.indexWhere((s) => s.cohortId == message.cohortId || s.cohortId == key);
+      if (idx != -1) {
+        final s = _summaries[idx];
+        _summaries[idx] = CohortSummary(
+          cohortId: s.cohortId,
+          cohortName: s.cohortName,
+          subject: s.subject,
+          academicLevel: s.academicLevel,
+          lastMessageText: saved.text.isNotEmpty ? saved.text : (saved.fileName ?? 'رسالة جديدة'),
+          lastMessageTime: 'الآن',
+          lastMessageSender: saved.senderName,
+          unreadCount: 0,
+          membersCount: s.membersCount,
+          isLiveNow: s.isLiveNow,
+        );
+        _notifySummaryChanges();
+      }
       return saved;
     }
     return null;
+  }
+
+  Future<void> toggleReactionApi(String cohortId, String messageId, String emoji, {String? token}) async {
+    addReaction(cohortId, messageId, emoji);
+    final resolvedToken = (token != null && token.isNotEmpty) ? token : await AuthLocalDataSourceImpl().getToken();
+    if (resolvedToken != null && resolvedToken.isNotEmpty && int.tryParse(messageId) != null) {
+      await ApiClient().post('/cohorts/$cohortId/chat/messages/$messageId/react', body: {'emoji': emoji}, token: resolvedToken);
+    }
+  }
+
+  Future<void> togglePinApi(String cohortId, String messageId, {String? token}) async {
+    togglePin(cohortId, messageId);
+    final resolvedToken = (token != null && token.isNotEmpty) ? token : await AuthLocalDataSourceImpl().getToken();
+    if (resolvedToken != null && resolvedToken.isNotEmpty && int.tryParse(messageId) != null) {
+      await ApiClient().post('/cohorts/$cohortId/chat/messages/$messageId/pin', body: {}, token: resolvedToken);
+    }
   }
 
   void sendMessage(CohortChatMessage message) {

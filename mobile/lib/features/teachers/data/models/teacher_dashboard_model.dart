@@ -846,6 +846,7 @@ class TeacherUpcomingSession {
   final String cohortName;
   final String subject;
   final String scheduledAt;
+  final int durationMinutes;
   final String status;
   final bool isLive;
   final int maxParticipants;
@@ -859,6 +860,7 @@ class TeacherUpcomingSession {
     required this.cohortName,
     required this.subject,
     required this.scheduledAt,
+    this.durationMinutes = 120,
     required this.status,
     required this.isLive,
     required this.maxParticipants,
@@ -874,6 +876,7 @@ class TeacherUpcomingSession {
       cohortName: json['cohort_name']?.toString() ?? 'فوج عام',
       subject: json['subject']?.toString() ?? 'مادة دراسية',
       scheduledAt: json['scheduled_at']?.toString() ?? '',
+      durationMinutes: json['duration_minutes'] is num ? (json['duration_minutes'] as num).toInt() : 120,
       status: json['status']?.toString() ?? 'scheduled',
       isLive: json['is_live'] == true || json['status'] == 'active',
       maxParticipants: json['max_participants'] is num

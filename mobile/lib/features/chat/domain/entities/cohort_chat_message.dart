@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:pindo_future_mobile/core/constants/api_constants.dart';
 
 @immutable
 class ChatReaderInfo {
@@ -172,6 +173,9 @@ class CohortChatMessage {
         .map((e) => ChatReaderInfo.fromJson(Map<String, dynamic>.from(e)))
         .toList();
 
+    final rawImageUrl = json['image_url']?.toString();
+    final rawLinkUrl = json['link_url']?.toString();
+
     return CohortChatMessage(
       id: json['id']?.toString() ?? DateTime.now().millisecondsSinceEpoch.toString(),
       cohortId: json['cohort_id']?.toString() ?? '',
@@ -182,8 +186,8 @@ class CohortChatMessage {
       senderAvatarUrl: json['sender_avatar_url']?.toString(),
       text: json['text']?.toString() ?? json['message']?.toString() ?? '',
       messageType: json['message_type']?.toString() ?? 'text',
-      imageUrl: json['image_url']?.toString(),
-      linkUrl: json['link_url']?.toString(),
+      imageUrl: _resolveMediaUrl(rawImageUrl),
+      linkUrl: _resolveMediaUrl(rawLinkUrl),
       linkTitle: json['link_title']?.toString(),
       fileName: json['file_name']?.toString(),
       fileSizeBytes: json['file_size_bytes'] is num ? (json['file_size_bytes'] as num).toInt() : null,
@@ -200,6 +204,16 @@ class CohortChatMessage {
       readBy: parsedReadBy,
       unreadBy: parsedUnreadBy,
     );
+  }
+
+  static String? _resolveMediaUrl(String? raw) {
+    if (raw == null || raw.isEmpty) return raw;
+    if (raw.startsWith('http://') || raw.startsWith('https://')) return raw;
+    if (raw.startsWith('/')) {
+      final origin = ApiConstants.defaultBaseUrl.replaceFirst(RegExp(r'/api/v\d+$'), '');
+      return '$origin$raw';
+    }
+    return raw;
   }
 
   Map<String, dynamic> toJson() {

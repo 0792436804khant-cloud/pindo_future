@@ -46,11 +46,19 @@ class TeacherDashboardController extends Controller
 
         $activeCohortsCount = $cohorts->where('is_active', true)->count();
 
-        // 2. Classroom Sessions Metrics
+        // 2. Classroom Sessions Metrics (auto-heal prematurely activated future sessions)
+        ClassroomSession::where('user_id', $teacher->id)
+            ->where('status', ClassroomSession::STATUS_ACTIVE)
+            ->get()
+            ->each(fn (ClassroomSession $s) => $s->normalizePrematureActiveState());
+
         $sessionsQuery = ClassroomSession::where('user_id', $teacher->id);
         $scheduledSessionsCount = (clone $sessionsQuery)
             ->where('status', ClassroomSession::STATUS_SCHEDULED)
-            ->where('scheduled_at', '>=', now())
+            ->where(function ($q) {
+                $q->whereNull('scheduled_at')
+                  ->orWhere('scheduled_at', '>=', now()->subMinutes(ClassroomSession::EARLY_JOIN_LEAD_MINUTES));
+            })
             ->count();
 
         $completedSessionsCount = (clone $sessionsQuery)
@@ -99,6 +107,7 @@ class TeacherDashboardController extends Controller
 
         $upcomingSessionData = null;
         if ($upcomingSession) {
+            $effectivelyLive = $upcomingSession->isEffectivelyLive();
             $upcomingSessionData = [
                 'id' => $upcomingSession->id,
                 'session_id' => $upcomingSession->session_id,
@@ -107,8 +116,9 @@ class TeacherDashboardController extends Controller
                 'cohort_name' => $upcomingSession->cohort?->name ?? 'فوج عام',
                 'subject' => $upcomingSession->cohort?->subject ?? 'مادة دراسية',
                 'scheduled_at' => $upcomingSession->scheduled_at?->toIso8601String(),
-                'status' => $upcomingSession->status,
-                'is_live' => $upcomingSession->status === ClassroomSession::STATUS_ACTIVE,
+                'duration_minutes' => $upcomingSession->getDurationMinutes(),
+                'status' => $effectivelyLive ? ClassroomSession::STATUS_ACTIVE : $upcomingSession->status,
+                'is_live' => $effectivelyLive,
                 'max_participants' => $upcomingSession->max_participants,
                 'enrolled_students' => $upcomingSession->cohort?->enrolled_count ?? 0,
             ];

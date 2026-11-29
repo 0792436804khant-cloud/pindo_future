@@ -77,7 +77,7 @@ class StudentSubscriptionsTab extends StatelessWidget {
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        'تم استلام وصل الدفع بنجاح (${pendingReceipts.first.referenceNumber} - ${pendingReceipts.first.packageName}). سيتم تفعيل الحصص تلقائياً فور مصادقة الأستاذ على التحويل.',
+                        'تم استلام وصل الدفع بنجاح (${pendingReceipts.first.referenceNumber} - ${pendingReceipts.first.packageName}). سيتم تفعيل الحصص تلقائياً فور مراجعة ومصادقة الإدارة على التحويل.',
                         style: const TextStyle(color: Colors.white70, fontSize: 11.5, height: 1.4),
                       ),
                     ],

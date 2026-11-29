@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -21,6 +22,9 @@ class ClassroomSession extends Model
     public const CATEGORY_REGULAR = 'regular';
     public const CATEGORY_EXTRA_FREE = 'extra_free';
     public const CATEGORY_EXTRA_PAID = 'extra_paid';
+
+    public const EARLY_JOIN_LEAD_MINUTES = 15;
+    public const GRACE_END_MINUTES = 30;
 
     public const ALL_STATUSES = [
         self::STATUS_SCHEDULED,
@@ -159,6 +163,85 @@ class ClassroomSession extends Model
     public function isEnded(): bool
     {
         return $this->status === self::STATUS_ENDED;
+    }
+
+    /**
+     * Resolve configured duration in minutes for this session (defaults to 120 min).
+     */
+    public function getDurationMinutes(): int
+    {
+        $configured = (int) ($this->settings['duration_minutes'] ?? 120);
+
+        return $configured > 0 ? $configured : 120;
+    }
+
+    /**
+     * Compute whether the session is currently inside its scheduled broadcast time window.
+     * Allows a 15-minute pre-start buffer and 30-minute wrap-up grace period.
+     */
+    public function getBroadcastWindow(?Carbon $referenceNow = null): array
+    {
+        if (! $this->scheduled_at) {
+            return [
+                'has_schedule' => false,
+                'state' => 'open',
+                'scheduled_at' => null,
+                'opens_at' => null,
+                'closes_at' => null,
+            ];
+        }
+
+        $now = $referenceNow ?? now();
+        $scheduledAt = Carbon::parse($this->scheduled_at);
+        $opensAt = $scheduledAt->copy()->subMinutes(self::EARLY_JOIN_LEAD_MINUTES);
+        $closesAt = $scheduledAt->copy()->addMinutes($this->getDurationMinutes() + self::GRACE_END_MINUTES);
+
+        if ($now->lt($opensAt)) {
+            $state = 'too_early';
+        } elseif ($now->gt($closesAt)) {
+            $state = 'expired';
+        } else {
+            $state = 'open';
+        }
+
+        return [
+            'has_schedule' => true,
+            'state' => $state,
+            'scheduled_at' => $scheduledAt,
+            'opens_at' => $opensAt,
+            'closes_at' => $closesAt,
+        ];
+    }
+
+    public function isWithinBroadcastWindow(?Carbon $referenceNow = null): bool
+    {
+        return $this->getBroadcastWindow($referenceNow)['state'] === 'open';
+    }
+
+    public function isEffectivelyLive(?Carbon $referenceNow = null): bool
+    {
+        return $this->isActive() && $this->isWithinBroadcastWindow($referenceNow);
+    }
+
+    /**
+     * Self-heal any future scheduled session that was previously started early.
+     */
+    public function normalizePrematureActiveState(?Carbon $referenceNow = null): bool
+    {
+        if ($this->status !== self::STATUS_ACTIVE || ! $this->scheduled_at) {
+            return false;
+        }
+
+        if ($this->getBroadcastWindow($referenceNow)['state'] === 'too_early') {
+            $this->update([
+                'status' => self::STATUS_SCHEDULED,
+                'started_at' => null,
+            ]);
+
+            return true;
+        }
+
+        return false;
     }
 
     /**

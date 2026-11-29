@@ -151,6 +151,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::delete('/student/cohorts/{id}/leave', [CohortEnrollmentController::class, 'leave'])->name('api.v1.student.cohorts.leave');
 
     // Real-Time Cohort Chat & Social Read Receipts
+    Route::get('/cohorts/chats', [\App\Http\Controllers\Api\CohortChatController::class, 'rooms'])->name('api.v1.cohorts.chats.rooms');
     Route::prefix('cohorts/{cohortIdentifier}/chat')->group(function () {
         Route::get('/messages', [\App\Http\Controllers\Api\CohortChatController::class, 'index'])->name('api.v1.cohorts.chat.index');
         Route::post('/messages', [\App\Http\Controllers\Api\CohortChatController::class, 'store'])->name('api.v1.cohorts.chat.store');
@@ -228,6 +229,9 @@ Route::middleware(['auth:sanctum', 'admin'])->prefix('admin')->group(function ()
     Route::get('/payouts', [\App\Http\Controllers\Api\Admin\AdminDashboardController::class, 'payouts'])->name('api.v1.admin.payouts.index');
     Route::post('/payouts/{id}/approve', [\App\Http\Controllers\Api\Admin\AdminDashboardController::class, 'approvePayout'])->name('api.v1.admin.payouts.approve');
     Route::post('/payouts/{id}/reject', [\App\Http\Controllers\Api\Admin\AdminDashboardController::class, 'rejectPayout'])->name('api.v1.admin.payouts.reject');
+    Route::get('/receipts', [\App\Http\Controllers\Api\Admin\AdminDashboardController::class, 'receipts'])->name('api.v1.admin.receipts.index');
+    Route::post('/receipts/{id}/approve', [\App\Http\Controllers\Api\Admin\AdminDashboardController::class, 'approveReceipt'])->name('api.v1.admin.receipts.approve');
+    Route::post('/receipts/{id}/reject', [\App\Http\Controllers\Api\Admin\AdminDashboardController::class, 'rejectReceipt'])->name('api.v1.admin.receipts.reject');
 });
 
 // Real-Time Notification & Live Class Alerts Engine (Protected: auth:sanctum)
