@@ -24,6 +24,10 @@ abstract class MonetizationRepository {
     required double amount,
     required String destinationAccount,
     String? payoutMethod,
+    String? ccpAccount,
+    String? bankName,
+    String? bankAccountRib,
+    String? accountHolderName,
   });
 
   Future<OrderEntity> redeemVoucher(

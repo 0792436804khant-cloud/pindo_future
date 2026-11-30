@@ -4,6 +4,8 @@ import 'package:flutter_animate/flutter_animate.dart';
 import '../../../../core/widgets/bento_card.dart';
 import '../../../../core/widgets/glassmorphism.dart';
 import '../../../../core/widgets/pindo_brand_logo.dart';
+import '../../../teachers/data/models/teacher_dashboard_model.dart';
+import '../../../teachers/presentation/widgets/modals/teacher_payout_request_modal.dart';
 import '../controllers/monetization_controller.dart';
 
 class TeacherEarningsScreen extends StatefulWidget {
@@ -36,223 +38,26 @@ class _TeacherEarningsScreenState extends State<TeacherEarningsScreen> {
   }
 
   void _showRequestPayoutDialog(double availableBalance) {
-    final amountController = TextEditingController(text: availableBalance.toStringAsFixed(0));
-    final accountController = TextEditingController(text: 'DZ00 0002 9881 1224 5');
-    String payoutMethod = 'bank_transfer';
-    final formKey = GlobalKey<FormState>();
-
-    showDialog(
-      context: context,
-      barrierColor: Colors.black.withValues(alpha: 0.75),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => Dialog(
-          backgroundColor: Colors.transparent,
-          insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
-            child: GlassmorphicContainer(
-              borderRadius: BorderRadius.circular(24),
-              borderColor: _brightCyan.withValues(alpha: 0.35),
-              padding: const EdgeInsets.all(24),
-              child: Form(
-                key: formKey,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        const BentoIconAura(
-                          icon: Icons.account_balance_wallet,
-                          color: _brightCyan,
-                          size: 24,
-                          padding: 10,
-                        ),
-                        const SizedBox(width: 12),
-                        const Expanded(
-                          child: Text(
-                            'Request Payout Disbursement',
-                            style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.white,
-                              letterSpacing: 0.2,
-                            ),
-                          ),
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.close, color: Colors.white54, size: 20),
-                          onPressed: () => Navigator.of(ctx).pop(),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                      decoration: BoxDecoration(
-                        color: _neonGreen.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: _neonGreen.withValues(alpha: 0.35)),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(Icons.check_circle_outline, color: _neonGreen, size: 18),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              'Available for withdrawal: ${availableBalance.toStringAsFixed(0)} DZD',
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.bold,
-                                color: _neonGreen,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 18),
-                    // Payout method dropdown
-                    Text(
-                      'Disbursement Channel',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.white.withValues(alpha: 0.8)),
-                    ),
-                    const SizedBox(height: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.06),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
-                      ),
-                      child: DropdownButtonHideUnderline(
-                        child: DropdownButton<String>(
-                          value: payoutMethod,
-                          dropdownColor: const Color(0xFF0F172A),
-                          isExpanded: true,
-                          style: const TextStyle(color: Colors.white, fontSize: 13),
-                          icon: const Icon(Icons.keyboard_arrow_down, color: _brightCyan),
-                          items: const [
-                            DropdownMenuItem(value: 'bank_transfer', child: Text('Bank Wire / Direct Deposit (RIB)')),
-                            DropdownMenuItem(value: 'stripe_connect', child: Text('BaridiMob / CCP Express Payout')),
-                            DropdownMenuItem(value: 'paypal', child: Text('International Wire (SWIFT)')),
-                          ],
-                          onChanged: (val) {
-                            if (val != null) setDialogState(() => payoutMethod = val);
-                          },
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    // Amount field
-                    Text(
-                      'Payout Amount (DZD)',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.white.withValues(alpha: 0.8)),
-                    ),
-                    const SizedBox(height: 6),
-                    TextFormField(
-                      controller: amountController,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold),
-                      decoration: InputDecoration(
-                        filled: true,
-                        fillColor: Colors.white.withValues(alpha: 0.06),
-                        prefixIcon: const Icon(Icons.payments_outlined, color: _brightCyan, size: 20),
-                        hintText: 'Enter amount',
-                        hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.4)),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.18)),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.18)),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          borderSide: const BorderSide(color: _brightCyan, width: 1.5),
-                        ),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                      ),
-                      validator: (v) {
-                        final amt = double.tryParse(v ?? '');
-                        if (amt == null || amt < 1000) return 'Minimum payout amount is 1,000 DZD';
-                        if (amt > availableBalance) return 'Exceeds available balance of ${availableBalance.toStringAsFixed(0)} DZD';
-                        return null;
-                      },
-                    ),
-                    const SizedBox(height: 14),
-                    // Destination account
-                    Text(
-                      'Destination Bank Account / CCP / IBAN',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.white.withValues(alpha: 0.8)),
-                    ),
-                    const SizedBox(height: 6),
-                    TextFormField(
-                      controller: accountController,
-                      style: const TextStyle(color: Colors.white, fontSize: 13),
-                      decoration: InputDecoration(
-                        filled: true,
-                        fillColor: Colors.white.withValues(alpha: 0.06),
-                        prefixIcon: const Icon(Icons.credit_card, color: _electricPurple, size: 20),
-                        hintText: 'e.g. DZ00 0002 9881 1224 5 or CCP 0029881122 Clé 45',
-                        hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.4), fontSize: 12),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.18)),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.18)),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          borderSide: const BorderSide(color: _electricPurple, width: 1.5),
-                        ),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                      ),
-                      validator: (v) => (v == null || v.trim().isEmpty) ? 'Account details required' : null,
-                    ),
-                    const SizedBox(height: 24),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: FuturisticCapsuleButton(
-                            text: 'Cancel',
-                            isPrimary: false,
-                            height: 44,
-                            onPressed: () => Navigator.of(ctx).pop(),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: FuturisticCapsuleButton(
-                            text: 'Submit Payout',
-                            icon: Icons.send_rounded,
-                            height: 44,
-                            accentColor: _brightCyan,
-                            secondaryColor: _electricPurple,
-                            onPressed: () async {
-                              if (formKey.currentState?.validate() ?? false) {
-                                Navigator.of(ctx).pop();
-                                await widget.monetizationController.submitPayoutRequest(
-                                  amount: double.parse(amountController.text.trim()),
-                                  destinationAccount: accountController.text.trim(),
-                                  payoutMethod: payoutMethod,
-                                );
-                              }
-                            },
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
+    final ctrl = widget.monetizationController;
+    final saved = TeacherPayoutAccounts.fromJson(ctrl.payoutAccounts);
+    TeacherPayoutRequestModal.show(
+      context,
+      availableBalance: availableBalance,
+      initialAccounts: saved,
+      onSubmit: (payload) async {
+        final ok = await ctrl.submitPayoutRequest(
+          amount: (payload['amount'] as num).toDouble(),
+          destinationAccount: payload['destination_account']?.toString() ?? '',
+          payoutMethod: payload['payout_method']?.toString(),
+          ccpAccount: payload['ccp_account']?.toString(),
+          bankName: payload['bank_name']?.toString(),
+          bankAccountRib: payload['bank_account_rib']?.toString(),
+          accountHolderName: payload['account_holder_name']?.toString(),
+        );
+        if (!ok && mounted) {
+          throw Exception(ctrl.earningsError ?? 'تعذر إرسال طلب السحب');
+        }
+      },
     );
   }
 
@@ -772,7 +577,10 @@ class _TeacherEarningsScreenState extends State<TeacherEarningsScreen> {
         final idx = entry.key;
         final p = entry.value;
         final isCompleted = p.status == 'completed';
-        final statusColor = isCompleted ? _neonGreen : const Color(0xFFF59E0B);
+        final isRejected = p.status == 'rejected';
+        final statusColor = isCompleted
+            ? _neonGreen
+            : (isRejected ? const Color(0xFFEF4444) : const Color(0xFFF59E0B));
 
         return GlassmorphicContainer(
           borderRadius: BorderRadius.circular(18),
@@ -782,7 +590,9 @@ class _TeacherEarningsScreenState extends State<TeacherEarningsScreen> {
           child: Row(
             children: [
               BentoIconAura(
-                icon: isCompleted ? Icons.check_circle_outline_rounded : Icons.hourglass_top_rounded,
+                icon: isCompleted
+                    ? Icons.check_circle_outline_rounded
+                    : (isRejected ? Icons.cancel_outlined : Icons.hourglass_top_rounded),
                 color: statusColor,
                 size: 20,
                 padding: 10,
@@ -802,11 +612,32 @@ class _TeacherEarningsScreenState extends State<TeacherEarningsScreen> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Channel: ${p.payoutMethod.toUpperCase()} • ${p.destinationAccount ?? "Account on file"}',
-                      style: TextStyle(fontSize: 11.5, color: Colors.white.withValues(alpha: 0.65)),
-                      maxLines: 1,
+                      '${p.payoutMethod.toUpperCase()} • ${p.destinationAccount ?? "Account on file"}',
+                      style: TextStyle(fontSize: 11.5, color: Colors.white.withValues(alpha: 0.72)),
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
+                    if (p.ccpAccount != null && p.ccpAccount!.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        'CCP: ${p.ccpAccount}',
+                        style: const TextStyle(fontSize: 11, color: _brightCyan),
+                      ),
+                    ],
+                    if (p.bankName != null && p.bankName!.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        'البنك: ${p.bankName} • RIB: ${p.bankAccountRib ?? "-"}',
+                        style: const TextStyle(fontSize: 11, color: Color(0xFF38BDF8)),
+                      ),
+                    ],
+                    if (isRejected && p.rejectionReason != null && p.rejectionReason!.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        'سبب الرفض: ${p.rejectionReason}',
+                        style: const TextStyle(fontSize: 11, color: Color(0xFFFCA5A5)),
+                      ),
+                    ],
                     const SizedBox(height: 2),
                     Text(
                       p.createdAt.split('T').first,

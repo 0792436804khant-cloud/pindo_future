@@ -97,6 +97,11 @@ class PayoutDisbursementEntity {
   final String status;
   final String payoutMethod;
   final String? destinationAccount;
+  final String? ccpAccount;
+  final String? bankName;
+  final String? bankAccountRib;
+  final String? accountHolderName;
+  final String? rejectionReason;
   final String? processedAt;
   final String createdAt;
 
@@ -108,6 +113,11 @@ class PayoutDisbursementEntity {
     required this.status,
     required this.payoutMethod,
     this.destinationAccount,
+    this.ccpAccount,
+    this.bankName,
+    this.bankAccountRib,
+    this.accountHolderName,
+    this.rejectionReason,
     this.processedAt,
     required this.createdAt,
   });
@@ -115,12 +125,17 @@ class PayoutDisbursementEntity {
   factory PayoutDisbursementEntity.fromJson(Map<String, dynamic> json) {
     return PayoutDisbursementEntity(
       id: _parseInt(json['id']),
-      payoutReference: json['payout_reference'] as String? ?? '',
+      payoutReference: json['payout_reference'] as String? ?? json['reference'] as String? ?? '',
       amount: _parseDouble(json['amount']),
       currency: json['currency'] as String? ?? 'DZD',
       status: json['status'] as String? ?? 'requested',
-      payoutMethod: json['payout_method'] as String? ?? 'bank_transfer',
+      payoutMethod: json['payout_method'] as String? ?? 'ccp',
       destinationAccount: json['destination_account'] as String?,
+      ccpAccount: json['ccp_account'] as String?,
+      bankName: json['bank_name'] as String?,
+      bankAccountRib: json['bank_account_rib'] as String?,
+      accountHolderName: json['account_holder_name'] as String?,
+      rejectionReason: json['rejection_reason'] as String?,
       processedAt: json['processed_at'] as String?,
       createdAt: json['created_at'] as String? ?? '',
     );

@@ -64,6 +64,8 @@ class MonetizationRepositoryImpl implements MonetizationRepository {
       'summary': summary,
       'transactions': transactions,
       'payouts': payouts,
+      if (raw['payout_accounts'] is Map)
+        'payout_accounts': Map<String, dynamic>.from(raw['payout_accounts'] as Map),
     };
   }
 
@@ -73,11 +75,19 @@ class MonetizationRepositoryImpl implements MonetizationRepository {
     required double amount,
     required String destinationAccount,
     String? payoutMethod,
+    String? ccpAccount,
+    String? bankName,
+    String? bankAccountRib,
+    String? accountHolderName,
   }) async {
     final body = {
       'amount': amount,
       'destination_account': destinationAccount,
       if (payoutMethod != null) 'payout_method': payoutMethod,
+      if (ccpAccount != null && ccpAccount.isNotEmpty) 'ccp_account': ccpAccount,
+      if (bankName != null && bankName.isNotEmpty) 'bank_name': bankName,
+      if (bankAccountRib != null && bankAccountRib.isNotEmpty) 'bank_account_rib': bankAccountRib,
+      if (accountHolderName != null && accountHolderName.isNotEmpty) 'account_holder_name': accountHolderName,
     };
 
     final raw = await remoteDataSource.submitPayoutRequest(token, body);

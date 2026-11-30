@@ -207,6 +207,7 @@ Route::middleware('auth:sanctum')->group(function () {
 // Phase 7: Teacher Earnings & Revenue Disbursements (Protected: auth:sanctum + teacher)
 Route::middleware(['auth:sanctum', 'teacher'])->prefix('teacher')->group(function () {
     Route::get('/earnings', [TeacherEarningsController::class, 'index'])->name('api.v1.teacher.earnings.index');
+    Route::put('/payout-accounts', [TeacherEarningsController::class, 'savePayoutAccounts'])->name('api.v1.teacher.payout_accounts.save');
     Route::post('/payouts/request', [TeacherEarningsController::class, 'requestPayout'])->name('api.v1.teacher.payouts.request');
 });
 

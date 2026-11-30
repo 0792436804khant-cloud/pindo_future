@@ -9,6 +9,7 @@ class TeacherDashboardModel {
   final List<TeacherNotificationItem> notifications;
   final List<TeacherCohortItem> cohorts;
   final List<TeacherTransactionItem> recentTransactions;
+  final List<TeacherPayoutRequestItem> payoutRequests;
 
   const TeacherDashboardModel({
     required this.teacherProfile,
@@ -18,6 +19,7 @@ class TeacherDashboardModel {
     required this.notifications,
     required this.cohorts,
     required this.recentTransactions,
+    this.payoutRequests = const [],
   });
 
   TeacherDashboardModel copyWith({
@@ -28,6 +30,7 @@ class TeacherDashboardModel {
     List<TeacherNotificationItem>? notifications,
     List<TeacherCohortItem>? cohorts,
     List<TeacherTransactionItem>? recentTransactions,
+    List<TeacherPayoutRequestItem>? payoutRequests,
   }) {
     return TeacherDashboardModel(
       teacherProfile: teacherProfile ?? this.teacherProfile,
@@ -37,6 +40,7 @@ class TeacherDashboardModel {
       notifications: notifications ?? this.notifications,
       cohorts: cohorts ?? this.cohorts,
       recentTransactions: recentTransactions ?? this.recentTransactions,
+      payoutRequests: payoutRequests ?? this.payoutRequests,
     );
   }
 
@@ -64,6 +68,10 @@ class TeacherDashboardModel {
       recentTransactions: (data['recent_transactions'] as List<dynamic>? ?? [])
           .whereType<Map<String, dynamic>>()
           .map((e) => TeacherTransactionItem.fromJson(e))
+          .toList(),
+      payoutRequests: (data['payout_requests'] as List<dynamic>? ?? [])
+          .whereType<Map<String, dynamic>>()
+          .map((e) => TeacherPayoutRequestItem.fromJson(e))
           .toList(),
     );
   }
@@ -451,6 +459,7 @@ class TeacherProfileInfo {
   final String? facebookUrl;
   final String? telegramUrl;
   final String? youtubeUrl;
+  final TeacherPayoutAccounts payoutAccounts;
 
   const TeacherProfileInfo({
     required this.id,
@@ -475,6 +484,7 @@ class TeacherProfileInfo {
     this.facebookUrl = 'https://facebook.com',
     this.telegramUrl = 'https://t.me',
     this.youtubeUrl = 'https://youtube.com',
+    this.payoutAccounts = const TeacherPayoutAccounts(),
   });
 
   TeacherProfileInfo copyWith({
@@ -500,6 +510,7 @@ class TeacherProfileInfo {
     String? facebookUrl,
     String? telegramUrl,
     String? youtubeUrl,
+    TeacherPayoutAccounts? payoutAccounts,
   }) {
     return TeacherProfileInfo(
       id: id ?? this.id,
@@ -524,6 +535,7 @@ class TeacherProfileInfo {
       facebookUrl: facebookUrl ?? this.facebookUrl,
       telegramUrl: telegramUrl ?? this.telegramUrl,
       youtubeUrl: youtubeUrl ?? this.youtubeUrl,
+      payoutAccounts: payoutAccounts ?? this.payoutAccounts,
     );
   }
 
@@ -570,6 +582,9 @@ class TeacherProfileInfo {
       facebookUrl: json['facebook_url']?.toString(),
       telegramUrl: json['telegram_url']?.toString(),
       youtubeUrl: json['youtube_url']?.toString(),
+      payoutAccounts: json['payout_accounts'] is Map<String, dynamic>
+          ? TeacherPayoutAccounts.fromJson(json['payout_accounts'] as Map<String, dynamic>)
+          : const TeacherPayoutAccounts(),
     );
   }
 }
@@ -763,6 +778,8 @@ class TeacherStats {
   final int completedSessionsCount;
   final int expiredCreditsStudentsCount;
   final double totalEarnings;
+  final double availableBalance;
+  final double paidOutEarnings;
   final double grossSales;
   final double pendingEarnings;
   final double liveGrossSales;
@@ -779,6 +796,8 @@ class TeacherStats {
     required this.completedSessionsCount,
     required this.expiredCreditsStudentsCount,
     required this.totalEarnings,
+    double? availableBalance,
+    this.paidOutEarnings = 0.0,
     required this.grossSales,
     required this.pendingEarnings,
     this.liveGrossSales = 0.0,
@@ -787,9 +806,11 @@ class TeacherStats {
     this.libraryPlatformFees = 0.0,
     this.totalPlatformFees = 0.0,
     required this.libraryRecordingsCount,
-  });
+  }) : availableBalance = availableBalance ?? totalEarnings;
 
   factory TeacherStats.fromJson(Map<String, dynamic> json) {
+    final total = json['total_earnings'] is num ? (json['total_earnings'] as num).toDouble() : 0.0;
+    final available = json['available_balance'] is num ? (json['available_balance'] as num).toDouble() : total;
     return TeacherStats(
       enrolledStudentsCount: json['enrolled_students_count'] is num
           ? (json['enrolled_students_count'] as num).toInt()
@@ -806,8 +827,10 @@ class TeacherStats {
       expiredCreditsStudentsCount: json['expired_credits_students_count'] is num
           ? (json['expired_credits_students_count'] as num).toInt()
           : 0,
-      totalEarnings: json['total_earnings'] is num
-          ? (json['total_earnings'] as num).toDouble()
+      totalEarnings: total,
+      availableBalance: available,
+      paidOutEarnings: json['paid_out_earnings'] is num
+          ? (json['paid_out_earnings'] as num).toDouble()
           : 0.0,
       grossSales: json['gross_sales'] is num
           ? (json['gross_sales'] as num).toDouble()
@@ -1063,6 +1086,89 @@ class TeacherTransactionItem {
       amount: json['amount'] is num ? (json['amount'] as num).toDouble() : 0.0,
       status: json['status']?.toString() ?? 'مؤكد',
       date: json['date']?.toString() ?? '',
+    );
+  }
+}
+
+@immutable
+class TeacherPayoutAccounts {
+  final String ccpAccount;
+  final String bankName;
+  final String bankAccountRib;
+  final String accountHolderName;
+  final String preferredMethod;
+
+  const TeacherPayoutAccounts({
+    this.ccpAccount = '',
+    this.bankName = '',
+    this.bankAccountRib = '',
+    this.accountHolderName = '',
+    this.preferredMethod = 'ccp',
+  });
+
+  bool get hasAnyAccount => ccpAccount.isNotEmpty || bankAccountRib.isNotEmpty;
+
+  factory TeacherPayoutAccounts.fromJson(Map<String, dynamic> json) {
+    return TeacherPayoutAccounts(
+      ccpAccount: json['ccp_account']?.toString() ?? '',
+      bankName: json['bank_name']?.toString() ?? '',
+      bankAccountRib: json['bank_account_rib']?.toString() ?? '',
+      accountHolderName: json['account_holder_name']?.toString() ?? '',
+      preferredMethod: json['preferred_method']?.toString() ?? 'ccp',
+    );
+  }
+}
+
+@immutable
+class TeacherPayoutRequestItem {
+  final int id;
+  final String reference;
+  final double amount;
+  final String currency;
+  final String payoutMethod;
+  final String payoutMethodLabel;
+  final String destinationAccount;
+  final String? ccpAccount;
+  final String? bankName;
+  final String? bankAccountRib;
+  final String? accountHolderName;
+  final String? rejectionReason;
+  final String status;
+  final String requestedAt;
+
+  const TeacherPayoutRequestItem({
+    required this.id,
+    required this.reference,
+    required this.amount,
+    this.currency = 'DZD',
+    required this.payoutMethod,
+    this.payoutMethodLabel = 'CCP',
+    required this.destinationAccount,
+    this.ccpAccount,
+    this.bankName,
+    this.bankAccountRib,
+    this.accountHolderName,
+    this.rejectionReason,
+    required this.status,
+    required this.requestedAt,
+  });
+
+  factory TeacherPayoutRequestItem.fromJson(Map<String, dynamic> json) {
+    return TeacherPayoutRequestItem(
+      id: json['id'] is num ? (json['id'] as num).toInt() : 0,
+      reference: json['payout_reference']?.toString() ?? json['reference']?.toString() ?? '',
+      amount: json['amount'] is num ? (json['amount'] as num).toDouble() : 0.0,
+      currency: json['currency']?.toString() ?? 'DZD',
+      payoutMethod: json['payout_method']?.toString() ?? 'ccp',
+      payoutMethodLabel: json['payout_method_label']?.toString() ?? 'حساب CCP',
+      destinationAccount: json['destination_account']?.toString() ?? '-',
+      ccpAccount: json['ccp_account']?.toString(),
+      bankName: json['bank_name']?.toString(),
+      bankAccountRib: json['bank_account_rib']?.toString(),
+      accountHolderName: json['account_holder_name']?.toString(),
+      rejectionReason: json['rejection_reason']?.toString(),
+      status: json['status']?.toString() ?? 'requested',
+      requestedAt: json['requested_at_human']?.toString() ?? json['requested_at']?.toString() ?? '',
     );
   }
 }

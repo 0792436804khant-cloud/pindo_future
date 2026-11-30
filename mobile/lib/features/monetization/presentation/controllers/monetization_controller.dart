@@ -27,6 +27,7 @@ class MonetizationController extends ChangeNotifier {
   TeacherEarningsSummaryEntity? _earningsSummary;
   List<TeacherTransactionEntity> _transactions = [];
   List<PayoutDisbursementEntity> _payouts = [];
+  Map<String, dynamic> _payoutAccounts = const {};
   bool _isLoadingEarnings = false;
   bool _isRequestingPayout = false;
   String? _earningsError;
@@ -44,6 +45,7 @@ class MonetizationController extends ChangeNotifier {
   TeacherEarningsSummaryEntity? get earningsSummary => _earningsSummary;
   List<TeacherTransactionEntity> get transactions => _transactions;
   List<PayoutDisbursementEntity> get payouts => _payouts;
+  Map<String, dynamic> get payoutAccounts => _payoutAccounts;
   bool get isLoadingEarnings => _isLoadingEarnings;
   bool get isRequestingPayout => _isRequestingPayout;
   String? get earningsError => _earningsError;
@@ -159,6 +161,7 @@ class MonetizationController extends ChangeNotifier {
       _earningsSummary = data['summary'] as TeacherEarningsSummaryEntity?;
       _transactions = (data['transactions'] as List<TeacherTransactionEntity>?) ?? [];
       _payouts = (data['payouts'] as List<PayoutDisbursementEntity>?) ?? [];
+      _payoutAccounts = (data['payout_accounts'] as Map<String, dynamic>?) ?? const {};
     } catch (e) {
       _earningsError = e.toString().replaceFirst('Exception: ', '');
     } finally {
@@ -172,6 +175,10 @@ class MonetizationController extends ChangeNotifier {
     required double amount,
     required String destinationAccount,
     String? payoutMethod,
+    String? ccpAccount,
+    String? bankName,
+    String? bankAccountRib,
+    String? accountHolderName,
   }) async {
     _isRequestingPayout = true;
     _earningsError = null;
@@ -184,8 +191,12 @@ class MonetizationController extends ChangeNotifier {
         amount: amount,
         destinationAccount: destinationAccount,
         payoutMethod: payoutMethod,
+        ccpAccount: ccpAccount,
+        bankName: bankName,
+        bankAccountRib: bankAccountRib,
+        accountHolderName: accountHolderName,
       );
-      _payoutSuccessMessage = 'Payout of \$${payout.amount} requested successfully (${payout.payoutReference})!';
+      _payoutSuccessMessage = 'تم إرسال طلب سحب ${payout.amount.toStringAsFixed(0)} دج إلى مركز التحكم بنجاح (${payout.payoutReference})';
       await loadTeacherEarnings();
       return true;
     } catch (e) {

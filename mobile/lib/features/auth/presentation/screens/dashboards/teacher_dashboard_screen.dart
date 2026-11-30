@@ -297,6 +297,44 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
     }
   }
 
+  Future<void> _submitPayoutRequest(Map<String, dynamic> payload) async {
+    final apiClient = ApiClient();
+    final token = _currentUser.token ?? await AuthLocalDataSourceImpl().getToken();
+    if (token == null || token.isEmpty) {
+      throw Exception('يرجى تسجيل الدخول لإرسال طلب السحب.');
+    }
+
+    final response = await apiClient.post('/teacher/payouts/request', body: payload, token: token);
+    if (mounted) {
+      final msg = response is Map && response['message'] != null
+          ? response['message'].toString()
+          : 'تم إرسال طلب السحب إلى مركز التحكم بنجاح.';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(msg), backgroundColor: const Color(0xFF10B981)),
+      );
+    }
+    await _fetchDashboardData();
+  }
+
+  Future<void> _savePayoutAccounts(Map<String, dynamic> payload) async {
+    final apiClient = ApiClient();
+    final token = _currentUser.token ?? await AuthLocalDataSourceImpl().getToken();
+    if (token == null || token.isEmpty) {
+      throw Exception('يرجى تسجيل الدخول لحفظ بيانات الحساب.');
+    }
+
+    final response = await apiClient.put('/teacher/payout-accounts', body: payload, token: token);
+    if (mounted) {
+      final msg = response is Map && response['message'] != null
+          ? response['message'].toString()
+          : 'تم حفظ حساب CCP والحساب البنكي بنجاح.';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(msg), backgroundColor: const Color(0xFF10B981)),
+      );
+    }
+    await _fetchDashboardData();
+  }
+
   Future<void> _launchLiveSession({
     String? sessionId,
     String? roomTitle,
@@ -617,6 +655,8 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
               TeacherFinanceTab(
                 dashboard: _dashboard,
                 onOpenDetailedEarnings: _navigateToEarnings,
+                onRequestPayout: _submitPayoutRequest,
+                onSavePayoutAccounts: _savePayoutAccounts,
               ),
 
               // 4. حسابي (My Account & External Platforms)

@@ -238,10 +238,17 @@ class AdminPendingPayout {
   final String reference;
   final int teacherId;
   final String teacherName;
+  final String teacherEmail;
+  final String? teacherPhone;
   final double amount;
   final String currency;
   final String payoutMethod;
+  final String payoutMethodLabel;
   final String destinationAccount;
+  final String? ccpAccount;
+  final String? bankName;
+  final String? bankAccountRib;
+  final String? accountHolderName;
   final String status;
   final String requestedAt;
 
@@ -250,10 +257,17 @@ class AdminPendingPayout {
     required this.reference,
     required this.teacherId,
     required this.teacherName,
+    this.teacherEmail = '',
+    this.teacherPhone,
     required this.amount,
     required this.currency,
     required this.payoutMethod,
+    this.payoutMethodLabel = 'CCP',
     required this.destinationAccount,
+    this.ccpAccount,
+    this.bankName,
+    this.bankAccountRib,
+    this.accountHolderName,
     required this.status,
     required this.requestedAt,
   });
@@ -261,15 +275,22 @@ class AdminPendingPayout {
   factory AdminPendingPayout.fromJson(Map<String, dynamic> json) {
     return AdminPendingPayout(
       id: json['id'] is num ? (json['id'] as num).toInt() : 0,
-      reference: json['reference']?.toString() ?? '',
+      reference: json['reference']?.toString() ?? json['payout_reference']?.toString() ?? '',
       teacherId: json['teacher_id'] is num ? (json['teacher_id'] as num).toInt() : 0,
       teacherName: json['teacher_name']?.toString() ?? 'أستاذ',
+      teacherEmail: json['teacher_email']?.toString() ?? '',
+      teacherPhone: json['teacher_phone']?.toString(),
       amount: json['amount'] is num ? (json['amount'] as num).toDouble() : 0.0,
       currency: json['currency']?.toString() ?? 'DZD',
-      payoutMethod: json['payout_method']?.toString() ?? 'BaridiMob',
+      payoutMethod: json['payout_method']?.toString() ?? 'ccp',
+      payoutMethodLabel: json['payout_method_label']?.toString() ?? 'حساب CCP',
       destinationAccount: json['destination_account']?.toString() ?? '',
+      ccpAccount: json['ccp_account']?.toString(),
+      bankName: json['bank_name']?.toString(),
+      bankAccountRib: json['bank_account_rib']?.toString(),
+      accountHolderName: json['account_holder_name']?.toString(),
       status: json['status']?.toString() ?? 'requested',
-      requestedAt: json['requested_at']?.toString() ?? 'مؤخراً',
+      requestedAt: json['requested_at_human']?.toString() ?? json['requested_at']?.toString() ?? 'مؤخراً',
     );
   }
 }

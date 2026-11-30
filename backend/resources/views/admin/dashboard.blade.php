@@ -150,6 +150,10 @@
                     💳 اشتراكات ووصولات بريدي موب
                     <span id="badgeSubsCount" class="hidden mr-1.5 px-2 py-0.5 rounded-full text-[10px] font-black bg-cyan-400 text-slate-950">0</span>
                 </button>
+                <button onclick="switchTab('payouts')" id="tabBtn-payouts" class="tab-btn px-4 py-2.5 rounded-xl text-xs font-extrabold transition-all bg-slate-900/80 text-slate-400 hover:text-white border border-white/5 relative">
+                    💸 طلبات سحب الأساتذة
+                    <span id="badgePayoutsCount" class="hidden mr-1.5 px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-400 text-slate-950">0</span>
+                </button>
                 <button onclick="switchTab('sessions')" id="tabBtn-sessions" class="tab-btn px-4 py-2.5 rounded-xl text-xs font-extrabold transition-all bg-slate-900/80 text-slate-400 hover:text-white border border-white/5">
                     🎥 الحصص المباشرة والقرصنة (LiveKit DRM)
                 </button>
@@ -258,6 +262,22 @@
                     </div>
                 </div>
             </div>
+
+            <!-- Action Queue 3: Teacher Payout Disbursement Requests -->
+            <div class="glass-card rounded-3xl p-6 border border-emerald-500/20">
+                <div class="flex items-center justify-between mb-4">
+                    <div class="flex items-center space-x-2 space-x-reverse">
+                        <span class="w-3 h-3 rounded-full bg-emerald-400"></span>
+                        <h2 class="text-sm font-black text-white">طلبات سحب مستحقات الأساتذة (CCP / التحويل البنكي)</h2>
+                    </div>
+                    <button onclick="switchTab('payouts')" class="text-xs text-emerald-400 hover:underline font-bold">
+                        عرض وإرسال الأموال ←
+                    </button>
+                </div>
+                <div id="quickPayoutsContainer" class="space-y-3">
+                    <div class="p-4 rounded-2xl bg-slate-900/50 text-center text-xs text-slate-500">جاري فحص طلبات السحب...</div>
+                </div>
+            </div>
         </section>
 
         <!-- TAB 2: TEACHER KYC & VERIFICATION -->
@@ -331,6 +351,46 @@
                         <tbody id="subsTableBody" class="divide-y divide-white/5 text-slate-200">
                             <tr>
                                 <td colspan="6" class="py-8 text-center text-slate-500">جاري تحميل وصولات الدفع المعلقة...</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB 3B: TEACHER PAYOUT REQUESTS (CCP & ALGERIAN BANKS) -->
+        <section id="tab-payouts" class="tab-content hidden space-y-4">
+            <div class="glass-card rounded-3xl p-6 border border-emerald-500/20">
+                <div class="flex flex-wrap items-center justify-between gap-4 mb-6 pb-4 border-b border-white/10">
+                    <div>
+                        <h2 class="text-base font-black text-white">💸 طلبات سحب مستحقات الأساتذة (CCP / التحويل البنكي)</h2>
+                        <p class="text-xs text-slate-400 mt-1">
+                            مراجعة تفاصيل حساب CCP أو الحساب البنكي (RIB) واسم البنك لكل أستاذ، وإتمام إرسال الأموال وإشعار الأستاذ فوراً.
+                        </p>
+                    </div>
+                    <div class="flex items-center space-x-2 space-x-reverse text-xs">
+                        <span class="px-3 py-1.5 rounded-xl bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 font-bold font-mono">
+                            إجمالي الطلبات: <span id="payoutsPendingSumText">0</span> دج
+                        </span>
+                    </div>
+                </div>
+
+                <div class="overflow-x-auto">
+                    <table class="w-full text-right text-xs">
+                        <thead>
+                            <tr class="border-b border-white/10 text-slate-400 font-bold">
+                                <th class="pb-3 pr-4">الأستاذ والمرجع</th>
+                                <th class="pb-3 px-3">المبلغ المطلوب</th>
+                                <th class="pb-3 px-3">قناة الدفع</th>
+                                <th class="pb-3 px-3">حساب CCP البريدي / RIP</th>
+                                <th class="pb-3 px-3">الحساب البنكي واسم البنك</th>
+                                <th class="pb-3 px-3">صاحب الحساب</th>
+                                <th class="pb-3 pl-4 text-center">إرسال الأموال</th>
+                            </tr>
+                        </thead>
+                        <tbody id="payoutsTableBody" class="divide-y divide-white/5 text-slate-200">
+                            <tr>
+                                <td colspan="7" class="py-8 text-center text-slate-500">جاري تحميل طلبات سحب الأساتذة...</td>
                             </tr>
                         </tbody>
                     </table>
@@ -506,9 +566,10 @@
         let audioAlertsEnabled = true;
         let lastKnownPendingTeachersCount = 0;
         let lastKnownPendingSubsCount = 0;
+        let lastKnownPendingPayoutsCount = 0;
         let audioCtx = null;
         let lastSyncSeconds = 0;
-        let activeRejectionTarget = null; // { type: 'teacher'|'subscription', id: number }
+        let activeRejectionTarget = null; // { type: 'teacher'|'subscription'|'payout', id: number }
 
         // Initialize Audio Context on user interaction (resolves autoplay restrictions)
         function initAudio() {
@@ -626,12 +687,14 @@
                 document.getElementById('kpiPendingSubs').textContent = kpis.pending_subscriptions_count;
                 document.getElementById('kpiPendingSubsSum').textContent = Number(kpis.pending_subscriptions_sum).toLocaleString('fr-DZ');
 
+                const pendingPayoutsCount = Number(kpis.pending_payouts_count || 0);
                 // 2. Chime Trigger on New Arrivals
-                if (kpis.pending_teachers_count > lastKnownPendingTeachersCount || kpis.pending_subscriptions_count > lastKnownPendingSubsCount) {
+                if (kpis.pending_teachers_count > lastKnownPendingTeachersCount || kpis.pending_subscriptions_count > lastKnownPendingSubsCount || pendingPayoutsCount > lastKnownPendingPayoutsCount) {
                     playChimeAlert();
                 }
                 lastKnownPendingTeachersCount = kpis.pending_teachers_count;
                 lastKnownPendingSubsCount = kpis.pending_subscriptions_count;
+                lastKnownPendingPayoutsCount = pendingPayoutsCount;
 
                 // 3. Update Badges
                 const badgeTeachers = document.getElementById('badgeTeachersCount');
@@ -651,9 +714,24 @@
                     badgeSubs.classList.add('hidden');
                 }
 
+                const badgePayouts = document.getElementById('badgePayoutsCount');
+                if (badgePayouts) {
+                    if (pendingPayoutsCount > 0) {
+                        badgePayouts.textContent = pendingPayoutsCount;
+                        badgePayouts.classList.remove('hidden');
+                    } else {
+                        badgePayouts.classList.add('hidden');
+                    }
+                }
+                const payoutsSumEl = document.getElementById('payoutsPendingSumText');
+                if (payoutsSumEl) {
+                    payoutsSumEl.textContent = Number(kpis.pending_payouts_sum || 0).toLocaleString('fr-DZ');
+                }
+
                 // 4. Render Tables & Queues
                 renderTeachers(data.pending_teachers);
                 renderSubscriptions(data.pending_subscriptions);
+                renderPayouts(data.pending_payouts);
                 renderSessions(data.active_sessions);
 
             } catch (err) {
@@ -795,6 +873,100 @@
             `).join('');
         }
 
+        // Render Teacher Payout Requests Table & Quick Overview Queue
+        function renderPayouts(payouts) {
+            const tableBody = document.getElementById('payoutsTableBody');
+            const quickContainer = document.getElementById('quickPayoutsContainer');
+
+            if (!payouts || payouts.length === 0) {
+                if (tableBody) tableBody.innerHTML = `<tr><td colspan="7" class="py-8 text-center text-slate-500">لا توجد طلبات سحب معلقة حالياً ✅</td></tr>`;
+                if (quickContainer) quickContainer.innerHTML = `<div class="p-4 rounded-2xl bg-slate-900/50 text-center text-xs text-slate-500">لا توجد طلبات سحب معلقة حالياً ✅</div>`;
+                return;
+            }
+
+            if (tableBody) {
+                tableBody.innerHTML = payouts.map(p => {
+                    const methodLabel = p.payout_method === 'bank_transfer'
+                        ? '🏦 تحويل بنكي'
+                        : (p.payout_method === 'baridimob' ? '📱 بريدي موب' : '📮 CCP البريدي');
+                    return `
+                    <tr class="hover:bg-white/5 transition-colors">
+                        <td class="py-3.5 pr-4">
+                            <div class="font-bold text-white text-xs">${p.teacher_name}</div>
+                            <div class="text-[10px] text-slate-400 font-mono">${p.reference} • ${p.requested_at_human || p.requested_at}</div>
+                            ${p.teacher_phone ? `<a href="tel:${p.teacher_phone}" class="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-[10px] font-mono text-emerald-300" dir="ltr">📞 ${p.teacher_phone}</a>` : ''}
+                        </td>
+                        <td class="py-3.5 px-3 font-mono">
+                            <span class="text-emerald-400 font-extrabold text-sm">${Number(p.amount).toLocaleString('fr-DZ')} ${p.currency || 'DZD'}</span>
+                        </td>
+                        <td class="py-3.5 px-3">
+                            <span class="px-2.5 py-1 rounded-lg bg-slate-900 border border-white/10 text-[11px] font-bold text-cyan-300">${methodLabel}</span>
+                        </td>
+                        <td class="py-3.5 px-3 font-mono text-xs">
+                            ${p.ccp_account
+                                ? `<div class="flex items-center gap-1.5"><span class="text-amber-300 font-bold" dir="ltr">${p.ccp_account}</span><button onclick="copyAccount('${p.ccp_account}')" class="px-1.5 py-0.5 rounded bg-white/10 hover:bg-white/20 text-[10px] text-white">نسخ</button></div>`
+                                : '<span class="text-slate-500">—</span>'}
+                        </td>
+                        <td class="py-3.5 px-3 text-xs">
+                            ${p.bank_account_rib || p.bank_name
+                                ? `<div class="font-bold text-white">${p.bank_name || 'بنك غير محدد'}</div><div class="flex items-center gap-1.5 font-mono text-[11px] text-cyan-300" dir="ltr"><span>${p.bank_account_rib || p.destination_account}</span><button onclick="copyAccount('${p.bank_account_rib || p.destination_account}')" class="px-1.5 py-0.5 rounded bg-white/10 hover:bg-white/20 text-[10px] text-white">نسخ</button></div>`
+                                : '<span class="text-slate-500">—</span>'}
+                        </td>
+                        <td class="py-3.5 px-3 text-xs text-slate-200 font-semibold">
+                            ${p.account_holder_name || p.teacher_name}
+                        </td>
+                        <td class="py-3.5 pl-4 text-center">
+                            <div class="inline-flex items-center space-x-1.5 space-x-reverse">
+                                <button onclick="approvePayout(${p.id})" class="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-[11px] shadow-sm transition-all">
+                                    ✓ تم إرسال المال
+                                </button>
+                                <button onclick="openRejectionModal('payout', ${p.id}, '${p.reference}')" class="px-3 py-1.5 rounded-xl bg-red-500/15 hover:bg-red-500/25 text-red-400 border border-red-500/20 font-bold text-[11px] transition-all">
+                                    ✕ رفض
+                                </button>
+                            </div>
+                        </td>
+                    </tr>`;
+                }).join('');
+            }
+
+            if (quickContainer) {
+                quickContainer.innerHTML = payouts.slice(0, 3).map(p => `
+                    <div class="p-3 rounded-2xl bg-slate-900/60 border border-emerald-500/15 flex items-center justify-between gap-3">
+                        <div>
+                            <div class="text-xs font-bold text-white">${p.teacher_name} — <span class="text-emerald-400 font-mono">${Number(p.amount).toLocaleString('fr-DZ')} دج</span></div>
+                            <div class="text-[10px] text-slate-400">${p.bank_name ? `${p.bank_name} • ` : ''}${p.ccp_account || p.bank_account_rib || p.destination_account}</div>
+                        </div>
+                        <button onclick="approvePayout(${p.id})" class="px-3 py-1.5 rounded-lg bg-emerald-500 text-slate-950 text-[11px] font-extrabold hover:bg-emerald-400 transition-all">
+                            تأكيد الإرسال
+                        </button>
+                    </div>
+                `).join('');
+            }
+        }
+
+        function copyAccount(val) {
+            if (navigator.clipboard && val) {
+                navigator.clipboard.writeText(val);
+                showToast('تم نسخ رقم الحساب بنجاح', 'success');
+            }
+        }
+
+        async function approvePayout(id) {
+            initAudio();
+            if (!confirm('هل تم فعلاً تحويل المبلغ إلى حساب الأستاذ وتأكيد إرساله؟')) return;
+            try {
+                const res = await fetch(`/admin/api/payouts/${id}/approve`, {
+                    method: 'POST',
+                    headers: { 'X-CSRF-TOKEN': '{{ csrf_token() }}' }
+                });
+                const data = await res.json();
+                showToast(data.message || 'تم تأكيد تحويل مستحقات الأستاذ بنجاح', 'success');
+                fetchTelemetry();
+            } catch (err) {
+                showToast('فشل تأكيد عملية التحويل', 'error');
+            }
+        }
+
         // Render Sessions Table
         function renderSessions(sessions) {
             const tableBody = document.getElementById('sessionsTableBody');
@@ -884,7 +1056,9 @@
         function openRejectionModal(type, id, label) {
             activeRejectionTarget = { type, id };
             const title = document.getElementById('rejectionModalTitle');
-            title.textContent = type === 'teacher' ? `رفض ملف الأستاذ: ${label}` : `رفض وصل الدفع: ${label}`;
+            title.textContent = type === 'teacher'
+                ? `رفض ملف الأستاذ: ${label}`
+                : (type === 'payout' ? `رفض طلب السحب: ${label}` : `رفض وصل الدفع: ${label}`);
             document.getElementById('customRejectionReason').value = '';
             document.getElementById('rejectionModal').classList.remove('hidden');
         }
@@ -907,7 +1081,9 @@
             }
 
             const { type, id } = activeRejectionTarget;
-            const endpoint = type === 'teacher' ? `/admin/api/teachers/${id}/reject` : `/admin/api/subscriptions/${id}/reject`;
+            const endpoint = type === 'teacher'
+                ? `/admin/api/teachers/${id}/reject`
+                : (type === 'payout' ? `/admin/api/payouts/${id}/reject` : `/admin/api/subscriptions/${id}/reject`);
 
             try {
                 const res = await fetch(endpoint, {

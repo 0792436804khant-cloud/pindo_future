@@ -12,6 +12,7 @@ use App\Models\TeacherEarning;
 use App\Models\TeacherPayout;
 use App\Models\User;
 use App\Services\CacheManagerService;
+use App\Services\TeacherPayoutService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -67,26 +68,14 @@ class AdminDashboardController extends Controller
                 ];
             });
 
-        // 6. Pending Teacher Payout Requests
+        // 6. Pending Teacher Payout Requests (with full CCP & Bank details)
+        $payoutService = app(TeacherPayoutService::class);
         $pendingPayouts = TeacherPayout::where('status', TeacherPayout::STATUS_REQUESTED)
-            ->with('teacher')
+            ->with('teacher:id,name,email,phone')
             ->orderByDesc('created_at')
-            ->limit(10)
+            ->limit(25)
             ->get()
-            ->map(function ($p) {
-                return [
-                    'id' => $p->id,
-                    'reference' => $p->payout_reference,
-                    'teacher_id' => $p->teacher_id,
-                    'teacher_name' => $p->teacher?->name ?? 'أستاذ',
-                    'amount' => (float) $p->amount,
-                    'currency' => $p->currency ?? 'DZD',
-                    'payout_method' => $p->payout_method ?? 'BaridiMob',
-                    'destination_account' => $p->destination_account ?? '-',
-                    'status' => $p->status,
-                    'requested_at' => $p->created_at?->diffForHumans() ?? 'مؤخراً',
-                ];
-            });
+            ->map(fn (TeacherPayout $p) => $payoutService->formatPayout($p));
 
         // 7. Pending Subscription Payment Receipts (BaridiMob / CCP / Edahabia)
         $pendingReceipts = Order::where('status', Order::STATUS_PENDING)
@@ -147,16 +136,13 @@ class AdminDashboardController extends Controller
     public function approvePayout(int $id, Request $request): JsonResponse
     {
         $payout = TeacherPayout::findOrFail($id);
-
-        $payout->update([
-            'status' => TeacherPayout::STATUS_COMPLETED,
-            'processed_at' => now(),
-        ]);
+        $payoutService = app(TeacherPayoutService::class);
+        $updated = $payoutService->approve($payout, $request->input('admin_notes'));
 
         return response()->json([
             'status' => 'success',
             'message' => 'تم تأكيد تحويل المستحقات وإتمام عملية السحب بنجاح',
-            'data' => $payout,
+            'data' => $payoutService->formatPayout($updated),
         ]);
     }
 
@@ -166,16 +152,13 @@ class AdminDashboardController extends Controller
     public function rejectPayout(int $id, Request $request): JsonResponse
     {
         $payout = TeacherPayout::findOrFail($id);
-
-        $payout->update([
-            'status' => TeacherPayout::STATUS_REJECTED,
-            'processed_at' => now(),
-        ]);
+        $payoutService = app(TeacherPayoutService::class);
+        $updated = $payoutService->reject($payout, (string) $request->input('reason', ''));
 
         return response()->json([
             'status' => 'success',
-            'message' => 'تم رفض طلب السحب',
-            'data' => $payout,
+            'message' => 'تم رفض طلب السحب وإرجاع الرصيد إلى حساب الأستاذ',
+            'data' => $payoutService->formatPayout($updated),
         ]);
     }
 

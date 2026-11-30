@@ -1,14 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:pindo_future_mobile/features/teachers/data/models/teacher_dashboard_model.dart';
+import '../modals/teacher_payout_request_modal.dart';
 
 class TeacherFinanceTab extends StatelessWidget {
   final TeacherDashboardModel dashboard;
   final VoidCallback onOpenDetailedEarnings;
+  final Future<void> Function(Map<String, dynamic> payload)? onRequestPayout;
+  final Future<void> Function(Map<String, dynamic> payload)? onSavePayoutAccounts;
 
   const TeacherFinanceTab({
     super.key,
     required this.dashboard,
     required this.onOpenDetailedEarnings,
+    this.onRequestPayout,
+    this.onSavePayoutAccounts,
   });
 
   static const Color _brightCyan = Color(0xFF00E5FF);
@@ -62,7 +67,18 @@ class TeacherFinanceTab extends StatelessWidget {
           // Total Net Earnings Hero Card
           _buildEarningsHeroCard(context, stats),
 
+          const SizedBox(height: 16),
+
+          // Payout Accounts Card (CCP & Bank RIB)
+          _buildPayoutAccountsCard(context),
+
           const SizedBox(height: 20),
+
+          // Payout Requests History (sent to Control Center)
+          if (dashboard.payoutRequests.isNotEmpty) ...[
+            _buildPayoutHistorySection(dashboard.payoutRequests),
+            const SizedBox(height: 20),
+          ],
 
           // Subscription Packages Section (Section 8 in specifications)
           _buildSubscriptionPackagesSection(context),
@@ -94,6 +110,12 @@ class TeacherFinanceTab extends StatelessWidget {
   }
 
   Widget _buildEarningsHeroCard(BuildContext context, TeacherStats stats) {
+    final bool hasPayoutActivity = stats.paidOutEarnings > 0 ||
+        dashboard.payoutRequests.any((r) => r.status == 'requested' || r.status == 'processing' || r.status == 'completed');
+    final double availableForPayout = stats.availableBalance > 0
+        ? stats.availableBalance
+        : (hasPayoutActivity ? stats.availableBalance : stats.totalEarnings);
+
     return Container(
       decoration: BoxDecoration(
         gradient: LinearGradient(
@@ -141,7 +163,7 @@ class TeacherFinanceTab extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           Text(
-            '${stats.totalEarnings.toStringAsFixed(0)} دج',
+            '${availableForPayout.toStringAsFixed(0)} دج',
             style: const TextStyle(
               fontSize: 28,
               fontWeight: FontWeight.bold,
@@ -149,6 +171,13 @@ class TeacherFinanceTab extends StatelessWidget {
               letterSpacing: 0.5,
             ),
           ),
+          if (stats.paidOutEarnings > 0) ...[
+            const SizedBox(height: 4),
+            Text(
+              'إجمالي الأرباح: ${stats.totalEarnings.toStringAsFixed(0)} دج • تم تحويله: ${stats.paidOutEarnings.toStringAsFixed(0)} دج',
+              style: const TextStyle(color: Colors.white60, fontSize: 11.5),
+            ),
+          ],
           const SizedBox(height: 8),
           Row(
             children: [
@@ -176,10 +205,10 @@ class TeacherFinanceTab extends StatelessWidget {
             height: 44,
             child: ElevatedButton.icon(
               onPressed: () {
-                _showPayoutRequestDialog(context, stats.totalEarnings);
+                _openPayoutRequestSheet(context, availableForPayout);
               },
               icon: const Icon(Icons.account_balance_rounded, size: 18),
-              label: const Text('طلب سحب الأرباح (بريدي موب / CCP)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
+              label: const Text('طلب سحب الأرباح (CCP / حساب بنكي)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
               style: ElevatedButton.styleFrom(
                 backgroundColor: Colors.amber.shade700,
                 foregroundColor: Colors.white,
@@ -461,48 +490,211 @@ class TeacherFinanceTab extends StatelessWidget {
     );
   }
 
-  void _showPayoutRequestDialog(BuildContext context, double availableAmount) {
-    showDialog(
-      context: context,
-      builder: (_) => AlertDialog(
-        backgroundColor: const Color(0xFF0F172A),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: const BorderSide(color: Colors.white24)),
-        title: const Text('طلب سحب الأرباح', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'الرصيد المتاح للسحب: ${availableAmount.toStringAsFixed(0)} دج',
-              style: const TextStyle(color: _brightCyan, fontWeight: FontWeight.bold, fontSize: 14),
-            ),
-            const SizedBox(height: 12),
-            const Text(
-              'سيتم تحويل المستحقات عبر بريدي موب (BaridiMob) أو حسابك البريدي الجاري (CCP) خلال 24 ساعة عمل.',
-              style: TextStyle(color: Colors.white70, fontSize: 12, height: 1.4),
-            ),
-          ],
+  Widget _buildPayoutAccountsCard(BuildContext context) {
+    final accounts = dashboard.teacherProfile.payoutAccounts;
+    final hasAny = accounts.hasAnyAccount;
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.04),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: hasAny
+              ? _brightCyan.withValues(alpha: 0.35)
+              : Colors.amber.withValues(alpha: 0.35),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('إلغاء', style: TextStyle(color: Colors.white54)),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              Navigator.of(context).pop();
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('تم إرسال طلب السحب بنجاح إلى الإدارة المالية للمنصة.'),
-                  backgroundColor: Color(0xFF10B981),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.account_balance_wallet_outlined, color: _brightCyan, size: 20),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'حسابات استلام الأرباح (CCP / البنك)',
+                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
                 ),
-              );
-            },
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.amber.shade700),
-            child: const Text('تأكيد طلب السحب', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+              ),
+              TextButton.icon(
+                onPressed: () => _openSaveAccountsSheet(context),
+                icon: Icon(hasAny ? Icons.edit_outlined : Icons.add_circle_outline, size: 16, color: _brightCyan),
+                label: Text(
+                  hasAny ? 'تعديل الحسابات' : 'إضافة حساب CCP / بنكي',
+                  style: const TextStyle(color: _brightCyan, fontSize: 12, fontWeight: FontWeight.bold),
+                ),
+              ),
+            ],
           ),
+          const SizedBox(height: 8),
+          if (!hasAny)
+            const Text(
+              'لم يتم تسجيل حساب CCP أو حساب بنكي بعد. أضف حسابك البريدي الجاري (CCP + Clé) أو حسابك البنكي (RIB + اسم البنك) لتصلك التحويلات من الإدارة بسرعة.',
+              style: TextStyle(color: Colors.white60, fontSize: 12, height: 1.45),
+            )
+          else ...[
+            if (accounts.accountHolderName.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Text(
+                  'الاسم الكامل لصاحب الحساب: ${accounts.accountHolderName}',
+                  style: const TextStyle(color: Colors.white70, fontSize: 12),
+                ),
+              ),
+            if (accounts.ccpAccount.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Row(
+                  children: [
+                    const Icon(Icons.mark_email_read_outlined, color: Color(0xFF10B981), size: 15),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'حساب CCP / بريدي موب: ${accounts.ccpAccount}',
+                        style: const TextStyle(color: Color(0xFF10B981), fontSize: 12.5, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            if (accounts.bankAccountRib.isNotEmpty || accounts.bankName.isNotEmpty)
+              Row(
+                children: [
+                  const Icon(Icons.account_balance_outlined, color: Color(0xFF38BDF8), size: 15),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'الحساب البنكي (${accounts.bankName.isNotEmpty ? accounts.bankName : "بنك جزائري"}): ${accounts.bankAccountRib}',
+                      style: const TextStyle(color: Color(0xFF38BDF8), fontSize: 12.5, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ],
+              ),
+          ],
         ],
       ),
+    );
+  }
+
+  Widget _buildPayoutHistorySection(List<TeacherPayoutRequestItem> payouts) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          '🏦 سجل طلبات السحب المرسلة لمركز التحكم',
+          style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.bold, color: Colors.white),
+        ),
+        const SizedBox(height: 10),
+        ListView.separated(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          itemCount: payouts.length,
+          separatorBuilder: (_, __) => const SizedBox(height: 10),
+          itemBuilder: (_, idx) {
+            final p = payouts[idx];
+            final isCompleted = p.status == 'completed';
+            final isRejected = p.status == 'rejected';
+            final Color badgeColor = isCompleted
+                ? const Color(0xFF10B981)
+                : (isRejected ? const Color(0xFFEF4444) : Colors.amber);
+            final String statusLabel = isCompleted
+                ? 'تم التحويل ✓'
+                : (isRejected ? 'مرفوض' : 'بانتظار الإدارة ⏳');
+
+            return Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.04),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: badgeColor.withValues(alpha: 0.35)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        '${p.amount.toStringAsFixed(0)} دج',
+                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: badgeColor.withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          statusLabel,
+                          style: TextStyle(color: badgeColor, fontWeight: FontWeight.bold, fontSize: 11),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    'الوسيلة: ${p.payoutMethodLabel} • ${p.destinationAccount}',
+                    style: const TextStyle(color: Colors.white70, fontSize: 12),
+                  ),
+                  if (p.bankName != null && p.bankName!.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(
+                        'البنك: ${p.bankName} • RIB: ${p.bankAccountRib ?? "-"}',
+                        style: const TextStyle(color: Color(0xFF38BDF8), fontSize: 11.5),
+                      ),
+                    ),
+                  if (isRejected && p.rejectionReason != null && p.rejectionReason!.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        'السبب: ${p.rejectionReason}',
+                        style: const TextStyle(color: Color(0xFFFCA5A5), fontSize: 11.5),
+                      ),
+                    ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'المرجع: ${p.reference} • ${p.requestedAt}',
+                    style: const TextStyle(color: Colors.white38, fontSize: 11),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  void _openSaveAccountsSheet(BuildContext context) {
+    TeacherPayoutRequestModal.show(
+      context,
+      availableBalance: dashboard.stats.availableBalance,
+      initialAccounts: dashboard.teacherProfile.payoutAccounts,
+      defaultHolderName: dashboard.teacherProfile.name,
+      setupAccountsOnly: true,
+      onSubmit: (payload) async {
+        if (onSavePayoutAccounts != null) {
+          await onSavePayoutAccounts!(payload);
+        }
+      },
+    );
+  }
+
+  void _openPayoutRequestSheet(BuildContext context, double availableAmount) {
+    TeacherPayoutRequestModal.show(
+      context,
+      availableBalance: availableAmount,
+      initialAccounts: dashboard.teacherProfile.payoutAccounts,
+      defaultHolderName: dashboard.teacherProfile.name,
+      setupAccountsOnly: false,
+      onSubmit: (payload) async {
+        if (onRequestPayout != null) {
+          await onRequestPayout!(payload);
+        }
+      },
     );
   }
 }

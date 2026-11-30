@@ -48,6 +48,8 @@ Route::prefix('admin')->group(function () {
             Route::post('/teachers/{id}/reject', [AdminPanelController::class, 'rejectTeacher'])->name('admin.api.teachers.reject');
             Route::post('/subscriptions/{id}/approve', [AdminPanelController::class, 'approveSubscription'])->name('admin.api.subscriptions.approve');
             Route::post('/subscriptions/{id}/reject', [AdminPanelController::class, 'rejectSubscription'])->name('admin.api.subscriptions.reject');
+            Route::post('/payouts/{id}/approve', [AdminPanelController::class, 'approvePayout'])->name('admin.api.payouts.approve');
+            Route::post('/payouts/{id}/reject', [AdminPanelController::class, 'rejectPayout'])->name('admin.api.payouts.reject');
             Route::post('/sessions/{id}/terminate', [AdminPanelController::class, 'terminateSession'])->name('admin.api.sessions.terminate');
         });
     });

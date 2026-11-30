@@ -25,6 +25,12 @@ class TeacherPayout extends Model
         'status',
         'payout_method',
         'destination_account',
+        'ccp_account',
+        'bank_name',
+        'bank_account_rib',
+        'account_holder_name',
+        'rejection_reason',
+        'admin_notes',
         'processed_at',
     ];
 

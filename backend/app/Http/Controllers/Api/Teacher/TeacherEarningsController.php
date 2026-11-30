@@ -5,13 +5,15 @@ namespace App\Http\Controllers\Api\Teacher;
 use App\Http\Controllers\Controller;
 use App\Models\TeacherEarning;
 use App\Models\TeacherPayout;
-use Exception;
+use App\Services\TeacherPayoutService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 
 class TeacherEarningsController extends Controller
 {
+    public function __construct(
+        protected TeacherPayoutService $payoutService
+    ) {}
     /**
      * Get instructor revenue summary, earnings breakdown, and payout history.
      */
@@ -71,21 +73,10 @@ class TeacherEarningsController extends Controller
 
         // 3. Payout Disbursements
         $payouts = TeacherPayout::where('teacher_id', $teacher->id)
+            ->with('teacher:id,name,email,phone')
             ->orderBy('created_at', 'desc')
             ->get()
-            ->map(function (TeacherPayout $p) {
-                return [
-                    'id' => $p->id,
-                    'payout_reference' => $p->payout_reference,
-                    'amount' => $p->amount,
-                    'currency' => $p->currency,
-                    'status' => $p->status,
-                    'payout_method' => $p->payout_method,
-                    'destination_account' => $p->destination_account,
-                    'processed_at' => $p->processed_at?->toIso8601String(),
-                    'created_at' => $p->created_at->toIso8601String(),
-                ];
-            });
+            ->map(fn (TeacherPayout $p) => $this->payoutService->formatPayout($p));
 
         return response()->json([
             'status' => 'success',
@@ -103,13 +94,56 @@ class TeacherEarningsController extends Controller
                 'total_sales_count' => $totalSalesCount,
                 'revenue_split' => 'Live: 85%/15% • Library: 90%/10%',
             ],
+            'payout_accounts' => $this->payoutService->getTeacherPayoutAccounts($teacher),
             'transactions' => $transactions,
             'payouts' => $payouts,
         ]);
     }
 
     /**
-     * Request a payout disbursement of available earnings.
+     * Save or update teacher's CCP / Bank transfer payout details.
+     */
+    public function savePayoutAccounts(Request $request): JsonResponse
+    {
+        $teacher = $request->user();
+
+        $validated = $request->validate([
+            'ccp_account' => ['nullable', 'string', 'max:80'],
+            'bank_name' => ['nullable', 'string', 'max:120'],
+            'bank_account_rib' => ['nullable', 'string', 'max:80'],
+            'account_holder_name' => ['nullable', 'string', 'max:120'],
+            'preferred_method' => ['nullable', 'string', 'in:ccp,baridimob,bank_transfer'],
+        ]);
+
+        if (empty(trim((string) ($validated['ccp_account'] ?? '')))
+            && empty(trim((string) ($validated['bank_account_rib'] ?? '')))
+        ) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'يرجى إدخال رقم حساب CCP أو رقم الحساب البنكي (RIB) على الأقل.',
+            ], 422);
+        }
+
+        if (! empty(trim((string) ($validated['bank_account_rib'] ?? '')))
+            && empty(trim((string) ($validated['bank_name'] ?? '')))
+        ) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'يرجى تحديد اسم البنك الذي يعمل معه حسابك البنكي.',
+            ], 422);
+        }
+
+        $saved = $this->payoutService->saveTeacherPayoutAccounts($teacher, $validated);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'تم حفظ بيانات حسابات السحب (CCP / البنك) بنجاح.',
+            'payout_accounts' => $saved,
+        ]);
+    }
+
+    /**
+     * Request a payout disbursement of available earnings to CCP or Algerian Bank Account.
      */
     public function requestPayout(Request $request): JsonResponse
     {
@@ -117,9 +151,33 @@ class TeacherEarningsController extends Controller
 
         $validated = $request->validate([
             'amount' => 'required|numeric|min:1000.00',
-            'payout_method' => 'nullable|string|in:stripe_connect,bank_transfer,paypal',
-            'destination_account' => 'required|string|max:100',
+            'payout_method' => 'nullable|string|in:ccp,baridimob,bank_transfer,stripe_connect,paypal',
+            'destination_account' => 'nullable|string|max:120',
+            'ccp_account' => 'nullable|string|max:80',
+            'bank_name' => 'nullable|string|max:120',
+            'bank_account_rib' => 'nullable|string|max:80',
+            'account_holder_name' => 'nullable|string|max:120',
         ]);
+
+        $method = $validated['payout_method'] ?? 'ccp';
+        $ccp = trim((string) ($validated['ccp_account'] ?? ''));
+        $bankName = trim((string) ($validated['bank_name'] ?? ''));
+        $rib = trim((string) ($validated['bank_account_rib'] ?? ''));
+        $dest = trim((string) ($validated['destination_account'] ?? ''));
+
+        if ($method === 'bank_transfer') {
+            if ($bankName === '' || ($rib === '' && $dest === '')) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'للسحب عبر الحساب البنكي، يرجى إدخال اسم البنك ورقم الحساب البنكي (RIB).',
+                ], 422);
+            }
+        } elseif ($ccp === '' && $dest === '') {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'يرجى إدخال رقم حساب CCP والمفتاح (أو RIP بريدي موب) لإتمام طلب السحب.',
+            ], 422);
+        }
 
         $requestedAmount = (float) $validated['amount'];
         $availableBalance = (float) TeacherEarning::where('teacher_id', $teacher->id)
@@ -129,51 +187,16 @@ class TeacherEarningsController extends Controller
         if ($requestedAmount > $availableBalance) {
             return response()->json([
                 'status' => 'error',
-                'message' => "Requested payout amount ({$requestedAmount} DZD) exceeds your available balance ({$availableBalance} DZD).",
+                'message' => "المبلغ المطلوب ({$requestedAmount} دج) يتجاوز رصيدك المتاح للسحب ({$availableBalance} دج).",
             ], 422);
         }
 
-        return DB::transaction(function () use ($teacher, $requestedAmount, $validated) {
-            // Create payout record
-            $payout = TeacherPayout::create([
-                'teacher_id' => $teacher->id,
-                'amount' => $requestedAmount,
-                'currency' => 'DZD',
-                'status' => TeacherPayout::STATUS_REQUESTED,
-                'payout_method' => $validated['payout_method'] ?? 'bank_transfer',
-                'destination_account' => $validated['destination_account'],
-            ]);
+        $payout = $this->payoutService->submitRequest($teacher, $validated);
 
-            // Allocate and lock available earnings up to requested amount
-            $availableEarnings = TeacherEarning::where('teacher_id', $teacher->id)
-                ->where('status', TeacherEarning::STATUS_AVAILABLE)
-                ->orderBy('created_at', 'asc')
-                ->lockForUpdate()
-                ->get();
-
-            $accumulated = 0.0;
-            foreach ($availableEarnings as $earning) {
-                if ($accumulated >= $requestedAmount) {
-                    break;
-                }
-                $accumulated += (float) $earning->net_amount;
-                $earning->update([
-                    'status' => TeacherEarning::STATUS_PENDING,
-                    'payout_id' => $payout->id,
-                ]);
-            }
-
-            return response()->json([
-                'status' => 'success',
-                'message' => "Payout request '{$payout->payout_reference}' of {$payout->amount} DZD submitted successfully.",
-                'payout' => [
-                    'id' => $payout->id,
-                    'payout_reference' => $payout->payout_reference,
-                    'amount' => $payout->amount,
-                    'status' => $payout->status,
-                    'created_at' => $payout->created_at->toIso8601String(),
-                ],
-            ], 201);
-        });
+        return response()->json([
+            'status' => 'success',
+            'message' => "تم إرسال طلب السحب '{$payout->payout_reference}' بمبلغ {$payout->amount} دج إلى مركز التحكم الإداري بنجاح.",
+            'payout' => $this->payoutService->formatPayout($payout->load('teacher:id,name,email,phone')),
+        ], 201);
     }
 }

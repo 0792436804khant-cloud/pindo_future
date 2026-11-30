@@ -86,8 +86,14 @@ class TeacherDashboardController extends Controller
         $livePlatformFees = (float) (clone $earningsQuery)->sum('live_platform_fee');
         $libraryPlatformFees = (float) (clone $earningsQuery)->sum('library_platform_fee');
         $totalPlatformFees = (float) (clone $earningsQuery)->sum('platform_fee');
+        $availableEarnings = (float) TeacherEarning::where('teacher_id', $teacher->id)
+            ->where('status', TeacherEarning::STATUS_AVAILABLE)
+            ->sum('net_amount');
         $pendingEarnings = (float) TeacherEarning::where('teacher_id', $teacher->id)
             ->where('status', TeacherEarning::STATUS_PENDING)
+            ->sum('net_amount');
+        $paidOutEarnings = (float) TeacherEarning::where('teacher_id', $teacher->id)
+            ->where('status', TeacherEarning::STATUS_PAID_OUT)
             ->sum('net_amount');
 
         // 5. Educational Library Recordings
@@ -224,6 +230,15 @@ class TeacherDashboardController extends Controller
                 ];
             });
 
+                $payoutService = app(\App\Services\TeacherPayoutService::class);
+                $payoutAccounts = $payoutService->getTeacherPayoutAccounts($teacher);
+                $payoutRequests = \App\Models\TeacherPayout::where('teacher_id', $teacher->id)
+                    ->with('teacher:id,name,email,phone')
+                    ->orderByDesc('created_at')
+                    ->limit(10)
+                    ->get()
+                    ->map(fn ($p) => $payoutService->formatPayout($p));
+
                 $teacher->loadMissing('teacherPlatform');
                 $platformSettings = $teacher->teacherPlatform?->settings ?? [];
 
@@ -240,6 +255,7 @@ class TeacherDashboardController extends Controller
                         'subjects' => $teacher->teaching_subjects ?? [],
                         'levels' => $teacher->teaching_levels ?? [],
                         'teaching_years' => $teacher->teaching_years ?? [],
+                        'payout_accounts' => $payoutAccounts,
                     ],
                     'stats' => [
                         'enrolled_students_count' => $enrolledStudentsCount,
@@ -248,6 +264,8 @@ class TeacherDashboardController extends Controller
                         'completed_sessions_count' => $completedSessionsCount,
                         'expired_credits_students_count' => $expiredCreditsCount,
                         'total_earnings' => $totalEarnings,
+                        'available_balance' => $availableEarnings,
+                        'paid_out_earnings' => $paidOutEarnings,
                         'gross_sales' => $grossSales,
                         'live_gross_sales' => $liveGrossSales,
                         'library_gross_sales' => $libraryGrossSales,
@@ -262,6 +280,7 @@ class TeacherDashboardController extends Controller
                     'notifications' => $notifications,
                     'cohorts' => $cohortsList,
                     'recent_transactions' => $recentTransactions,
+                    'payout_requests' => $payoutRequests,
                 ];
             }
         );

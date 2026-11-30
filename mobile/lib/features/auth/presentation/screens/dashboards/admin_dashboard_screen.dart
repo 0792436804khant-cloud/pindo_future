@@ -153,6 +153,90 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     }
   }
 
+  Future<void> _rejectPayout(AdminPendingPayout p, String reason) async {
+    try {
+      final apiClient = ApiClient();
+      final token = widget.user.token ?? await AuthLocalDataSourceImpl().getToken();
+      await apiClient.post(
+        '/admin/payouts/${p.id}/reject',
+        body: {'reason': reason.isEmpty ? 'تم رفض طلب السحب من طرف الإدارة المالية.' : reason},
+        token: token,
+      );
+      if (!mounted) return;
+      setState(() {
+        _dashboard = AdminDashboardModel(
+          kpis: AdminKpis(
+            totalStudentsCount: _dashboard.kpis.totalStudentsCount,
+            totalTeachersCount: _dashboard.kpis.totalTeachersCount,
+            verifiedTeachersCount: _dashboard.kpis.verifiedTeachersCount,
+            pendingVerificationsCount: _dashboard.kpis.pendingVerificationsCount,
+            totalCohortsCount: _dashboard.kpis.totalCohortsCount,
+            activeLiveSessionsCount: _dashboard.kpis.activeLiveSessionsCount,
+            grossRevenue: _dashboard.kpis.grossRevenue,
+            platformCommission: _dashboard.kpis.platformCommission,
+            teacherNetEarnings: _dashboard.kpis.teacherNetEarnings,
+            pendingPayoutsCount: _dashboard.kpis.pendingPayoutsCount > 0
+                ? _dashboard.kpis.pendingPayoutsCount - 1
+                : 0,
+            pendingPayoutsAmount: _dashboard.kpis.pendingPayoutsAmount >= p.amount
+                ? _dashboard.kpis.pendingPayoutsAmount - p.amount
+                : 0.0,
+            sfuClusterCapacity: _dashboard.kpis.sfuClusterCapacity,
+            sfuClusterStatus: _dashboard.kpis.sfuClusterStatus,
+          ),
+          pendingVerifications: _dashboard.pendingVerifications,
+          pendingPayouts: _dashboard.pendingPayouts.where((item) => item.id != p.id).toList(),
+          pendingReceipts: _dashboard.pendingReceipts,
+        );
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('تم رفض طلب السحب للأستاذ «${p.teacherName}» وإعادة المبلغ إلى رصيده المتاح.'),
+          backgroundColor: Colors.orangeAccent,
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تعذر رفض طلب السحب: $e'), backgroundColor: Colors.redAccent),
+        );
+      }
+    }
+  }
+
+  void _showRejectPayoutDialog(AdminPendingPayout p) {
+    final ctrl = TextEditingController(text: 'معلومات الحساب البنكي أو CCP غير مطابقة، يرجى التحديث وإعادة الإرسال.');
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF0F172A),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: const Text('رفض طلب سحب الأرباح', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15)),
+        content: TextField(
+          controller: ctrl,
+          maxLines: 3,
+          style: const TextStyle(color: Colors.white, fontSize: 13),
+          decoration: const InputDecoration(
+            labelText: 'سبب الرفض (يصل كإشعار للأستاذ مع إرجاع الرصيد)',
+            labelStyle: TextStyle(color: Colors.white60),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('إلغاء', style: TextStyle(color: Colors.white54))),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent),
+            onPressed: () {
+              final reason = ctrl.text.trim();
+              Navigator.of(ctx).pop();
+              _rejectPayout(p, reason);
+            },
+            child: const Text('تأكيد الرفض وإرجاع الرصيد', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _approveReceipt(AdminPendingReceipt r) async {
     try {
       final apiClient = ApiClient();
@@ -822,7 +906,12 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(p.teacherName, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15)),
+                        Expanded(
+                          child: Text(
+                            p.teacherName,
+                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15),
+                          ),
+                        ),
                         Text(
                           '${p.amount.toStringAsFixed(0)} ${p.currency}',
                           style: const TextStyle(color: Colors.amber, fontWeight: FontWeight.bold, fontSize: 16),
@@ -830,8 +919,38 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                       ],
                     ),
                     const SizedBox(height: 4),
-                    Text('طريقة التحويل: ${p.payoutMethod} • الحساب: ${p.destinationAccount}', style: const TextStyle(color: Colors.white70, fontSize: 12)),
-                    const SizedBox(height: 2),
+                    Text(
+                      'طريقة التحويل: ${p.payoutMethodLabel} • المستفيد: ${(p.accountHolderName != null && p.accountHolderName!.isNotEmpty) ? p.accountHolderName : p.teacherName}',
+                      style: const TextStyle(color: Colors.white70, fontSize: 12),
+                    ),
+                    if (p.ccpAccount != null && p.ccpAccount!.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        '📮 حساب CCP / بريدي موب: ${p.ccpAccount}',
+                        style: const TextStyle(color: _brightCyan, fontSize: 12, fontWeight: FontWeight.w600),
+                      ),
+                    ],
+                    if (p.bankName != null && p.bankName!.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        '🏦 البنك: ${p.bankName} • RIB: ${p.bankAccountRib ?? "-"}',
+                        style: const TextStyle(color: Color(0xFF38BDF8), fontSize: 12, fontWeight: FontWeight.w600),
+                      ),
+                    ] else ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        'الحساب المطلوب: ${p.destinationAccount}',
+                        style: const TextStyle(color: Colors.white70, fontSize: 12),
+                      ),
+                    ],
+                    if (p.teacherPhone != null && p.teacherPhone!.isNotEmpty) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        '📱 هاتف الأستاذ: ${p.teacherPhone}',
+                        style: const TextStyle(color: Colors.white60, fontSize: 11.5),
+                      ),
+                    ],
+                    const SizedBox(height: 3),
                     Text('المرجع: ${p.reference} • ${p.requestedAt}', style: const TextStyle(color: Colors.white38, fontSize: 11)),
                     const SizedBox(height: 14),
                     Row(
@@ -851,21 +970,13 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                         ),
                         const SizedBox(width: 10),
                         OutlinedButton(
-                          onPressed: () {
-                            setState(() {
-                              _dashboard = AdminDashboardModel(
-                                kpis: _dashboard.kpis,
-                                pendingVerifications: _dashboard.pendingVerifications,
-                                pendingPayouts: _dashboard.pendingPayouts.where((item) => item.id != p.id).toList(),
-                              );
-                            });
-                          },
+                          onPressed: () => _showRejectPayoutDialog(p),
                           style: OutlinedButton.styleFrom(
-                            side: const BorderSide(color: Colors.white24),
+                            side: const BorderSide(color: Colors.redAccent),
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                             padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 14),
                           ),
-                          child: const Text('إلغاء', style: TextStyle(color: Colors.white70, fontSize: 12)),
+                          child: const Text('رفض الطلب', style: TextStyle(color: Colors.redAccent, fontSize: 12)),
                         ),
                       ],
                     ),

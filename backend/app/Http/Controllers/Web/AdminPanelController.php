@@ -17,6 +17,7 @@ use App\Models\TeacherPayout;
 use App\Models\User;
 use App\Services\BilingualTaxonomyService;
 use App\Services\CacheManagerService;
+use App\Services\TeacherPayoutService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -130,6 +131,17 @@ class AdminPanelController extends Controller
         $pendingSubscriptionsQuery = Order::where('status', Order::STATUS_PENDING);
         $pendingSubscriptionsCount = $pendingSubscriptionsQuery->count();
         $pendingSubscriptionsSum = (float) $pendingSubscriptionsQuery->sum('amount');
+
+        $payoutService = app(TeacherPayoutService::class);
+        $pendingPayoutsQuery = TeacherPayout::where('status', TeacherPayout::STATUS_REQUESTED);
+        $pendingPayoutsCount = $pendingPayoutsQuery->count();
+        $pendingPayoutsSum = (float) $pendingPayoutsQuery->sum('amount');
+        $pendingPayouts = TeacherPayout::where('status', TeacherPayout::STATUS_REQUESTED)
+            ->with('teacher:id,name,email,phone')
+            ->orderByDesc('created_at')
+            ->limit(25)
+            ->get()
+            ->map(fn (TeacherPayout $p) => $payoutService->formatPayout($p));
 
         // 4. Pending Teacher KYC Applications
         $pendingTeachers = User::where('role', 'teacher')
@@ -245,9 +257,12 @@ class AdminPanelController extends Controller
                 'teacher_net' => $teacherNet,
                 'pending_subscriptions_count' => $pendingSubscriptionsCount,
                 'pending_subscriptions_sum' => $pendingSubscriptionsSum,
+                'pending_payouts_count' => $pendingPayoutsCount,
+                'pending_payouts_sum' => $pendingPayoutsSum,
             ],
             'pending_teachers' => $pendingTeachers,
             'pending_subscriptions' => $pendingSubscriptions,
+            'pending_payouts' => $pendingPayouts,
             'active_sessions' => $activeSessions,
         ]);
     }
@@ -499,6 +514,39 @@ class AdminPanelController extends Controller
         return response()->json([
             'status' => 'success',
             'message' => 'تم إيقاف الحصة المباشرة فوراً وقطع البث عبر زر الطوارئ.',
+        ]);
+    }
+
+    /**
+     * Approve teacher payout disbursement and mark linked earnings as paid out.
+     */
+    public function approvePayout(int $id, Request $request): JsonResponse
+    {
+        $payout = TeacherPayout::findOrFail($id);
+        $payoutService = app(TeacherPayoutService::class);
+        $payoutService->approve($payout, $request->input('admin_notes'));
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'تم تأكيد تحويل مستحقات الأستاذ (' . $payout->payout_reference . ') وإشعاره فوراً.',
+        ]);
+    }
+
+    /**
+     * Reject teacher payout request with reason and restore available balance.
+     */
+    public function rejectPayout(int $id, Request $request): JsonResponse
+    {
+        $request->validate([
+            'reason' => 'required|string|min:5',
+        ]);
+
+        $payout = TeacherPayout::findOrFail($id);
+        app(TeacherPayoutService::class)->reject($payout, (string) $request->input('reason'));
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'تم رفض طلب السحب وإرجاع الرصيد إلى حساب الأستاذ مع إشعاره بالسبب.',
         ]);
     }
 }
