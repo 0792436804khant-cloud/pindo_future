@@ -9,12 +9,20 @@ class ClassroomControlsBar extends StatelessWidget {
   final bool isWhiteboardActive;
   final bool isScreenAnnotationActive;
   final bool isRecording;
+  final bool isFullScreen;
+  final bool isVideoFillCover;
+  final bool needsAudioUnlock;
   final VoidCallback onToggleMic;
   final VoidCallback onToggleCamera;
+  final VoidCallback? onSwitchCamera;
   final VoidCallback? onToggleScreenShare;
   final VoidCallback? onToggleWhiteboard;
   final VoidCallback? onToggleScreenAnnotation;
   final VoidCallback? onOpenRecordingSheet;
+  final VoidCallback? onToggleFullScreen;
+  final VoidCallback? onToggleVideoFit;
+  final VoidCallback? onToggleRotation;
+  final VoidCallback? onUnlockAudio;
   final VoidCallback onLeaveSession;
   final VoidCallback onToggleChat;
   final int unreadChatCount;
@@ -33,12 +41,20 @@ class ClassroomControlsBar extends StatelessWidget {
     this.isWhiteboardActive = false,
     this.isScreenAnnotationActive = false,
     this.isRecording = false,
+    this.isFullScreen = false,
+    this.isVideoFillCover = true,
+    this.needsAudioUnlock = false,
     required this.onToggleMic,
     required this.onToggleCamera,
+    this.onSwitchCamera,
     this.onToggleScreenShare,
     this.onToggleWhiteboard,
     this.onToggleScreenAnnotation,
     this.onOpenRecordingSheet,
+    this.onToggleFullScreen,
+    this.onToggleVideoFit,
+    this.onToggleRotation,
+    this.onUnlockAudio,
     required this.onLeaveSession,
     required this.onToggleChat,
     this.unreadChatCount = 0,
@@ -51,218 +67,246 @@ class ClassroomControlsBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GlassmorphicContainer(
-      borderRadius: BorderRadius.circular(28),
-      blurSigma: 18.0,
-      borderWidth: 1.2,
-      borderColor: Colors.white.withValues(alpha: 0.22),
-      gradient: LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: [
-          Colors.white.withValues(alpha: 0.14),
-          const Color(0xFF1E1B4B).withValues(alpha: 0.70), // Cosmic Indigo
-          const Color(0xFF0F172A).withValues(alpha: 0.88), // Deep Navy Slate
-        ],
-        stops: const [0.0, 0.45, 1.0],
-      ),
-      boxShadow: [
-        BoxShadow(
-          color: const Color(0xFF6366F1).withValues(alpha: 0.22), // Indigo halo
-          blurRadius: 28,
-          spreadRadius: 1,
-          offset: const Offset(0, 4),
+    return RepaintBoundary(
+      child: GlassmorphicContainer(
+        borderRadius: BorderRadius.circular(26),
+        blurSigma: 0.0, // Avoid continuous BackdropFilter blur compositing over WebRTC <video>
+        borderWidth: 1.1,
+        borderColor: Colors.white.withValues(alpha: 0.2),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            const Color(0xFF1E293B).withValues(alpha: 0.92),
+            const Color(0xFF0F172A).withValues(alpha: 0.96),
+          ],
         ),
-        BoxShadow(
-          color: Colors.black.withValues(alpha: 0.48),
-          blurRadius: 24,
-          offset: const Offset(0, 8),
-        ),
-      ],
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-          // 1. Microphone Toggle (Publisher Only)
-          if (canPublish) ...[
-            _buildCircularButton(
-              icon: isMicEnabled ? Icons.mic : Icons.mic_off,
-              isActive: isMicEnabled,
-              activeColor: const Color(0xFF10B981), // Emerald
-              inactiveColor: const Color(0xFFEF4444), // Coral Red
-              tooltip: isMicEnabled ? 'Mute Microphone' : 'Unmute Microphone',
-              onPressed: onToggleMic,
-            ),
-            const SizedBox(width: 10),
-          ],
-
-          // 2. Camera Toggle (Publisher Only)
-          if (canPublish) ...[
-            _buildCircularButton(
-              icon: isCameraEnabled ? Icons.videocam : Icons.videocam_off,
-              isActive: isCameraEnabled,
-              activeColor: const Color(0xFF10B981),
-              inactiveColor: const Color(0xFFEF4444),
-              tooltip: isCameraEnabled ? 'Turn Off Camera' : 'Turn On Camera',
-              onPressed: onToggleCamera,
-            ),
-            const SizedBox(width: 10),
-          ],
-
-          // 3. Screen Sharing Toggle (Publisher Only)
-          if (canPublish && onToggleScreenShare != null) ...[
-            _buildCircularButton(
-              icon: isScreenShareEnabled ? Icons.stop_screen_share : Icons.screen_share,
-              isActive: isScreenShareEnabled,
-              activeColor: const Color(0xFF2563EB), // Royal Blue
-              inactiveColor: const Color(0xFF334155),
-              tooltip: isScreenShareEnabled ? 'Stop Screen Sharing' : 'Share Screen',
-              onPressed: onToggleScreenShare!,
-            ),
-            const SizedBox(width: 10),
-          ],
-
-          // 4. Whiteboard Toggle (Publisher Only)
-          if (canPublish && onToggleWhiteboard != null) ...[
-            _buildCircularButton(
-              icon: Icons.draw,
-              isActive: isWhiteboardActive,
-              activeColor: const Color(0xFF0D9488), // Brand Teal
-              inactiveColor: const Color(0xFF334155),
-              tooltip: isWhiteboardActive ? 'إغلاق السبورة الكاملة' : 'السبورة البيضاء الكاملة',
-              onPressed: onToggleWhiteboard!,
-            ),
-            const SizedBox(width: 10),
-          ],
-
-          // 4.1 Screen Annotation Overlay Pen (Draw ON TOP of Camera / Screen Share!)
-          if (canPublish && onToggleScreenAnnotation != null) ...[
-            _buildCircularButton(
-              icon: Icons.gesture_rounded,
-              isActive: isScreenAnnotationActive,
-              activeColor: const Color(0xFF00E5FF),
-              inactiveColor: const Color(0xFF334155),
-              tooltip: isScreenAnnotationActive ? 'إيقاف الكتابة على الشاشة' : 'الكتابة والرسم على الشاشة مباشرة',
-              onPressed: onToggleScreenAnnotation!,
-            ),
-            const SizedBox(width: 10),
-          ],
-
-          // 4.2 Recording & Save Methods Control (Publisher Only)
-          if (canPublish && onOpenRecordingSheet != null) ...[
-            _buildCircularButton(
-              icon: isRecording ? Icons.stop_circle_outlined : Icons.fiber_manual_record_rounded,
-              isActive: isRecording,
-              activeColor: const Color(0xFFEF4444),
-              inactiveColor: const Color(0xFF334155),
-              tooltip: isRecording ? 'جارٍ التسجيل • اضغط للحفظ' : 'تسجيل وحفظ البث المباشر',
-              onPressed: onOpenRecordingSheet!,
-            ),
-            const SizedBox(width: 10),
-          ],
-
-          // Vertical Glass Accent Divider
-          if (canPublish) ...[
-            _buildVerticalDivider(),
-            const SizedBox(width: 10),
-          ],
-
-          // 5. Teacher: Raised Hands Queue Viewer
-          if (canPublish && onOpenRaisedHandsQueue != null) ...[
-            Badge(
-              isLabelVisible: raisedHandsCount > 0,
-              label: Text('$raisedHandsCount'),
-              backgroundColor: const Color(0xFFF59E0B),
-              child: _buildCircularButton(
-                icon: Icons.front_hand,
-                isActive: raisedHandsCount > 0,
-                activeColor: const Color(0xFFF59E0B),
-                inactiveColor: const Color(0xFF334155),
-                tooltip: 'View Raised Hands Queue ($raisedHandsCount)',
-                onPressed: onOpenRaisedHandsQueue!,
-              ),
-            ),
-            const SizedBox(width: 10),
-          ],
-
-          // 6. Student: Raise Hand Toggle
-          if (!canPublish && onRaiseHand != null) ...[
-            _buildCircularButton(
-              icon: Icons.front_hand,
-              isActive: isHandRaised,
-              activeColor: const Color(0xFFF59E0B), // Vibrant Amber
-              inactiveColor: const Color(0xFF334155),
-              tooltip: isHandRaised ? 'Lower Hand' : 'Raise Hand to Ask Question',
-              onPressed: onRaiseHand!,
-            ),
-            const SizedBox(width: 10),
-          ],
-
-          // 7. Classroom Live Chat Button
-          Badge(
-            isLabelVisible: unreadChatCount > 0,
-            label: Text('$unreadChatCount'),
-            backgroundColor: const Color(0xFF38BDF8),
-            child: _buildCircularButton(
-              icon: Icons.chat_bubble_outline,
-              isActive: false,
-              activeColor: const Color(0xFF38BDF8),
-              inactiveColor: const Color(0xFF334155),
-              tooltip: 'Toggle Classroom Chat',
-              onPressed: onToggleChat,
-            ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.45),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
           ),
-          const SizedBox(width: 10),
-
-          // 8. Participants Counter Frosted Badge
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.18),
-                  blurRadius: 8,
-                  offset: const Offset(0, 2),
+        ],
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // 0. Web/iOS Safari Audio Unblock Button (Visible only if audio playback is blocked)
+              if (needsAudioUnlock && onUnlockAudio != null) ...[
+                _buildCircularButton(
+                  icon: Icons.volume_up_rounded,
+                  isActive: true,
+                  activeColor: const Color(0xFFF59E0B),
+                  inactiveColor: const Color(0xFF334155),
+                  tooltip: 'تفعيل صوت الحصة',
+                  onPressed: onUnlockAudio!,
                 ),
+                const SizedBox(width: 8),
               ],
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.groups, color: Colors.white70, size: 16),
-                const SizedBox(width: 6),
-                Text(
-                  '$participantsCount',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 12,
-                    letterSpacing: 0.4,
+
+              // ================= TEACHER TOOLS ONLY =================
+              if (canPublish) ...[
+                _buildCircularButton(
+                  icon: isMicEnabled ? Icons.mic : Icons.mic_off,
+                  isActive: isMicEnabled,
+                  activeColor: const Color(0xFF10B981),
+                  inactiveColor: const Color(0xFFEF4444),
+                  tooltip: isMicEnabled ? 'كتم المايكروفون' : 'تفعيل المايكروفون',
+                  onPressed: onToggleMic,
+                ),
+                const SizedBox(width: 8),
+                _buildCircularButton(
+                  icon: isCameraEnabled ? Icons.videocam : Icons.videocam_off,
+                  isActive: isCameraEnabled,
+                  activeColor: const Color(0xFF10B981),
+                  inactiveColor: const Color(0xFFEF4444),
+                  tooltip: isCameraEnabled ? 'إيقاف الكاميرا' : 'تشغيل الكاميرا',
+                  onPressed: onToggleCamera,
+                ),
+                const SizedBox(width: 8),
+                if (onSwitchCamera != null && isCameraEnabled) ...[
+                  _buildCircularButton(
+                    icon: Icons.cameraswitch_rounded,
+                    isActive: false,
+                    activeColor: const Color(0xFF00E5FF),
+                    inactiveColor: const Color(0xFF334155),
+                    tooltip: 'تبديل الكاميرا (أمامية / خلفية)',
+                    onPressed: onSwitchCamera!,
                   ),
-                ),
+                  const SizedBox(width: 8),
+                ],
+                if (onToggleScreenShare != null) ...[
+                  _buildCircularButton(
+                    icon: isScreenShareEnabled ? Icons.stop_screen_share : Icons.screen_share,
+                    isActive: isScreenShareEnabled,
+                    activeColor: const Color(0xFF2563EB),
+                    inactiveColor: const Color(0xFF334155),
+                    tooltip: isScreenShareEnabled ? 'إيقاف مشاركة الشاشة' : 'مشاركة الشاشة',
+                    onPressed: onToggleScreenShare!,
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                if (onToggleWhiteboard != null) ...[
+                  _buildCircularButton(
+                    icon: Icons.draw,
+                    isActive: isWhiteboardActive,
+                    activeColor: const Color(0xFF0D9488),
+                    inactiveColor: const Color(0xFF334155),
+                    tooltip: isWhiteboardActive ? 'إغلاق السبورة الكاملة' : 'السبورة البيضاء',
+                    onPressed: onToggleWhiteboard!,
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                if (onToggleScreenAnnotation != null) ...[
+                  _buildCircularButton(
+                    icon: Icons.gesture_rounded,
+                    isActive: isScreenAnnotationActive,
+                    activeColor: const Color(0xFF00E5FF),
+                    inactiveColor: const Color(0xFF334155),
+                    tooltip: isScreenAnnotationActive ? 'إيقاف القلم على الشاشة' : 'الرسم على الشاشة مباشرة',
+                    onPressed: onToggleScreenAnnotation!,
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                if (onOpenRecordingSheet != null) ...[
+                  _buildCircularButton(
+                    icon: isRecording ? Icons.stop_circle_outlined : Icons.fiber_manual_record_rounded,
+                    isActive: isRecording,
+                    activeColor: const Color(0xFFEF4444),
+                    inactiveColor: const Color(0xFF334155),
+                    tooltip: isRecording ? 'جارٍ التسجيل • اضغط للحفظ' : 'تسجيل الحصة',
+                    onPressed: onOpenRecordingSheet!,
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                if (onOpenRaisedHandsQueue != null) ...[
+                  Badge(
+                    isLabelVisible: raisedHandsCount > 0,
+                    label: Text('$raisedHandsCount'),
+                    backgroundColor: const Color(0xFFF59E0B),
+                    child: _buildCircularButton(
+                      icon: Icons.front_hand,
+                      isActive: raisedHandsCount > 0,
+                      activeColor: const Color(0xFFF59E0B),
+                      inactiveColor: const Color(0xFF334155),
+                      tooltip: 'طلبات رفع اليد ($raisedHandsCount)',
+                      onPressed: onOpenRaisedHandsQueue!,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                _buildVerticalDivider(),
+                const SizedBox(width: 8),
               ],
-            ),
-          ),
-          const SizedBox(width: 10),
 
-          _buildVerticalDivider(),
-          const SizedBox(width: 10),
+              // ================= STUDENT TOOLS ONLY =================
+              if (!canPublish && onRaiseHand != null) ...[
+                _buildCircularButton(
+                  icon: Icons.front_hand,
+                  isActive: isHandRaised,
+                  activeColor: const Color(0xFFF59E0B),
+                  inactiveColor: const Color(0xFF334155),
+                  tooltip: isHandRaised ? 'خفض اليد' : 'رفع اليد للمشاركة',
+                  onPressed: onRaiseHand!,
+                ),
+                const SizedBox(width: 8),
+              ],
 
-          // 9. Leave Classroom Button (Glowing Red Glass)
-          _buildCircularButton(
-            icon: Icons.call_end,
-            isActive: true,
-            activeColor: const Color(0xFFEF4444), // Coral Red
-            inactiveColor: const Color(0xFFEF4444),
-            tooltip: 'Leave Classroom',
-            onPressed: onLeaveSession,
+              // ================= SHARED INTERACTION & VIEWPORT TOOLS =================
+              Badge(
+                isLabelVisible: unreadChatCount > 0,
+                label: Text('$unreadChatCount'),
+                backgroundColor: const Color(0xFF38BDF8),
+                child: _buildCircularButton(
+                  icon: Icons.chat_bubble_outline,
+                  isActive: false,
+                  activeColor: const Color(0xFF38BDF8),
+                  inactiveColor: const Color(0xFF334155),
+                  tooltip: 'الدردشة المباشرة',
+                  onPressed: onToggleChat,
+                ),
+              ),
+              const SizedBox(width: 8),
+
+              if (onToggleVideoFit != null) ...[
+                _buildCircularButton(
+                  icon: isVideoFillCover ? Icons.fit_screen_rounded : Icons.aspect_ratio_rounded,
+                  isActive: isVideoFillCover,
+                  activeColor: const Color(0xFF0D9488),
+                  inactiveColor: const Color(0xFF334155),
+                  tooltip: isVideoFillCover ? 'عرض الإطار كاملاً بدون قص' : 'تمديد البث لملء الأطراف',
+                  onPressed: onToggleVideoFit!,
+                ),
+                const SizedBox(width: 8),
+              ],
+
+              if (onToggleRotation != null) ...[
+                _buildCircularButton(
+                  icon: Icons.screen_rotation_rounded,
+                  isActive: false,
+                  activeColor: const Color(0xFF38BDF8),
+                  inactiveColor: const Color(0xFF334155),
+                  tooltip: 'تدوير الشاشة (عمودي / أفقي)',
+                  onPressed: onToggleRotation!,
+                ),
+                const SizedBox(width: 8),
+              ],
+
+              if (onToggleFullScreen != null) ...[
+                _buildCircularButton(
+                  icon: isFullScreen ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded,
+                  isActive: isFullScreen,
+                  activeColor: const Color(0xFF00E5FF),
+                  inactiveColor: const Color(0xFF334155),
+                  tooltip: isFullScreen ? 'تصغير الشاشة' : 'تكبير البث لملء الشاشة',
+                  onPressed: onToggleFullScreen!,
+                ),
+                const SizedBox(width: 8),
+              ],
+
+              // Participants Counter Badge
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.groups, color: Colors.white70, size: 15),
+                    const SizedBox(width: 5),
+                    Text(
+                      '$participantsCount',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+
+              _buildVerticalDivider(),
+              const SizedBox(width: 8),
+
+              // Leave Classroom Button
+              _buildCircularButton(
+                icon: Icons.call_end,
+                isActive: true,
+                activeColor: const Color(0xFFEF4444),
+                inactiveColor: const Color(0xFFEF4444),
+                tooltip: 'مغادرة الحصة',
+                onPressed: onLeaveSession,
+              ),
+            ],
           ),
-        ],
         ),
       ),
     );

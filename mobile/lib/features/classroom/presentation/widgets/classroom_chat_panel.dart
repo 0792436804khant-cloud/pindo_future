@@ -57,9 +57,10 @@ class _ClassroomChatPanelState extends State<ClassroomChatPanel> {
   @override
   Widget build(BuildContext context) {
     final messages = widget.controller.messages;
+    final panelWidth = MediaQuery.sizeOf(context).width.clamp(260.0, 340.0);
 
     return Container(
-      width: 340,
+      width: panelWidth,
       decoration: BoxDecoration(
         color: const Color(0xFF0F172A), // Dark slate canvas
         boxShadow: [

@@ -23,38 +23,38 @@ enum LiveStreamQualityPreset {
   dataSaver;
 
   String get arabicLabel => switch (this) {
-        LiveStreamQualityPreset.ultraMax => 'أقصى جودة (1080p • 60 FPS)',
-        LiveStreamQualityPreset.highHd => 'جودة عالية (720p • 60 FPS)',
-        LiveStreamQualityPreset.dataSaver => 'توفير البيانات (540p • 30 FPS)',
+        LiveStreamQualityPreset.ultraMax => 'أقصى وضوح (1080p Full HD)',
+        LiveStreamQualityPreset.highHd => 'جودة عالية سلسة (720p HD • موصى به)',
+        LiveStreamQualityPreset.dataSaver => 'توفير البيانات للإنترنت الضعيف (540p)',
       };
 
   String get shortBadge => switch (this) {
-        LiveStreamQualityPreset.ultraMax => 'MAX 1080p • 60fps',
-        LiveStreamQualityPreset.highHd => 'HD 720p • 60fps',
-        LiveStreamQualityPreset.dataSaver => 'ECO 540p • 30fps',
+        LiveStreamQualityPreset.ultraMax => 'FHD 1080p',
+        LiveStreamQualityPreset.highHd => 'HD 720p',
+        LiveStreamQualityPreset.dataSaver => 'ECO 540p',
       };
 
   VideoParameters get cameraParameters => switch (this) {
         LiveStreamQualityPreset.ultraMax => const VideoParameters(
             dimensions: VideoDimensionsPresets.h1080_169,
-            encoding: VideoEncoding(maxBitrate: 4500 * 1000, maxFramerate: 60),
+            encoding: VideoEncoding(maxBitrate: 2800 * 1000, maxFramerate: 30),
           ),
         LiveStreamQualityPreset.highHd => const VideoParameters(
             dimensions: VideoDimensionsPresets.h720_169,
-            encoding: VideoEncoding(maxBitrate: 2500 * 1000, maxFramerate: 60),
+            encoding: VideoEncoding(maxBitrate: 1500 * 1000, maxFramerate: 30),
           ),
-        LiveStreamQualityPreset.dataSaver => VideoParametersPresets.h540_169,
+        LiveStreamQualityPreset.dataSaver => const VideoParameters(
+            dimensions: VideoDimensionsPresets.h540_169,
+            encoding: VideoEncoding(maxBitrate: 750 * 1000, maxFramerate: 24),
+          ),
       };
 
   VideoParameters get screenShareParameters => switch (this) {
         LiveStreamQualityPreset.ultraMax => const VideoParameters(
             dimensions: VideoDimensionsPresets.h1080_169,
-            encoding: VideoEncoding(maxBitrate: 6500 * 1000, maxFramerate: 60),
+            encoding: VideoEncoding(maxBitrate: 3200 * 1000, maxFramerate: 30),
           ),
-        LiveStreamQualityPreset.highHd => const VideoParameters(
-            dimensions: VideoDimensionsPresets.h1080_169,
-            encoding: VideoEncoding(maxBitrate: 3800 * 1000, maxFramerate: 30),
-          ),
+        LiveStreamQualityPreset.highHd => VideoParametersPresets.screenShareH1080FPS15,
         LiveStreamQualityPreset.dataSaver => VideoParametersPresets.screenShareH720FPS15,
       };
 }
@@ -62,6 +62,13 @@ enum LiveStreamQualityPreset {
 class LiveKitRoomService extends ChangeNotifier {
   Room? _room;
   EventsListener<RoomEvent>? _listener;
+  bool _isDisposed = false;
+
+  @override
+  void notifyListeners() {
+    if (_isDisposed) return;
+    super.notifyListeners();
+  }
 
   ClassroomConnectionStatus _status = ClassroomConnectionStatus.disconnected;
   RoomConnectionDetails? _connectionDetails;
@@ -71,7 +78,10 @@ class LiveKitRoomService extends ChangeNotifier {
   bool _isMicrophoneEnabled = false;
   bool _isScreenShareEnabled = false;
   bool _isScreenAnnotationEnabled = false;
-  LiveStreamQualityPreset _qualityPreset = LiveStreamQualityPreset.ultraMax;
+  bool _isNoiseFilterStrict = true;
+  bool _isAutoGainEnabled = false;
+  CameraPosition _cameraPosition = CameraPosition.front;
+  LiveStreamQualityPreset _qualityPreset = LiveStreamQualityPreset.highHd;
 
   ClassroomStageMode _currentStageMode = ClassroomStageMode.camera;
   final List<WhiteboardStrokeEntity> _whiteboardStrokes = [];
@@ -86,6 +96,12 @@ class LiveKitRoomService extends ChangeNotifier {
   bool get isMicrophoneEnabled => _isMicrophoneEnabled;
   bool get isScreenShareEnabled => _isScreenShareEnabled;
   bool get isScreenAnnotationEnabled => _isScreenAnnotationEnabled;
+  bool get isNoiseFilterStrict => _isNoiseFilterStrict;
+  bool get isAutoGainEnabled => _isAutoGainEnabled;
+  bool get canPlaybackAudio => _room?.canPlaybackAudio ?? true;
+  CameraPosition get cameraPosition => _cameraPosition;
+  ConnectionQuality get connectionQuality =>
+      _room?.localParticipant?.connectionQuality ?? ConnectionQuality.unknown;
   LiveStreamQualityPreset get qualityPreset => _qualityPreset;
   bool get canPublish => _connectionDetails?.canPublish ?? false;
 
@@ -140,8 +156,24 @@ class LiveKitRoomService extends ChangeNotifier {
   CameraCaptureOptions _buildCameraOptions([LiveStreamQualityPreset? preset]) {
     final p = preset ?? _qualityPreset;
     return CameraCaptureOptions(
+      cameraPosition: _cameraPosition,
       params: p.cameraParameters,
-      maxFrameRate: (p.cameraParameters.encoding?.maxFramerate ?? 60).toDouble(),
+      maxFrameRate: (p.cameraParameters.encoding?.maxFramerate ?? 30).toDouble(),
+    );
+  }
+
+  AudioCaptureOptions _buildAudioOptions() {
+    return AudioCaptureOptions(
+      echoCancellation: true,
+      noiseSuppression: _isNoiseFilterStrict,
+      autoGainControl: _isAutoGainEnabled,
+      highPassFilter: _isNoiseFilterStrict,
+      voiceIsolation: _isNoiseFilterStrict,
+      typingNoiseDetection: _isNoiseFilterStrict,
+      echoCancellationMode: AudioProcessingMode.automatic,
+      noiseSuppressionMode: AudioProcessingMode.automatic,
+      autoGainControlMode: AudioProcessingMode.automatic,
+      highPassFilterMode: AudioProcessingMode.automatic,
     );
   }
 
@@ -152,7 +184,7 @@ class LiveKitRoomService extends ChangeNotifier {
       captureScreenAudio: true,
       preferCurrentTab: false,
       selfBrowserSurface: 'exclude',
-      maxFrameRate: (p.screenShareParameters.encoding?.maxFramerate ?? 60).toDouble(),
+      maxFrameRate: (p.screenShareParameters.encoding?.maxFramerate ?? 30).toDouble(),
       params: p.screenShareParameters,
     );
   }
@@ -170,36 +202,43 @@ class LiveKitRoomService extends ChangeNotifier {
         await _requestMediaPermissions();
       }
 
-      // 2. Configure Room optimized for Max FPS / Max Quality + Simulcast scaling
+      // Route remote audio cleanly to loudspeaker on mobile devices
+      if (!kIsWeb) {
+        try {
+          await AudioManager.instance.setSpeakerOutputPreferred(true);
+        } catch (e) {
+          debugPrint('Speaker output preference warning: $e');
+        }
+      }
+
+      // 2. Configure Room optimized for hardware H264 low-latency video & noise-free audio
       final roomOptions = RoomOptions(
-        adaptiveStream: true, // Match subscriber viewport resolution seamlessly
-        dynacast: true,       // Pause unused encoding layers automatically
-        defaultAudioCaptureOptions: const AudioCaptureOptions(
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        ),
+        adaptiveStream: true,
+        dynacast: true,
+        fastPublish: true,
+        defaultAudioCaptureOptions: _buildAudioOptions(),
         defaultAudioPublishOptions: const AudioPublishOptions(
-          dtx: true,
+          encoding: AudioEncoding.presetMusic,
+          dtx: false, // Prevents choppy gating noise bursts on Safari/iOS WebRTC
           red: true,
         ),
         defaultCameraCaptureOptions: _buildCameraOptions(),
         defaultScreenShareCaptureOptions: _buildScreenShareOptions(),
         defaultVideoPublishOptions: VideoPublishOptions(
           simulcast: true,
-          videoCodec: 'VP9',
+          videoCodec: 'H264', // Hardware accelerated across iOS Safari, iOS, and Android
           backupVideoCodec: const BackupVideoCodec(
             enabled: true,
-            codec: 'H264',
+            codec: 'VP8',
             simulcast: true,
           ),
+          degradationPreference: DegradationPreference.maintainFramerate,
           videoEncoding: _qualityPreset.cameraParameters.encoding,
           screenShareEncoding: _qualityPreset.screenShareParameters.encoding,
-          videoSimulcastLayers: [
+          videoSimulcastLayers: const [
             VideoParametersPresets.h360_169,
-            VideoParametersPresets.h720_169,
           ],
-          screenShareSimulcastLayers: [
+          screenShareSimulcastLayers: const [
             VideoParametersPresets.h720_169,
           ],
         ),
@@ -209,14 +248,22 @@ class LiveKitRoomService extends ChangeNotifier {
       _listener = _room!.createListener();
       _setupRoomEventListeners(_listener!);
 
-      // 3. Connect to the External SFU WebRTC Gateway
+      // 3. Connect to the LiveKit Cloud SFU Edge Cluster
       await _room!.connect(
         details.serverUrl,
         details.token,
+        connectOptions: const ConnectOptions(autoSubscribe: true),
         fastConnectOptions: FastConnectOptions(),
       );
 
-      // 4. If publisher (teacher), initialize camera (with safe fallback) and microphone
+      // Trigger browser WebAudio context unlock immediately if allowed
+      if (kIsWeb) {
+        try {
+          await _room!.startAudio();
+        } catch (_) {}
+      }
+
+      // 4. If publisher (teacher), initialize camera (with safe fallback) and clean microphone
       if (details.canPublish) {
         try {
           await _room!.localParticipant?.setCameraEnabled(
@@ -225,12 +272,13 @@ class LiveKitRoomService extends ChangeNotifier {
           );
           _isCameraEnabled = true;
         } catch (e) {
-          debugPrint('Max-FPS camera init failed, retrying safe 720p fallback: $e');
+          debugPrint('Primary camera init failed, retrying safe 540p fallback: $e');
           try {
             await _room!.localParticipant?.setCameraEnabled(
               true,
-              cameraCaptureOptions: const CameraCaptureOptions(
-                params: VideoParametersPresets.h720_169,
+              cameraCaptureOptions: CameraCaptureOptions(
+                cameraPosition: _cameraPosition,
+                params: VideoParametersPresets.h540_169,
               ),
             );
             _isCameraEnabled = true;
@@ -240,7 +288,10 @@ class LiveKitRoomService extends ChangeNotifier {
         }
 
         try {
-          await _room!.localParticipant?.setMicrophoneEnabled(true);
+          await _room!.localParticipant?.setMicrophoneEnabled(
+            true,
+            audioCaptureOptions: _buildAudioOptions(),
+          );
           _isMicrophoneEnabled = true;
         } catch (e) {
           debugPrint('Warning: Microphone could not be initialized automatically: $e');
@@ -329,6 +380,12 @@ class LiveKitRoomService extends ChangeNotifier {
       ..on<ActiveSpeakersChangedEvent>((event) {
         notifyListeners();
       })
+      ..on<AudioPlaybackStatusChanged>((event) {
+        notifyListeners();
+      })
+      ..on<ParticipantConnectionQualityUpdatedEvent>((event) {
+        notifyListeners();
+      })
       ..on<DataReceivedEvent>((event) {
         try {
           final jsonString = utf8.decode(event.data);
@@ -394,7 +451,7 @@ class LiveKitRoomService extends ChangeNotifier {
       });
   }
 
-  /// Toggle local camera track with active Max-FPS quality options
+  /// Toggle local camera track with active quality options
   Future<void> toggleCamera() async {
     if (_room == null || !canPublish) return;
 
@@ -411,7 +468,37 @@ class LiveKitRoomService extends ChangeNotifier {
     }
   }
 
-  /// Switch streaming quality preset live (Max FPS / HD / Data Saver)
+  /// Switch between front and rear camera seamlessly
+  Future<void> switchCamera() async {
+    if (_room == null || !canPublish) return;
+    _cameraPosition = _cameraPosition.switched();
+    notifyListeners();
+
+    if (!_isCameraEnabled) return;
+    try {
+      final camTrack = cameraTrackFor(_room!.localParticipant);
+      if (camTrack is LocalVideoTrack) {
+        await camTrack.setCameraPosition(_cameraPosition);
+      } else {
+        await _room!.localParticipant?.setCameraEnabled(false);
+        await _room!.localParticipant?.setCameraEnabled(
+          true,
+          cameraCaptureOptions: _buildCameraOptions(),
+        );
+      }
+    } catch (e) {
+      debugPrint('Camera switch warning, re-opening track: $e');
+      try {
+        await _room!.localParticipant?.setCameraEnabled(false);
+        await _room!.localParticipant?.setCameraEnabled(
+          true,
+          cameraCaptureOptions: _buildCameraOptions(),
+        );
+      } catch (_) {}
+    }
+  }
+
+  /// Switch streaming quality preset live (HD / Eco / Full HD)
   Future<void> setQualityPreset(LiveStreamQualityPreset preset) async {
     _qualityPreset = preset;
     notifyListeners();
@@ -430,17 +517,75 @@ class LiveKitRoomService extends ChangeNotifier {
     }
   }
 
-  /// Toggle local microphone track
+  /// Toggle local microphone track with clean noise-suppression options
   Future<void> toggleMicrophone() async {
     if (_room == null || !canPublish) return;
 
     final nextState = !_isMicrophoneEnabled;
     try {
-      await _room!.localParticipant?.setMicrophoneEnabled(nextState);
+      await _room!.localParticipant?.setMicrophoneEnabled(
+        nextState,
+        audioCaptureOptions: _buildAudioOptions(),
+      );
       _isMicrophoneEnabled = nextState;
       notifyListeners();
     } catch (e) {
       debugPrint('Error toggling microphone: $e');
+    }
+  }
+
+  /// Toggle strict noise suppression + high-pass filter and re-apply to active mic
+  Future<void> toggleNoiseFilter() async {
+    _isNoiseFilterStrict = !_isNoiseFilterStrict;
+    notifyListeners();
+    await _reapplyMicrophoneAudioOptions();
+  }
+
+  /// Toggle automatic gain control (disable in noisy rooms to eliminate background hiss)
+  Future<void> toggleAutoGain() async {
+    _isAutoGainEnabled = !_isAutoGainEnabled;
+    notifyListeners();
+    await _reapplyMicrophoneAudioOptions();
+  }
+
+  Future<void> _reapplyMicrophoneAudioOptions() async {
+    if (_room == null || !canPublish || !_isMicrophoneEnabled) return;
+    try {
+      final micPub = _room!.localParticipant?.audioTrackPublications
+          .where((p) => p.source == TrackSource.microphone)
+          .firstOrNull;
+      final track = micPub?.track;
+      if (track is LocalAudioTrack) {
+        await track.setAudioProcessingOptions(_buildAudioOptions().processing);
+      } else {
+        await _room!.localParticipant?.setMicrophoneEnabled(false);
+        await _room!.localParticipant?.setMicrophoneEnabled(
+          true,
+          audioCaptureOptions: _buildAudioOptions(),
+        );
+      }
+    } catch (e) {
+      debugPrint('Audio processing update fallback: $e');
+      try {
+        await _room!.localParticipant?.setMicrophoneEnabled(false);
+        await _room!.localParticipant?.setMicrophoneEnabled(
+          true,
+          audioCaptureOptions: _buildAudioOptions(),
+        );
+      } catch (_) {}
+    }
+  }
+
+  /// Explicit user-gesture WebAudio unlock for iOS Safari / mobile browsers
+  Future<void> unlockAudioPlayback() async {
+    try {
+      await _room?.startAudio();
+      if (!kIsWeb) {
+        await AudioManager.instance.setSpeakerOutputPreferred(true);
+      }
+      notifyListeners();
+    } catch (e) {
+      debugPrint('Audio playback unlock warning: $e');
     }
   }
 
@@ -747,7 +892,7 @@ class LiveKitRoomService extends ChangeNotifier {
   }
 
   /// Disconnect and release room resources
-  Future<void> disconnect() async {
+  Future<void> disconnect({bool notify = true}) async {
     try {
       await _listener?.dispose();
       await _room?.disconnect();
@@ -768,13 +913,16 @@ class LiveKitRoomService extends ChangeNotifier {
       _messages.clear();
       _raisedHands.clear();
       _isHandRaised = false;
-      notifyListeners();
+      if (notify && !_isDisposed) {
+        notifyListeners();
+      }
     }
   }
 
   @override
   void dispose() {
-    disconnect();
+    _isDisposed = true;
+    disconnect(notify: false);
     super.dispose();
   }
 }

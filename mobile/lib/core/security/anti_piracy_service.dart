@@ -58,6 +58,7 @@ class AntiPiracyService {
   final List<SecurityIncident> _incidents = [];
 
   bool get isSecureModeEnabled => _isSecureModeEnabled;
+  bool get isHardwareFlagSecureSupported => !kIsWeb;
   bool get isScreenCaptureActive => _isScreenCaptureActive;
   Stream<bool> get onScreenCaptureChanged => _screenCaptureStreamController.stream;
   List<SecurityIncident> get recordedIncidents => List.unmodifiable(_incidents);

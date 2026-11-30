@@ -7,6 +7,8 @@ class VideoTrackCard extends StatelessWidget {
   final bool isMainStage;
   final String? customLabel;
   final VideoViewFit fit;
+  final bool fullBleed;
+  final bool hideOverlays;
 
   const VideoTrackCard({
     super.key,
@@ -15,6 +17,8 @@ class VideoTrackCard extends StatelessWidget {
     this.isMainStage = false,
     this.customLabel,
     this.fit = VideoViewFit.cover,
+    this.fullBleed = false,
+    this.hideOverlays = false,
   });
 
   @override
@@ -24,31 +28,26 @@ class VideoTrackCard extends StatelessWidget {
 
     return Container(
       decoration: BoxDecoration(
-        color: const Color(0xFF1E293B), // Dark slate canvas
-        borderRadius: BorderRadius.circular(isMainStage ? 16 : 12),
-        border: Border.all(
-          color: participant.isSpeaking ? Colors.greenAccent : Colors.white10,
-          width: participant.isSpeaking ? 2.5 : 1.0,
-        ),
-        boxShadow: isMainStage
-            ? [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.3),
-                  blurRadius: 10,
-                  offset: const Offset(0, 4),
-                ),
-              ]
-            : null,
+        color: fullBleed ? Colors.black : const Color(0xFF0F172A),
+        borderRadius: fullBleed ? BorderRadius.zero : BorderRadius.circular(isMainStage ? 14 : 12),
+        border: fullBleed
+            ? null
+            : Border.all(
+                color: participant.isSpeaking ? Colors.greenAccent : Colors.white10,
+                width: participant.isSpeaking ? 2.0 : 1.0,
+              ),
       ),
-      clipBehavior: Clip.antiAlias,
+      clipBehavior: fullBleed ? Clip.none : Clip.antiAlias,
       child: Stack(
         children: [
           // 1. Video Stream or Placeholder Avatar
           if (hasActiveVideo)
             Positioned.fill(
-              child: VideoTrackRenderer(
-                videoTrack!,
-                fit: fit,
+              child: RepaintBoundary(
+                child: VideoTrackRenderer(
+                  videoTrack!,
+                  fit: fit,
+                ),
               ),
             )
           else
@@ -59,7 +58,7 @@ class VideoTrackCard extends StatelessWidget {
                   children: [
                     CircleAvatar(
                       radius: isMainStage ? 44 : 26,
-                      backgroundColor: const Color(0xFF334155),
+                      backgroundColor: const Color(0xFF1E293B),
                       child: Text(
                         displayName.isNotEmpty ? displayName[0].toUpperCase() : '?',
                         style: TextStyle(
@@ -85,7 +84,7 @@ class VideoTrackCard extends StatelessWidget {
                         Icon(Icons.videocam_off, size: 14, color: Colors.white38),
                         SizedBox(width: 4),
                         Text(
-                          'Camera Off',
+                          'الكاميرا مغلقة حالياً',
                           style: TextStyle(fontSize: 11, color: Colors.white38),
                         ),
                       ],
@@ -96,60 +95,60 @@ class VideoTrackCard extends StatelessWidget {
             ),
 
           // 2. Participant Label Badge
-          Positioned(
-            left: 10,
-            bottom: 10,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.65),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    displayName,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
+          if (!hideOverlays)
+            Positioned(
+              left: 10,
+              bottom: 10,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.65),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      displayName,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 6),
-                  Icon(
-                    participant.isMuted ? Icons.mic_off : Icons.mic,
-                    size: 14,
-                    color: participant.isMuted ? Colors.redAccent : Colors.greenAccent,
-                  ),
-                ],
+                    const SizedBox(width: 6),
+                    Icon(
+                      participant.isMuted ? Icons.mic_off : Icons.mic,
+                      size: 13.5,
+                      color: participant.isMuted ? Colors.redAccent : Colors.greenAccent,
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
 
-          // 3. Main Stage "Instructor" Banner
-          if (isMainStage)
+          // 3. Main Stage Instructor Banner
+          if (isMainStage && !hideOverlays)
             Positioned(
               top: 10,
               left: 10,
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF0D9488),
+                  color: const Color(0xFF0D9488).withValues(alpha: 0.9),
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: const Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.record_voice_over, color: Colors.white, size: 12),
+                    Icon(Icons.record_voice_over, color: Colors.white, size: 11.5),
                     SizedBox(width: 4),
                     Text(
-                      'STAGE HOST',
+                      'منصة الأستاذ',
                       style: TextStyle(
                         color: Colors.white,
                         fontSize: 10,
                         fontWeight: FontWeight.bold,
-                        letterSpacing: 0.5,
                       ),
                     ),
                   ],

@@ -1,12 +1,13 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'anti_piracy_service.dart';
+import 'web_security_bridge.dart';
 
 /// AntiPiracyShield wraps protected classroom or lecture video players.
 ///
 /// Features:
-/// 1. Activates OS hardware-level protection (FLAG_SECURE on Android, screen capture observation on iOS).
-/// 2. Blanks out the screen on app switcher / multitasking (`AppLifecycleState.inactive` or `paused`).
+/// 1. Activates OS hardware-level protection (FLAG_SECURE on Android, UITextField secure shield + screen capture observation on iOS).
+/// 2. Blanks out the screen on app switcher / multitasking / browser blur / Control Center pull-down.
 /// 3. Detects active screen recording apps, AirPlay, or mirroring and immediately displays a blocking Security Breach Barrier.
 /// 4. Logs all attempts with student identity for administrative sanctions.
 class AntiPiracyShield extends StatefulWidget {
@@ -16,6 +17,7 @@ class AntiPiracyShield extends StatefulWidget {
   final String studentEmail;
   final VoidCallback? onBreachDetected;
   final bool autoEnable;
+  final bool blockDisplayCapture;
 
   const AntiPiracyShield({
     super.key,
@@ -25,6 +27,7 @@ class AntiPiracyShield extends StatefulWidget {
     required this.studentEmail,
     this.onBreachDetected,
     this.autoEnable = true,
+    this.blockDisplayCapture = true,
   });
 
   @override
@@ -33,6 +36,7 @@ class AntiPiracyShield extends StatefulWidget {
 
 class _AntiPiracyShieldState extends State<AntiPiracyShield> with WidgetsBindingObserver {
   bool _isObscuredByLifecycle = false;
+  bool _isObscuredByWebBlur = false;
   bool _isScreenRecordingActive = false;
   StreamSubscription<bool>? _captureSubscription;
 
@@ -43,6 +47,14 @@ class _AntiPiracyShieldState extends State<AntiPiracyShield> with WidgetsBinding
 
     if (widget.autoEnable) {
       AntiPiracyService.instance.enableSecureMode();
+      WebSecurityBridge.startProtectedSession(
+        blockCapture: widget.blockDisplayCapture,
+        onObscuredChanged: (obscured) {
+          if (mounted && _isObscuredByWebBlur != obscured) {
+            setState(() => _isObscuredByWebBlur = obscured);
+          }
+        },
+      );
     }
 
     _captureSubscription = AntiPiracyService.instance.onScreenCaptureChanged.listen((isCaptured) {
@@ -76,6 +88,7 @@ class _AntiPiracyShieldState extends State<AntiPiracyShield> with WidgetsBinding
     _captureSubscription?.cancel();
     if (widget.autoEnable) {
       AntiPiracyService.instance.disableSecureMode();
+      WebSecurityBridge.stopProtectedSession();
     }
     super.dispose();
   }
@@ -120,10 +133,10 @@ class _AntiPiracyShieldState extends State<AntiPiracyShield> with WidgetsBinding
 
   @override
   Widget build(BuildContext context) {
-    // 1. App Switcher / Notification blackout curtain
-    if (_isObscuredByLifecycle) {
+    // 1. App Switcher / Control Center / Browser Blur blackout curtain (solid black)
+    if (_isObscuredByLifecycle || _isObscuredByWebBlur) {
       return Container(
-        color: const Color(0xFF030712),
+        color: Colors.black,
         alignment: Alignment.center,
         child: const Column(
           mainAxisSize: MainAxisSize.min,
@@ -131,7 +144,8 @@ class _AntiPiracyShieldState extends State<AntiPiracyShield> with WidgetsBinding
             Icon(Icons.lock_rounded, color: Color(0xFF00E5FF), size: 48),
             SizedBox(height: 12),
             Text(
-              'محتوى تعليمي محمي • Pindo Future DRM',
+              'الشاشة محجوبة مؤقتاً لحماية البث • Pindo Future DRM',
+              textAlign: TextAlign.center,
               style: TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.bold),
             ),
           ],

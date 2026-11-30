@@ -140,60 +140,62 @@ class _EnhancedDynamicWatermarkState extends State<EnhancedDynamicWatermark>
     final displayId = widget.studentId.isNotEmpty ? widget.studentId : 'STU_2026';
     final wilayaText = widget.wilaya != null ? ' • ${widget.wilaya}' : '';
 
-    return IgnorePointer(
-      child: Stack(
-        children: [
-          // Vector B: Corner Micro-Steganographic Fingerprints
-          Positioned(
-            top: 40,
-            left: 12,
-            child: _buildCornerBadge('#$displayId', opacity: 0.12),
-          ),
-          Positioned(
-            top: 40,
-            right: 12,
-            child: _buildCornerBadge('#$displayId', opacity: 0.12),
-          ),
-          Positioned(
-            bottom: 75,
-            left: 12,
-            child: _buildCornerBadge('$displayId • DZ', opacity: 0.10),
-          ),
-          Positioned(
-            bottom: 75,
-            right: 12,
-            child: _buildCornerBadge('PINDO DRM • $displayId', opacity: 0.10),
-          ),
+    return RepaintBoundary(
+      child: IgnorePointer(
+        child: Stack(
+          children: [
+            // Vector B: Corner Micro-Steganographic Fingerprints
+            Positioned(
+              top: 52,
+              left: 10,
+              child: _buildCornerBadge('#$displayId', opacity: 0.16),
+            ),
+            Positioned(
+              top: 52,
+              right: 10,
+              child: _buildCornerBadge('#$displayId', opacity: 0.14),
+            ),
+            Positioned(
+              bottom: 78,
+              left: 10,
+              child: _buildCornerBadge('$displayId • $_liveTimeString', opacity: 0.14),
+            ),
+            Positioned(
+              bottom: 78,
+              right: 10,
+              child: _buildCornerBadge('PINDO DRM • $displayId', opacity: 0.14),
+            ),
 
-          // Vector A: Dynamic Roaming Primary Watermark
-          AnimatedBuilder(
-            animation: _roamAnimation,
-            builder: (context, _) {
-              return Align(
-                alignment: _roamAnimation.value,
-                child: _buildRoamingBadge(
-                  name: displayName,
-                  id: displayId,
-                  time: _liveTimeString,
-                  extra: wilayaText,
-                ),
-              );
-            },
-          ),
+            // Vector A: Dynamic Roaming Primary Watermark
+            AnimatedBuilder(
+              animation: _roamAnimation,
+              builder: (context, _) {
+                return Align(
+                  alignment: _roamAnimation.value,
+                  child: _buildRoamingBadge(
+                    name: displayName,
+                    id: displayId,
+                    time: _liveTimeString,
+                    extra: wilayaText,
+                  ),
+                );
+              },
+            ),
 
-          // Vector C: Periodic Phantom Flash Badge
-          if (_isPhantomFlashVisible)
-            Align(
-              alignment: _phantomAlignment,
-              child: AnimatedOpacity(
-                duration: const Duration(milliseconds: 200),
-                opacity: _isPhantomFlashVisible ? 0.38 : 0.0,
-                child: _buildPhantomFlashBadge(
-                  text: '🔒 بصمة مشفرة: $displayName ($displayId) • $_liveTimeString',
+            // Vector C: Periodic Phantom Flash Badge
+            if (_isPhantomFlashVisible)
+              Align(
+                alignment: _phantomAlignment,
+                child: AnimatedOpacity(
+                  duration: const Duration(milliseconds: 200),
+                  opacity: _isPhantomFlashVisible ? 0.42 : 0.0,
+                  child: _buildPhantomFlashBadge(
+                    text: '🔒 بصمة تتبع: $displayName ($displayId) • $_liveTimeString',
+                  ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -205,20 +207,14 @@ class _EnhancedDynamicWatermarkState extends State<EnhancedDynamicWatermark>
     required String extra,
   }) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
       decoration: BoxDecoration(
         color: Colors.black.withValues(alpha: 0.28),
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
-          color: const Color(0xFF00E5FF).withValues(alpha: 0.35),
+          color: const Color(0xFF00E5FF).withValues(alpha: 0.3),
           width: 0.8,
         ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.25),
-            blurRadius: 6,
-          ),
-        ],
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,

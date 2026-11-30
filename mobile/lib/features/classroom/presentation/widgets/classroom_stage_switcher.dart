@@ -16,34 +16,37 @@ class ClassroomStageSwitcher extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3.5),
       decoration: BoxDecoration(
-        color: const Color(0xFF0F172A).withValues(alpha: 0.85),
-        borderRadius: BorderRadius.circular(16),
+        color: const Color(0xFF0F172A).withValues(alpha: 0.92),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: Colors.white12),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _buildStagePill(
-            mode: ClassroomStageMode.camera,
-            icon: Icons.videocam,
-            label: 'Webcam',
-          ),
-          const SizedBox(width: 4),
-          _buildStagePill(
-            mode: ClassroomStageMode.whiteboard,
-            icon: Icons.draw,
-            label: 'Whiteboard',
-          ),
-          const SizedBox(width: 4),
-          _buildStagePill(
-            mode: ClassroomStageMode.screenShare,
-            icon: Icons.screen_share,
-            label: 'Screen Share',
-            isSpecialActive: isScreenShareActive,
-          ),
-        ],
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _buildStagePill(
+              mode: ClassroomStageMode.camera,
+              icon: Icons.videocam,
+              label: 'الكاميرا',
+            ),
+            const SizedBox(width: 4),
+            _buildStagePill(
+              mode: ClassroomStageMode.whiteboard,
+              icon: Icons.draw,
+              label: 'السبورة',
+            ),
+            const SizedBox(width: 4),
+            _buildStagePill(
+              mode: ClassroomStageMode.screenShare,
+              icon: Icons.screen_share,
+              label: 'مشاركة الشاشة',
+              isSpecialActive: isScreenShareActive,
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -31,6 +31,22 @@
 
   <title>Pindo Future • Live Educational Platform</title>
   <link rel="manifest" href="manifest.json">
+  <style>
+    html, body {
+      overscroll-behavior: none;
+      background-color: #0A0F1D;
+    }
+    body.pindo-protected-zone,
+    body.pindo-protected-zone * {
+      -webkit-user-select: none !important;
+      user-select: none !important;
+      -webkit-touch-callout: none !important;
+    }
+    body.pindo-protected-zone video {
+      pointer-events: none;
+      -webkit-user-drag: none;
+    }
+  </style>
 </head>
 <body>
   <!-- Cache buster to ensure instant hot refreshes during development -->
@@ -53,34 +69,78 @@
   <!-- Pindo Future Web Anti-Piracy & Anti-Screen-Capture Shield -->
   <script>
     (function() {
+      window.__pindoProtectedActive = false;
+      window.__pindoBlockDisplayCapture = false;
+
+      // Harden all rendered <video> elements inside LiveKit against download / PiP / AirPlay
+      function hardenVideoElement(video) {
+        if (!video || video.nodeName !== 'VIDEO') return;
+        try {
+          video.disablePictureInPicture = true;
+          video.disableRemotePlayback = true;
+          video.setAttribute('controlsList', 'nodownload noplaybackrate');
+          video.setAttribute('disablePictureInPicture', 'true');
+          video.setAttribute('x-webkit-airplay', 'deny');
+          video.setAttribute('playsinline', 'true');
+          video.oncontextmenu = function(e) { e.preventDefault(); return false; };
+        } catch (_) {}
+      }
+
+      if (typeof MutationObserver !== 'undefined') {
+        var obs = new MutationObserver(function(mutations) {
+          if (!window.__pindoProtectedActive) return;
+          for (var i = 0; i < mutations.length; i++) {
+            var added = mutations[i].addedNodes;
+            for (var j = 0; j < added.length; j++) {
+              var node = added[j];
+              if (node && node.nodeName === 'VIDEO') hardenVideoElement(node);
+              if (node && node.querySelectorAll) {
+                node.querySelectorAll('video').forEach(hardenVideoElement);
+              }
+            }
+          }
+        });
+        obs.observe(document.documentElement, { childList: true, subtree: true });
+      }
+
+      window.__pindoHardenAllVideos = function() {
+        document.querySelectorAll('video').forEach(hardenVideoElement);
+      };
+
+      // Prevent student pages from invoking display capture APIs
+      if (navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia) {
+        var origGetDisplayMedia = navigator.mediaDevices.getDisplayMedia.bind(navigator.mediaDevices);
+        navigator.mediaDevices.getDisplayMedia = function(constraints) {
+          if (window.__pindoBlockDisplayCapture) {
+            return Promise.reject(new DOMException('Protected classroom prohibits student screen capture.', 'NotAllowedError'));
+          }
+          return origGetDisplayMedia(constraints);
+        };
+      }
+
       // 1. Block right click context menu on video and educational canvas
       window.addEventListener('contextmenu', function(e) {
-        // Prevent inspection and direct media extraction
         e.preventDefault();
         return false;
       }, false);
 
       // 2. Intercept DevTools and screenshot key combinations
       window.addEventListener('keydown', function(e) {
-        // F12
         if (e.key === 'F12' || e.keyCode === 123) {
           e.preventDefault();
           return false;
         }
-        // Ctrl+Shift+I, Ctrl+Shift+J, Ctrl+Shift+C (DevTools)
-        if (e.ctrlKey && e.shiftKey && (e.key === 'I' || e.key === 'i' || e.key === 'J' || e.key === 'j' || e.key === 'C' || e.key === 'c')) {
+        if (e.ctrlKey && e.shiftKey && (e.key === 'I' || e.key === 'i' || e.key === 'J' || e.key === 'j' || e.key === 'C' || e.key === 'c' || e.key === 'S' || e.key === 's')) {
           e.preventDefault();
           return false;
         }
-        // Ctrl+U (View Source), Ctrl+S (Save Page)
         if (e.ctrlKey && (e.key === 'u' || e.key === 'U' || e.key === 's' || e.key === 'S')) {
           e.preventDefault();
           return false;
         }
-        // PrintScreen key
-        if (e.key === 'PrintScreen') {
+        if (e.key === 'PrintScreen' || (e.metaKey && e.shiftKey && (e.key === '3' || e.key === '4' || e.key === '5'))) {
           if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText('Protected Content • Pindo Future DRM');
+            navigator.clipboard.writeText('Protected Content • Pindo Future DRM').catch(function() {});
           }
           e.preventDefault();
           return false;

@@ -64,6 +64,11 @@ class ClassroomController extends ChangeNotifier {
   bool get isMicrophoneEnabled => roomService.isMicrophoneEnabled;
   bool get isScreenShareEnabled => roomService.isScreenShareEnabled;
   bool get isScreenAnnotationEnabled => roomService.isScreenAnnotationEnabled;
+  bool get isNoiseFilterStrict => roomService.isNoiseFilterStrict;
+  bool get isAutoGainEnabled => roomService.isAutoGainEnabled;
+  bool get canPlaybackAudio => roomService.canPlaybackAudio;
+  CameraPosition get cameraPosition => roomService.cameraPosition;
+  ConnectionQuality get connectionQuality => roomService.connectionQuality;
   LiveStreamQualityPreset get qualityPreset => roomService.qualityPreset;
   ClassroomStageMode get currentStageMode => roomService.currentStageMode;
   TrackPublication? get activeScreenSharePublication => roomService.activeScreenSharePublication;
@@ -146,7 +151,11 @@ class ClassroomController extends ChangeNotifier {
   }
 
   Future<void> toggleCamera() async => await roomService.toggleCamera();
+  Future<void> switchCamera() async => await roomService.switchCamera();
   Future<void> toggleMicrophone() async => await roomService.toggleMicrophone();
+  Future<void> toggleNoiseFilter() async => await roomService.toggleNoiseFilter();
+  Future<void> toggleAutoGain() async => await roomService.toggleAutoGain();
+  Future<void> unlockAudioPlayback() async => await roomService.unlockAudioPlayback();
   Future<String?> toggleScreenShare() async => await roomService.toggleScreenShare();
   Future<void> toggleScreenAnnotation({bool? enabled}) async =>
       await roomService.toggleScreenAnnotation(enabled: enabled);

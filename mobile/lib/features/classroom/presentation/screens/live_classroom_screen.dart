@@ -1,6 +1,10 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:livekit_client/livekit_client.dart';
+import '../../../../core/security/anti_piracy_shield.dart';
+import '../../../../core/security/web_security_bridge.dart';
 import '../../domain/entities/classroom_stage_mode.dart';
 import '../../services/live_session_recorder.dart';
 import '../../services/livekit_room_service.dart';
@@ -8,9 +12,7 @@ import '../controllers/classroom_controller.dart';
 import '../widgets/classroom_chat_panel.dart';
 import '../widgets/classroom_controls_bar.dart';
 import '../widgets/classroom_stage_switcher.dart';
-import '../widgets/floating_student_watermark.dart';
 import '../widgets/enhanced_dynamic_watermark.dart';
-import '../../../../core/security/anti_piracy_shield.dart';
 import '../widgets/interactive_whiteboard_canvas.dart';
 import '../widgets/raised_hands_dialog.dart';
 import '../widgets/recording_save_methods_modal.dart';
@@ -35,13 +37,24 @@ class LiveClassroomScreen extends StatefulWidget {
 class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
   bool _isChatOpen = false;
   bool _showSelfScreenPreview = false;
+  bool _isFullScreen = false;
+  bool _showChromeInFullscreen = true;
+  bool _isVideoFillCover = true;
+  bool _isLandscapePreferred = false;
+  bool _isWebManualRotated = false;
   final LiveSessionRecorder _recorder = LiveSessionRecorder();
   Timer? _recTicker;
+  Timer? _chromeHideTimer;
 
   @override
   void initState() {
     super.initState();
-    // Auto-join upon entering screen
+    // Enforce clean vertical portrait orientation immediately on entry for mobile apps
+    if (!kIsWeb) {
+      SystemChrome.setPreferredOrientations([
+        DeviceOrientation.portraitUp,
+      ]);
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       widget.controller.joinClassroom(sessionId: widget.sessionId);
     });
@@ -50,7 +63,20 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
   @override
   void dispose() {
     _recTicker?.cancel();
+    _chromeHideTimer?.cancel();
     _recorder.dispose();
+    if (_isFullScreen) {
+      WebSecurityBridge.setBrowserFullscreen(false);
+    }
+    if (!kIsWeb) {
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+      SystemChrome.setPreferredOrientations([
+        DeviceOrientation.portraitUp,
+        DeviceOrientation.portraitDown,
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]);
+    }
     super.dispose();
   }
 
@@ -62,6 +88,66 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
       });
     }
     if (mounted) setState(() {});
+  }
+
+  Future<void> _toggleFullScreen() async {
+    final nextFull = !_isFullScreen;
+    setState(() {
+      _isFullScreen = nextFull;
+      _showChromeInFullscreen = true;
+      if (nextFull) {
+        // Fill screen edges automatically when expanding
+        _isVideoFillCover = true;
+      }
+    });
+
+    if (kIsWeb) {
+      await WebSecurityBridge.setBrowserFullscreen(nextFull);
+    } else {
+      await SystemChrome.setEnabledSystemUIMode(
+        nextFull ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
+      );
+    }
+
+    _scheduleFullscreenChromeAutoHide();
+  }
+
+  Future<void> _toggleRotation() async {
+    if (kIsWeb) {
+      setState(() {
+        _isWebManualRotated = !_isWebManualRotated;
+      });
+      return;
+    }
+
+    final nextLandscape = !_isLandscapePreferred;
+    setState(() {
+      _isLandscapePreferred = nextLandscape;
+    });
+    await SystemChrome.setPreferredOrientations(
+      nextLandscape
+          ? [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]
+          : [DeviceOrientation.portraitUp],
+    );
+  }
+
+  void _scheduleFullscreenChromeAutoHide() {
+    _chromeHideTimer?.cancel();
+    if (_isFullScreen && _showChromeInFullscreen && !_isChatOpen) {
+      _chromeHideTimer = Timer(const Duration(seconds: 4), () {
+        if (mounted && _isFullScreen && !_isChatOpen) {
+          setState(() => _showChromeInFullscreen = false);
+        }
+      });
+    }
+  }
+
+  void _onStageTapped() {
+    if (!_isFullScreen) return;
+    setState(() {
+      _showChromeInFullscreen = !_showChromeInFullscreen;
+    });
+    _scheduleFullscreenChromeAutoHide();
   }
 
   Future<void> _handleToggleScreenShare(ClassroomController controller) async {
@@ -91,12 +177,16 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Leave Classroom?'),
-        content: const Text('Are you sure you want to disconnect from this live session?'),
+        backgroundColor: const Color(0xFF0F172A),
+        title: const Text('مغادرة الحصة المباشرة؟', style: TextStyle(color: Colors.white)),
+        content: const Text(
+          'هل أنت متأكد من أنك تريد الخروج من غرفة البث المباشر؟',
+          style: TextStyle(color: Colors.white70),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
+            child: const Text('إلغاء'),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
@@ -105,7 +195,7 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
               await widget.controller.leaveClassroom();
               if (mounted) Navigator.of(context).pop();
             },
-            child: const Text('Leave'),
+            child: const Text('مغادرة', style: TextStyle(color: Colors.white)),
           ),
         ],
       ),
@@ -120,236 +210,419 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
       studentName: controller.connectionDetails?.watermarkText ?? 'طالب موثق',
       studentId: controller.connectionDetails?.identity ?? 'STU_2026',
       studentEmail: 'student@pindofuture.com',
+      blockDisplayCapture: !controller.canPublish,
       child: ListenableBuilder(
         listenable: controller,
         builder: (context, _) {
-          return Scaffold(
-            backgroundColor: const Color(0xFF0A0F1D), // Dark theater mode
+          final size = MediaQuery.sizeOf(context);
+          final isWideHeader = size.width >= 880;
+          final showChrome = !_isFullScreen || _showChromeInFullscreen;
+
+          Widget roomContent = Scaffold(
+            backgroundColor: _isFullScreen ? Colors.black : const Color(0xFF0A0F1D),
             body: SafeArea(
+              top: !_isFullScreen,
+              bottom: !_isFullScreen,
+              left: !_isFullScreen,
+              right: !_isFullScreen,
               child: Stack(
                 children: [
-                  // 1. Main Classroom Content
-                  if (controller.isLoading)
-                    _buildConnectingView(controller)
-                  else if (controller.state == ClassroomUiState.error)
-                    _buildErrorView(controller)
-                  else if (controller.isConnected)
-                    _buildActiveRoomView(controller),
+                  // 1. Main Classroom Content (tappable in fullscreen to reveal/hide bars)
+                  Positioned.fill(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.translucent,
+                      onTap: _isFullScreen ? _onStageTapped : null,
+                      child: controller.isLoading
+                          ? _buildConnectingView(controller)
+                          : controller.state == ClassroomUiState.error
+                              ? _buildErrorView(controller)
+                              : controller.isConnected
+                                  ? _buildActiveRoomView(
+                                      controller,
+                                      isWideHeader: isWideHeader,
+                                    )
+                                  : const SizedBox.shrink(),
+                    ),
+                  ),
 
-                  // 1.1 Next-Gen Multi-Vector Anti-Piracy Enhanced Dynamic Watermark
+                  // 1.1 Dynamic Anti-Piracy Watermark
                   if (controller.isConnected)
                     EnhancedDynamicWatermark(
                       studentName: controller.connectionDetails?.watermarkText ?? 'طالب موثق',
                       studentId: controller.connectionDetails?.identity ?? 'STU_2026',
-                      wilaya: 'الجزائر العاصمة',
+                      wilaya: 'الجزائر',
                     ),
 
-                // 2. Header Bar Overlay
-                Positioned(
-                  top: 12,
-                  left: 16,
-                  right: 16,
-                  child: _buildHeaderOverlay(controller),
-                ),
+                  // 2. Compact Single-Row Header Overlay (Hidden automatically in Fullscreen)
+                  if (!_isFullScreen)
+                    Positioned(
+                      top: 8,
+                      left: 10,
+                      right: 10,
+                      child: _buildHeaderOverlay(controller, isWideHeader: isWideHeader),
+                    ),
 
-                // 3. Floating Bottom Controls Bar
-                if (controller.isConnected)
-                  Positioned(
-                    bottom: 20,
-                    left: 20,
-                    right: 20,
-                    child: Center(
-                      child: ClassroomControlsBar(
-                        canPublish: controller.canPublish,
-                        isMicEnabled: controller.isMicrophoneEnabled,
-                        isCameraEnabled: controller.isCameraEnabled,
-                        isScreenShareEnabled: controller.isScreenShareEnabled,
-                        isWhiteboardActive: controller.currentStageMode == ClassroomStageMode.whiteboard,
-                        isScreenAnnotationActive: controller.isScreenAnnotationEnabled,
-                        isRecording: _recorder.isRecording,
-                        onToggleMic: controller.toggleMicrophone,
-                        onToggleCamera: controller.toggleCamera,
-                        onToggleScreenShare: controller.canPublish
-                            ? () => _handleToggleScreenShare(controller)
-                            : null,
-                        onToggleWhiteboard: controller.canPublish
-                            ? () {
-                                final isWhiteboard = controller.currentStageMode == ClassroomStageMode.whiteboard;
-                                controller.setStageMode(
-                                  isWhiteboard ? ClassroomStageMode.camera : ClassroomStageMode.whiteboard,
-                                );
-                              }
-                            : null,
-                        onToggleScreenAnnotation: controller.canPublish
-                            ? () => controller.toggleScreenAnnotation()
-                            : null,
-                        onOpenRecordingSheet: controller.canPublish
-                            ? () => _openRecordingModal(controller)
-                            : null,
-                        participantsCount: controller.totalParticipantsCount,
-                        onLeaveSession: _confirmLeave,
-                        onToggleChat: () {
-                          setState(() {
-                            _isChatOpen = !_isChatOpen;
-                          });
-                        },
-                        unreadChatCount: controller.messages.length,
-                        isHandRaised: controller.isHandRaised,
-                        raisedHandsCount: controller.raisedHandsCount,
-                        onRaiseHand: () {
-                          controller.toggleRaiseHand(
-                            participantIdentity: controller.localParticipant?.identity ?? 'student',
-                            participantName: controller.localParticipant?.name ?? 'Student',
-                          );
-                        },
-                        onOpenRaisedHandsQueue: controller.canPublish
-                            ? () {
-                                showDialog(
-                                  context: context,
-                                  builder: (_) => RaisedHandsDialog(controller: controller),
-                                );
-                              }
-                            : null,
+                  // 2.1 Teacher-ONLY Stage Mode Bar on compact screens (never visible to students!)
+                  if (!_isFullScreen && controller.isConnected && controller.canPublish && !isWideHeader)
+                    Positioned(
+                      top: 62,
+                      left: 10,
+                      right: 10,
+                      child: Center(
+                        child: ClassroomStageSwitcher(
+                          currentMode: controller.currentStageMode,
+                          isScreenShareActive: controller.isScreenShareEnabled,
+                          onModeChanged: (mode) {
+                            if (mode == ClassroomStageMode.screenShare && !controller.isScreenShareEnabled) {
+                              _handleToggleScreenShare(controller);
+                            } else {
+                              controller.setStageMode(mode);
+                            }
+                          },
+                        ),
                       ),
                     ),
-                  ),
 
-                // 4. Slide-Out Classroom Chat Panel
-                if (controller.isConnected && _isChatOpen)
-                  Positioned(
-                    top: 0,
-                    bottom: 0,
-                    right: 0,
-                    child: ClassroomChatPanel(
-                      controller: controller,
-                      currentUserName: controller.localParticipant?.name ??
-                          (controller.canPublish ? 'Instructor' : 'Student'),
-                      currentUserRole: controller.canPublish ? 'teacher' : 'student',
-                      onClose: () => setState(() => _isChatOpen = false),
+                  // 2.2 Web Audio Unlock Banner (iOS Safari blocks autoplay audio until tapped)
+                  if (kIsWeb && controller.isConnected && !controller.canPlaybackAudio)
+                    Positioned(
+                      top: _isFullScreen ? 16 : (controller.canPublish && !isWideHeader ? 106 : 64),
+                      left: 16,
+                      right: 16,
+                      child: Center(
+                        child: ElevatedButton.icon(
+                          onPressed: () => controller.unlockAudioPlayback(),
+                          icon: const Icon(Icons.volume_up_rounded, size: 18),
+                          label: const Text(
+                            'اضغط هنا لتفعيل صوت الأستاذ بوضوح 🔊',
+                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
+                          ),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFFF59E0B),
+                            foregroundColor: Colors.black,
+                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
-              ],
-            ),
-          ),
-        );
-      },
-    ),
-  );
-}
 
-  Widget _buildHeaderOverlay(ClassroomController controller) {
+                  // 2.3 Quick Fullscreen Exit Pill when Chrome is hidden in Fullscreen
+                  if (_isFullScreen && !showChrome)
+                    Positioned(
+                      top: 14,
+                      right: 14,
+                      child: Material(
+                        color: Colors.black54,
+                        borderRadius: BorderRadius.circular(20),
+                        child: InkWell(
+                          onTap: _toggleFullScreen,
+                          borderRadius: BorderRadius.circular(20),
+                          child: const Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.fullscreen_exit_rounded, color: Colors.white, size: 18),
+                                SizedBox(width: 4),
+                                Text('تصغير', style: TextStyle(color: Colors.white, fontSize: 11)),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+
+                  // 3. Floating Bottom Controls Bar (Role-separated!)
+                  if (controller.isConnected && showChrome)
+                    Positioned(
+                      bottom: _isFullScreen ? 14 : 12,
+                      left: 10,
+                      right: 10,
+                      child: Center(
+                        child: ClassroomControlsBar(
+                          canPublish: controller.canPublish,
+                          isMicEnabled: controller.isMicrophoneEnabled,
+                          isCameraEnabled: controller.isCameraEnabled,
+                          isScreenShareEnabled: controller.isScreenShareEnabled,
+                          isWhiteboardActive: controller.currentStageMode == ClassroomStageMode.whiteboard,
+                          isScreenAnnotationActive: controller.isScreenAnnotationEnabled,
+                          isRecording: _recorder.isRecording,
+                          isFullScreen: _isFullScreen,
+                          isVideoFillCover: _isVideoFillCover,
+                          needsAudioUnlock: kIsWeb && !controller.canPlaybackAudio,
+                          onToggleMic: controller.toggleMicrophone,
+                          onToggleCamera: controller.toggleCamera,
+                          onSwitchCamera: controller.canPublish ? controller.switchCamera : null,
+                          onToggleScreenShare: controller.canPublish
+                              ? () => _handleToggleScreenShare(controller)
+                              : null,
+                          onToggleWhiteboard: controller.canPublish
+                              ? () {
+                                  final isWhiteboard = controller.currentStageMode == ClassroomStageMode.whiteboard;
+                                  controller.setStageMode(
+                                    isWhiteboard ? ClassroomStageMode.camera : ClassroomStageMode.whiteboard,
+                                  );
+                                }
+                              : null,
+                          onToggleScreenAnnotation: controller.canPublish
+                              ? () => controller.toggleScreenAnnotation()
+                              : null,
+                          onOpenRecordingSheet: controller.canPublish
+                              ? () => _openRecordingModal(controller)
+                              : null,
+                          onToggleFullScreen: _toggleFullScreen,
+                          onToggleVideoFit: () {
+                            setState(() => _isVideoFillCover = !_isVideoFillCover);
+                          },
+                          onToggleRotation: _toggleRotation,
+                          onUnlockAudio: () => controller.unlockAudioPlayback(),
+                          participantsCount: controller.totalParticipantsCount,
+                          onLeaveSession: _confirmLeave,
+                          onToggleChat: () {
+                            setState(() {
+                              _isChatOpen = !_isChatOpen;
+                              if (_isChatOpen) _showChromeInFullscreen = true;
+                            });
+                          },
+                          unreadChatCount: controller.messages.length,
+                          isHandRaised: controller.isHandRaised,
+                          raisedHandsCount: controller.raisedHandsCount,
+                          onRaiseHand: () {
+                            controller.toggleRaiseHand(
+                              participantIdentity: controller.localParticipant?.identity ?? 'student',
+                              participantName: controller.localParticipant?.name ?? 'Student',
+                            );
+                          },
+                          onOpenRaisedHandsQueue: controller.canPublish
+                              ? () {
+                                  showDialog(
+                                    context: context,
+                                    builder: (_) => RaisedHandsDialog(controller: controller),
+                                  );
+                                }
+                              : null,
+                        ),
+                      ),
+                    ),
+
+                  // 4. Slide-Out Classroom Chat Panel
+                  if (controller.isConnected && _isChatOpen)
+                    Positioned(
+                      top: 0,
+                      bottom: 0,
+                      right: 0,
+                      child: ClassroomChatPanel(
+                        controller: controller,
+                        currentUserName: controller.localParticipant?.name ??
+                            (controller.canPublish ? 'الأستاذ' : 'طالب'),
+                        currentUserRole: controller.canPublish ? 'teacher' : 'student',
+                        onClose: () => setState(() => _isChatOpen = false),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          );
+
+          if (kIsWeb && _isWebManualRotated) {
+            roomContent = RotatedBox(
+              quarterTurns: 1,
+              child: roomContent,
+            );
+          }
+
+          return roomContent;
+        },
+      ),
+    );
+  }
+
+  Widget _buildHeaderOverlay(
+    ClassroomController controller, {
+    required bool isWideHeader,
+  }) {
+    final isTeacher = controller.canPublish;
+    final qualityColor = switch (controller.connectionQuality) {
+      ConnectionQuality.excellent => const Color(0xFF10B981),
+      ConnectionQuality.good => const Color(0xFF38BDF8),
+      ConnectionQuality.poor => const Color(0xFFF59E0B),
+      ConnectionQuality.lost => const Color(0xFFEF4444),
+      ConnectionQuality.unknown => Colors.white38,
+    };
+
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      height: 48,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: const Color(0xFF0F172A).withValues(alpha: 0.85),
+        color: const Color(0xFF0F172A).withValues(alpha: 0.92),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: Colors.white12),
       ),
       child: Row(
         children: [
-          // Live status badge
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            decoration: BoxDecoration(
-              color: Colors.redAccent.withValues(alpha: 0.2),
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(color: Colors.redAccent, width: 1),
-            ),
-            child: const Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.circle, size: 8, color: Colors.redAccent),
-                SizedBox(width: 4),
-                Text(
-                  'LIVE',
-                  style: TextStyle(
-                    color: Colors.redAccent,
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 12),
-
-          // Title & Session ID
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  widget.roomTitle ?? 'Dynamic Classroom',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-                Text(
-                  'Room ID: ${widget.sessionId}',
-                  style: const TextStyle(color: Colors.white54, fontSize: 11),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-
-          // Anti-Piracy Hardware Shield Badge
+          // 1. Live status pill
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
             decoration: BoxDecoration(
-              color: const Color(0xFF10B981).withValues(alpha: 0.15),
+              color: Colors.redAccent.withValues(alpha: 0.18),
               borderRadius: BorderRadius.circular(6),
-              border: Border.all(color: const Color(0xFF10B981).withValues(alpha: 0.6), width: 0.8),
+              border: Border.all(color: Colors.redAccent, width: 0.9),
             ),
-            child: const Row(
+            child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.shield_rounded, color: Color(0xFF10B981), size: 12),
-                SizedBox(width: 4),
-                Text(
-                  'FLAG_SECURE 🔒',
-                  style: TextStyle(color: Color(0xFF34D399), fontSize: 9.5, fontWeight: FontWeight.bold),
+                Container(
+                  width: 6,
+                  height: 6,
+                  decoration: BoxDecoration(
+                    color: qualityColor,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: 4),
+                const Text(
+                  'مباشر',
+                  style: TextStyle(
+                    color: Colors.redAccent,
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ],
             ),
           ),
           const SizedBox(width: 8),
 
-          // Live Recording Timer Pill if active
-          if (_recorder.isRecording) ...[
-            GestureDetector(
-              onTap: () => _openRecordingModal(controller),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFEF4444).withValues(alpha: 0.25),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: const Color(0xFFEF4444)),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.fiber_manual_record, color: Color(0xFFEF4444), size: 10),
+          // 2. Single-line Room Title (NEVER wraps vertically!)
+          Expanded(
+            child: Text(
+              widget.roomTitle ?? 'الحصة المباشرة',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.bold,
+                fontSize: 12.5,
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+
+          // 3. Honest Security Shield Badge
+          Tooltip(
+            message: !kIsWeb
+                ? 'الحماية العتادية مفعلة (FLAG_SECURE)'
+                : 'بصمة التتبع والحجب التلقائي مفعلة (للحماية القصوى استخدم تطبيق الهاتف)',
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+              decoration: BoxDecoration(
+                color: const Color(0xFF10B981).withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: const Color(0xFF10B981).withValues(alpha: 0.5), width: 0.8),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.shield_rounded, color: Color(0xFF10B981), size: 12),
+                  if (isWideHeader) ...[
                     const SizedBox(width: 4),
-                    Text(
-                      'REC ${_recorder.elapsedSeconds ~/ 60}:${(_recorder.elapsedSeconds % 60).toString().padLeft(2, '0')}',
-                      style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
+                    const Text(
+                      kIsWeb ? 'محمي ببصمة' : 'FLAG_SECURE',
+                      style: TextStyle(
+                        color: Color(0xFF34D399),
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ],
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+
+          // 4. Teacher-ONLY Audio Filter + Quality + Inline Stage Switcher (Wide screens)
+          if (isTeacher) ...[
+            if (_recorder.isRecording) ...[
+              GestureDetector(
+                onTap: () => _openRecordingModal(controller),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFEF4444).withValues(alpha: 0.25),
+                    borderRadius: BorderRadius.circular(7),
+                    border: Border.all(color: const Color(0xFFEF4444)),
+                  ),
+                  child: Text(
+                    'REC ${_recorder.elapsedSeconds ~/ 60}:${(_recorder.elapsedSeconds % 60).toString().padLeft(2, '0')}',
+                    style: const TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.bold),
+                  ),
                 ),
+              ),
+              const SizedBox(width: 6),
+            ],
+            // Clean Microphone Noise Filter Menu (Teacher Only)
+            PopupMenuButton<String>(
+              tooltip: 'تنقية صوت المايكروفون والضوضاء',
+              color: const Color(0xFF0F172A),
+              onSelected: (val) {
+                if (val == 'noise') {
+                  controller.toggleNoiseFilter();
+                } else if (val == 'agc') {
+                  controller.toggleAutoGain();
+                }
+              },
+              itemBuilder: (_) => [
+                PopupMenuItem<String>(
+                  value: 'noise',
+                  child: Row(
+                    children: [
+                      Icon(
+                        controller.isNoiseFilterStrict ? Icons.check_box : Icons.check_box_outline_blank,
+                        color: const Color(0xFF10B981),
+                        size: 18,
+                      ),
+                      const SizedBox(width: 8),
+                      const Text(
+                        'عزل الضوضاء والصدى (موصى به)',
+                        style: TextStyle(color: Colors.white, fontSize: 12),
+                      ),
+                    ],
+                  ),
+                ),
+                PopupMenuItem<String>(
+                  value: 'agc',
+                  child: Row(
+                    children: [
+                      Icon(
+                        controller.isAutoGainEnabled ? Icons.check_box : Icons.check_box_outline_blank,
+                        color: const Color(0xFF38BDF8),
+                        size: 18,
+                      ),
+                      const SizedBox(width: 8),
+                      const Text(
+                        'تضخيم تلقائي (أوقفه عند وجود تشويش)',
+                        style: TextStyle(color: Colors.white, fontSize: 12),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF10B981).withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(7),
+                  border: Border.all(color: const Color(0xFF10B981).withValues(alpha: 0.5)),
+                ),
+                child: const Icon(Icons.graphic_eq_rounded, color: Color(0xFF34D399), size: 15),
               ),
             ),
             const SizedBox(width: 6),
-          ],
-
-          // Stream Quality / Max FPS Preset Selector (Publisher Only)
-          if (controller.canPublish) ...[
+            // Quality Preset Selector (Teacher Only)
             PopupMenuButton<LiveStreamQualityPreset>(
-              tooltip: 'جودة البث والسرعة (Max FPS)',
+              tooltip: 'جودة البث وسرعة الاتصال',
               color: const Color(0xFF0F172A),
               onSelected: (preset) => controller.setQualityPreset(preset),
               itemBuilder: (_) => LiveStreamQualityPreset.values
@@ -368,7 +641,7 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
                           const SizedBox(width: 8),
                           Text(
                             preset.arabicLabel,
-                            style: const TextStyle(color: Colors.white, fontSize: 12.5),
+                            style: const TextStyle(color: Colors.white, fontSize: 12),
                           ),
                         ],
                       ),
@@ -376,47 +649,65 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
                   )
                   .toList(),
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                 decoration: BoxDecoration(
                   color: const Color(0xFF00E5FF).withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(7),
                   border: Border.all(color: const Color(0xFF00E5FF).withValues(alpha: 0.5)),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(Icons.hd_rounded, color: Color(0xFF00E5FF), size: 14),
-                    const SizedBox(width: 4),
+                    const Icon(Icons.hd_rounded, color: Color(0xFF00E5FF), size: 13),
+                    const SizedBox(width: 3),
                     Text(
                       controller.qualityPreset.shortBadge,
-                      style: const TextStyle(color: Color(0xFF00E5FF), fontSize: 9.5, fontWeight: FontWeight.bold),
+                      style: const TextStyle(
+                        color: Color(0xFF00E5FF),
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ],
                 ),
               ),
             ),
             const SizedBox(width: 6),
+            if (isWideHeader) ...[
+              ClassroomStageSwitcher(
+                currentMode: controller.currentStageMode,
+                isScreenShareActive: controller.isScreenShareEnabled,
+                onModeChanged: (mode) {
+                  if (mode == ClassroomStageMode.screenShare && !controller.isScreenShareEnabled) {
+                    _handleToggleScreenShare(controller);
+                  } else {
+                    controller.setStageMode(mode);
+                  }
+                },
+              ),
+              const SizedBox(width: 6),
+            ],
           ],
 
-          // Stage Mode Switcher (Webcam | Whiteboard | ScreenShare)
-          ClassroomStageSwitcher(
-            currentMode: controller.currentStageMode,
-            isScreenShareActive: controller.isScreenShareEnabled,
-            onModeChanged: (mode) {
-              if (mode == ClassroomStageMode.screenShare && controller.canPublish && !controller.isScreenShareEnabled) {
-                _handleToggleScreenShare(controller);
-              } else {
-                controller.setStageMode(mode);
-              }
-            },
+          // 5. Fullscreen / Expand Shortcut
+          InkWell(
+            onTap: _toggleFullScreen,
+            borderRadius: BorderRadius.circular(8),
+            child: const Padding(
+              padding: EdgeInsets.all(4),
+              child: Icon(Icons.fullscreen_rounded, color: Color(0xFF00E5FF), size: 20),
+            ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 4),
 
-          // Leave Shortcut Button
-          IconButton(
-            icon: const Icon(Icons.close, color: Colors.white70, size: 20),
-            onPressed: _confirmLeave,
-            tooltip: 'Leave Session',
+          // 6. Leave Shortcut Button
+          InkWell(
+            onTap: _confirmLeave,
+            borderRadius: BorderRadius.circular(8),
+            child: const Padding(
+              padding: EdgeInsets.all(4),
+              child: Icon(Icons.close, color: Colors.white70, size: 19),
+            ),
           ),
         ],
       ),
@@ -425,23 +716,18 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
 
   Widget _buildConnectingView(ClassroomController controller) {
     final statusText = controller.state == ClassroomUiState.requestingToken
-        ? 'Requesting signed LiveKit token from API...'
-        : 'Connecting to LiveKit SFU WebRTC Gateway...';
+        ? 'جاري تجهيز تصريح الدخول الآمن...'
+        : 'جاري الاتصال الفائق السرعة بخادم البث المباشر...';
 
     return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           const CircularProgressIndicator(color: Color(0xFF0D9488)),
-          const SizedBox(height: 20),
+          const SizedBox(height: 18),
           Text(
             statusText,
-            style: const TextStyle(color: Colors.white70, fontSize: 14),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Room: ${widget.sessionId}',
-            style: const TextStyle(color: Colors.white38, fontSize: 12),
+            style: const TextStyle(color: Colors.white70, fontSize: 13.5),
           ),
         ],
       ),
@@ -488,29 +774,39 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
     );
   }
 
-  Widget _buildActiveRoomView(ClassroomController controller) {
+  Participant? _resolveInstructorParticipant(ClassroomController controller) {
+    final remotes = controller.remoteParticipants;
+    if (remotes.isEmpty) return null;
+
+    for (final p in remotes) {
+      if (p.identity.startsWith('teacher_') || p.permissions.canPublish) {
+        return p;
+      }
+    }
+    for (final p in remotes) {
+      if (controller.cameraTrackFor(p) != null || controller.screenShareTrackFor(p) != null) {
+        return p;
+      }
+    }
+    return remotes.first;
+  }
+
+  Widget _buildActiveRoomView(
+    ClassroomController controller, {
+    required bool isWideHeader,
+  }) {
     final isTeacher = controller.canPublish;
     final localParticipant = controller.localParticipant;
     final remoteParticipants = controller.remoteParticipants;
 
-    // Resolve stage participant & explicit CAMERA track (never confuse camera with screenShare track)
-    Participant? stageParticipant;
-    VideoTrack? stageVideoTrack;
+    // Resolve stage participant & explicit CAMERA track (never show a peer student on main stage)
+    final Participant? stageParticipant = isTeacher
+        ? localParticipant
+        : _resolveInstructorParticipant(controller);
+    final VideoTrack? stageVideoTrack = controller.cameraTrackFor(stageParticipant);
+    final VideoViewFit activeCameraFit =
+        _isVideoFillCover ? VideoViewFit.cover : VideoViewFit.contain;
 
-    if (isTeacher) {
-      stageParticipant = localParticipant;
-      stageVideoTrack = controller.cameraTrackFor(localParticipant);
-    } else {
-      if (remoteParticipants.isNotEmpty) {
-        stageParticipant = remoteParticipants.first;
-        stageVideoTrack = controller.cameraTrackFor(remoteParticipants.first);
-      } else {
-        stageParticipant = localParticipant;
-        stageVideoTrack = controller.cameraTrackFor(localParticipant);
-      }
-    }
-
-    // 1. Resolve Active Stage Content
     final stageMode = controller.currentStageMode;
     Widget stageContent;
 
@@ -520,7 +816,7 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
         children: [
           Positioned.fill(
             child: ClipRRect(
-              borderRadius: BorderRadius.circular(20),
+              borderRadius: _isFullScreen ? BorderRadius.zero : BorderRadius.circular(14),
               child: InteractiveWhiteboardCanvas(
                 controller: controller,
                 isTeacher: isTeacher,
@@ -530,29 +826,23 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
           ),
           if (stageParticipant != null && stageVideoTrack != null)
             Positioned(
-              bottom: 16,
-              right: 16,
-              width: 160,
-              height: 110,
+              bottom: 14,
+              right: 14,
+              width: 140,
+              height: 98,
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(12),
                 child: Container(
                   decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(14),
+                    borderRadius: BorderRadius.circular(12),
                     border: Border.all(color: const Color(0xFF0D9488), width: 2),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.4),
-                        blurRadius: 10,
-                        offset: const Offset(0, 4),
-                      ),
-                    ],
                   ),
                   child: VideoTrackCard(
                     participant: stageParticipant,
                     videoTrack: stageVideoTrack,
                     isMainStage: false,
-                    customLabel: isTeacher ? 'You (PiP)' : stageParticipant.name,
+                    hideOverlays: true,
+                    customLabel: isTeacher ? 'أنت' : stageParticipant.name,
                   ),
                 ),
               ),
@@ -570,7 +860,7 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
         children: [
           Positioned.fill(
             child: ClipRRect(
-              borderRadius: BorderRadius.circular(20),
+              borderRadius: _isFullScreen ? BorderRadius.zero : BorderRadius.circular(14),
               child: screenShareTrack != null
                   ? (isLocalPresenter && !_showSelfScreenPreview
                       ? Container(
@@ -580,49 +870,49 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
                               end: Alignment.bottomRight,
                               colors: [Color(0xFF0F172A), Color(0xFF1E1B4B)],
                             ),
-                            borderRadius: BorderRadius.circular(20),
+                            borderRadius: _isFullScreen ? BorderRadius.zero : BorderRadius.circular(14),
                             border: Border.all(color: const Color(0xFF00E5FF).withValues(alpha: 0.4)),
                           ),
                           alignment: Alignment.center,
-                          padding: const EdgeInsets.all(24),
+                          padding: const EdgeInsets.all(20),
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Container(
-                                padding: const EdgeInsets.all(16),
+                                padding: const EdgeInsets.all(14),
                                 decoration: BoxDecoration(
                                   color: const Color(0xFF00E5FF).withValues(alpha: 0.14),
                                   shape: BoxShape.circle,
                                 ),
-                                child: const Icon(Icons.cast_connected_rounded, size: 48, color: Color(0xFF00E5FF)),
+                                child: const Icon(Icons.cast_connected_rounded, size: 42, color: Color(0xFF00E5FF)),
                               ),
-                              const SizedBox(height: 16),
+                              const SizedBox(height: 14),
                               Text(
                                 'أنت تشارك شاشتك الآن للتلاميذ (${controller.qualityPreset.shortBadge})',
                                 textAlign: TextAlign.center,
-                                style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
+                                style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
                               ),
                               const SizedBox(height: 8),
                               const Text(
-                                'تم إيقاف المعاينة المتكررة تلقائياً لمنع تداخل الشاشة (Infinite Mirror).\nالتلاميذ يشاهدون شاشتك الآن بأعلى دقة ممكنة مع إمكانية الرسم والكتابة فوقها.',
+                                'التلاميذ يشاهدون شاشتك الآن بوضوح عالٍ.\nيمكنك تفعيل قلم الشاشة للكتابة والشرح فوق العرض.',
                                 textAlign: TextAlign.center,
-                                style: TextStyle(color: Colors.white70, fontSize: 13, height: 1.5),
+                                style: TextStyle(color: Colors.white70, fontSize: 12.5, height: 1.5),
                               ),
-                              const SizedBox(height: 20),
+                              const SizedBox(height: 16),
                               Wrap(
-                                spacing: 10,
-                                runSpacing: 10,
+                                spacing: 8,
+                                runSpacing: 8,
                                 alignment: WrapAlignment.center,
                                 children: [
                                   ElevatedButton.icon(
                                     onPressed: () => controller.toggleScreenAnnotation(),
                                     icon: Icon(
                                       controller.isScreenAnnotationEnabled ? Icons.edit_off : Icons.gesture_rounded,
-                                      size: 18,
+                                      size: 16,
                                     ),
                                     label: Text(
-                                      controller.isScreenAnnotationEnabled ? 'إيقاف قلم الشاشة' : 'الكتابة والرسم على الشاشة',
-                                      style: const TextStyle(fontWeight: FontWeight.bold),
+                                      controller.isScreenAnnotationEnabled ? 'إيقاف قلم الشاشة' : 'الكتابة على الشاشة',
+                                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
                                     ),
                                     style: ElevatedButton.styleFrom(
                                       backgroundColor: const Color(0xFF00E5FF),
@@ -631,14 +921,14 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
                                   ),
                                   OutlinedButton.icon(
                                     onPressed: () => setState(() => _showSelfScreenPreview = true),
-                                    icon: const Icon(Icons.visibility_outlined, size: 18, color: Colors.white70),
-                                    label: const Text('معاينة البث (إذا شاركت شاشة أخرى)', style: TextStyle(color: Colors.white70)),
+                                    icon: const Icon(Icons.visibility_outlined, size: 16, color: Colors.white70),
+                                    label: const Text('معاينة', style: TextStyle(color: Colors.white70, fontSize: 12)),
                                     style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.white24)),
                                   ),
                                   ElevatedButton.icon(
                                     onPressed: () => _handleToggleScreenShare(controller),
-                                    icon: const Icon(Icons.stop_screen_share, size: 18),
-                                    label: const Text('إيقاف مشاركة الشاشة'),
+                                    icon: const Icon(Icons.stop_screen_share, size: 16),
+                                    label: const Text('إيقاف المشاركة', style: TextStyle(fontSize: 12)),
                                     style: ElevatedButton.styleFrom(
                                       backgroundColor: const Color(0xFFEF4444),
                                       foregroundColor: Colors.white,
@@ -656,8 +946,10 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
                                 participant: screenSharePub?.participant ?? stageParticipant ?? localParticipant!,
                                 videoTrack: screenShareTrack,
                                 isMainStage: true,
+                                fullBleed: _isFullScreen,
+                                hideOverlays: _isFullScreen && !_showChromeInFullscreen,
                                 fit: VideoViewFit.contain,
-                                customLabel: isTeacher ? 'معاينة شاشتك المباشرة' : 'شاشة الأستاذ المباشرة',
+                                customLabel: isTeacher ? 'معاينة شاشتك' : 'شاشة الأستاذ',
                               ),
                             ),
                             if (isLocalPresenter && _showSelfScreenPreview)
@@ -679,23 +971,24 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
                   : Container(
                       decoration: BoxDecoration(
                         color: const Color(0xFF1E293B),
-                        borderRadius: BorderRadius.circular(20),
+                        borderRadius: _isFullScreen ? BorderRadius.zero : BorderRadius.circular(14),
                       ),
                       alignment: Alignment.center,
+                      padding: const EdgeInsets.all(20),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(Icons.screen_share, size: 48, color: Color(0xFF38BDF8)),
-                          const SizedBox(height: 14),
+                          const Icon(Icons.screen_share, size: 44, color: Color(0xFF38BDF8)),
+                          const SizedBox(height: 12),
                           Text(
                             isTeacher
-                                ? 'اضغط «بدء مشاركة الشاشة» واختر النافذة أو الشاشة الأخرى للبث بأعلى دقة.'
+                                ? 'اضغط «بدء مشاركة الشاشة» لاختيار النافذة أو الشاشة.'
                                 : 'في انتظار مشاركة الشاشة من الأستاذ...',
                             textAlign: TextAlign.center,
-                            style: const TextStyle(color: Colors.white70, fontSize: 14),
+                            style: const TextStyle(color: Colors.white70, fontSize: 13.5),
                           ),
                           if (isTeacher) ...[
-                            const SizedBox(height: 16),
+                            const SizedBox(height: 14),
                             ElevatedButton.icon(
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: const Color(0xFF2563EB),
@@ -711,8 +1004,7 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
                     ),
             ),
           ),
-          // Transparent live annotation overlay directly on top of screen share!
-          if (controller.isScreenAnnotationEnabled || (isTeacher && controller.whiteboardStrokes.isNotEmpty && controller.isScreenAnnotationEnabled))
+          if (controller.isScreenAnnotationEnabled)
             Positioned.fill(
               child: InteractiveWhiteboardCanvas(
                 controller: controller,
@@ -724,29 +1016,23 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
             ),
           if (stageParticipant != null && stageVideoTrack != null && screenShareTrack != null)
             Positioned(
-              bottom: 16,
-              right: 16,
-              width: 160,
-              height: 110,
+              bottom: 14,
+              right: 14,
+              width: 140,
+              height: 98,
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(12),
                 child: Container(
                   decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(14),
+                    borderRadius: BorderRadius.circular(12),
                     border: Border.all(color: const Color(0xFF2563EB), width: 2),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.4),
-                        blurRadius: 10,
-                        offset: const Offset(0, 4),
-                      ),
-                    ],
                   ),
                   child: VideoTrackCard(
                     participant: stageParticipant,
                     videoTrack: stageVideoTrack,
                     isMainStage: false,
-                    customLabel: isTeacher ? 'أنت (PiP)' : stageParticipant.name,
+                    hideOverlays: true,
+                    customLabel: isTeacher ? 'أنت' : stageParticipant.name,
                   ),
                 ),
               ),
@@ -754,7 +1040,7 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
         ],
       );
     } else {
-      // Standard Camera Spotlight Stage with optional transparent On-Screen Drawing Overlay!
+      // Standard Camera Spotlight Stage
       stageContent = Stack(
         children: [
           Positioned.fill(
@@ -763,12 +1049,29 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
                     participant: stageParticipant,
                     videoTrack: stageVideoTrack,
                     isMainStage: true,
+                    fullBleed: _isFullScreen,
+                    hideOverlays: _isFullScreen && !_showChromeInFullscreen,
+                    fit: activeCameraFit,
                     customLabel: isTeacher ? 'أنت (الأستاذ)' : stageParticipant.name,
                   )
-                : const Center(
-                    child: Text(
-                      'في انتظار بث الكاميرا من الأستاذ...',
-                      style: TextStyle(color: Colors.white54),
+                : Container(
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0F172A),
+                      borderRadius: _isFullScreen ? BorderRadius.zero : BorderRadius.circular(14),
+                    ),
+                    alignment: Alignment.center,
+                    padding: const EdgeInsets.all(24),
+                    child: const Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.live_tv_rounded, size: 48, color: Color(0xFF38BDF8)),
+                        SizedBox(height: 12),
+                        Text(
+                          'في انتظار دخول الأستاذ وبدء البث المباشر...',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: Colors.white70, fontSize: 14, fontWeight: FontWeight.w600),
+                        ),
+                      ],
                     ),
                   ),
           ),
@@ -786,31 +1089,68 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
       );
     }
 
+    final stagePadding = _isFullScreen
+        ? EdgeInsets.zero
+        : EdgeInsets.only(
+            top: (isTeacher && !isWideHeader) ? 108 : 62,
+            bottom: 78,
+            left: 6,
+            right: 6,
+          );
+
     return Padding(
-      padding: const EdgeInsets.only(top: 70, bottom: 90, left: 16, right: 16),
+      padding: stagePadding,
       child: Column(
         children: [
-          // 1. Spotlight Stage (Camera | Whiteboard | ScreenShare)
+          // 1. Main Full-Height Broadcast Stage
           Expanded(
             flex: 3,
-            child: stageContent,
+            child: Stack(
+              children: [
+                Positioned.fill(child: stageContent),
+
+                // Dedicated visible Zoom / Fit-to-Edges Corner Button directly on Stage
+                if (!_isFullScreen || _showChromeInFullscreen)
+                  Positioned(
+                    top: 10,
+                    right: 10,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _buildStageQuickButton(
+                          icon: _isVideoFillCover ? Icons.fit_screen_rounded : Icons.aspect_ratio_rounded,
+                          tooltip: _isVideoFillCover ? 'عرض الإطار كاملاً' : 'تمديد للأطراف',
+                          onTap: () => setState(() => _isVideoFillCover = !_isVideoFillCover),
+                        ),
+                        const SizedBox(width: 6),
+                        _buildStageQuickButton(
+                          icon: _isFullScreen ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded,
+                          tooltip: _isFullScreen ? 'تصغير الشاشة' : 'تكبير على كامل الشاشة',
+                          onTap: _toggleFullScreen,
+                          highlight: true,
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
           ),
 
-          // 2. Attendee Filmstrip (When other participants are present and not in full whiteboard)
-          if (remoteParticipants.isNotEmpty && isTeacher && stageMode == ClassroomStageMode.camera) ...[
-            const SizedBox(height: 12),
+          // 2. Teacher-ONLY Attendee Filmstrip (Hidden in fullscreen to keep full-bleed clarity)
+          if (!_isFullScreen && remoteParticipants.isNotEmpty && isTeacher && stageMode == ClassroomStageMode.camera) ...[
+            const SizedBox(height: 8),
             SizedBox(
-              height: 110,
+              height: 88,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 itemCount: remoteParticipants.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 10),
+                separatorBuilder: (_, __) => const SizedBox(width: 8),
                 itemBuilder: (context, index) {
                   final participant = remoteParticipants[index];
                   final videoTrack = participant.videoTrackPublications.firstOrNull?.track as VideoTrack?;
 
                   return SizedBox(
-                    width: 140,
+                    width: 118,
                     child: VideoTrackCard(
                       participant: participant,
                       videoTrack: videoTrack,
@@ -822,6 +1162,34 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
             ),
           ],
         ],
+      ),
+    );
+  }
+
+  Widget _buildStageQuickButton({
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback onTap,
+    bool highlight = false,
+  }) {
+    return Material(
+      color: highlight
+          ? const Color(0xFF00E5FF).withValues(alpha: 0.22)
+          : Colors.black.withValues(alpha: 0.62),
+      borderRadius: BorderRadius.circular(10),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: Container(
+          padding: const EdgeInsets.all(7),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: highlight ? const Color(0xFF00E5FF).withValues(alpha: 0.7) : Colors.white24,
+            ),
+          ),
+          child: Icon(icon, color: highlight ? const Color(0xFF00E5FF) : Colors.white, size: 19),
+        ),
       ),
     );
   }
