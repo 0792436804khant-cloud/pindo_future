@@ -5,8 +5,10 @@ namespace App\Http\Controllers\Api\Teacher;
 use App\Http\Controllers\Api\Student\CohortLibraryController;
 use App\Http\Controllers\Controller;
 use App\Jobs\ProcessVideoRecordingJob;
+use App\Models\AppNotification;
 use App\Models\ClassroomSession;
 use App\Models\CohortMaterial;
+use App\Models\CohortMember;
 use App\Models\SessionRecording;
 use App\Models\StudyCohort;
 use App\Services\CacheManagerService;
@@ -73,7 +75,7 @@ class LibraryController extends Controller
             ->first();
 
         $validated = $request->validate([
-            'video_file' => 'required|file|mimetypes:video/webm,video/mp4,video/quicktime,video/x-matroska,video/ogg,application/octet-stream|max:524288',
+            'video_file' => 'required|file|mimetypes:video/webm,video/mp4,video/quicktime,video/x-matroska,video/ogg,video/x-m4v,video/3gpp,audio/webm,audio/mp4,application/x-matroska,application/octet-stream|max:524288',
             'title' => 'required|string|max:200',
             'description' => 'nullable|string',
             'cohort_id' => 'nullable|integer|exists:study_cohorts,id',
@@ -128,6 +130,7 @@ class LibraryController extends Controller
         ]);
 
         $cache->invalidateTeacher($teacher->id);
+        $this->notifyEnrolledLibraryStudents($recording, $cache);
         ProcessVideoRecordingJob::dispatch($recording->id);
 
         return response()->json([
@@ -136,6 +139,37 @@ class LibraryController extends Controller
             'recording' => $recording,
             'stream_url' => CohortLibraryController::buildSignedRecordingUrl($recording, $teacher->id),
         ], 201);
+    }
+
+    /**
+     * Immediately clear student dashboard caches and notify library subscribers.
+     */
+    protected function notifyEnrolledLibraryStudents(SessionRecording $recording, CacheManagerService $cache): void
+    {
+        if (! $recording->is_published || ! $recording->cohort_id) {
+            return;
+        }
+
+        $studentIds = CohortMember::where('cohort_id', $recording->cohort_id)
+            ->where('status', 'active')
+            ->where('library_access', true)
+            ->pluck('student_id')
+            ->unique();
+
+        foreach ($studentIds as $studentId) {
+            $cache->invalidateStudent((int) $studentId);
+            AppNotification::create([
+                'user_id' => $studentId,
+                'type' => AppNotification::TYPE_RECORDING_READY,
+                'title' => 'تسجيل حصة جديد متاح في المكتبة 🎬',
+                'body' => "تمت إضافة تسجيل \"{$recording->title}\" إلى مكتبة الفوج.",
+                'data' => [
+                    'recording_id' => $recording->id,
+                    'recording_code' => $recording->recording_code,
+                    'cohort_id' => $recording->cohort_id,
+                ],
+            ]);
+        }
     }
 
     /**
@@ -186,7 +220,7 @@ class LibraryController extends Controller
     /**
      * Publish or attach a session recording to a cohort.
      */
-    public function publishRecording(Request $request, int $cohortId): JsonResponse
+    public function publishRecording(Request $request, int $cohortId, CacheManagerService $cache): JsonResponse
     {
         $cohort = StudyCohort::where('id', $cohortId)
             ->where('teacher_id', $request->user()->id)
@@ -216,10 +250,14 @@ class LibraryController extends Controller
             'title' => $validated['title'],
             'description' => $validated['description'] ?? null,
             'video_storage_path' => $validated['video_storage_path'],
+            'save_mode' => str_starts_with($validated['video_storage_path'], 'http') ? 'external_link' : 'cloud_library',
             'duration_seconds' => $validated['duration_seconds'] ?? 0,
             'file_size_bytes' => $validated['file_size_bytes'] ?? null,
             'is_published' => $validated['is_published'] ?? true,
         ]);
+
+        $cache->invalidateTeacher((int) $request->user()->id);
+        $this->notifyEnrolledLibraryStudents($recording, $cache);
 
         return response()->json([
             'status' => 'success',
@@ -330,9 +368,68 @@ class LibraryController extends Controller
     }
 
     /**
+     * Upload a real PDF, Summary, or Exercise file into the cohort library.
+     */
+    public function uploadMaterial(Request $request, int $cohortId, CacheManagerService $cache): JsonResponse
+    {
+        $teacher = $request->user();
+        $cohort = StudyCohort::where('id', $cohortId)
+            ->where('teacher_id', $teacher->id)
+            ->first();
+
+        if (! $cohort) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Cohort not found or unauthorized.',
+            ], 404);
+        }
+
+        $validated = $request->validate([
+            'file' => 'required|file|mimes:pdf,doc,docx,ppt,pptx,png,jpg,jpeg|max:51200',
+            'title' => 'required|string|max:200',
+            'description' => 'nullable|string',
+            'file_type' => 'nullable|string|in:pdf,summary,exercise,exam',
+            'is_published' => 'nullable|boolean',
+        ]);
+
+        $file = $request->file('file');
+        $materialCode = CohortMaterial::generateUniqueMaterialCode();
+        $ext = strtolower($file->getClientOriginalExtension() ?: 'pdf');
+        $storedPath = $file->storeAs("materials/cohort_{$cohort->id}", "{$materialCode}.{$ext}", 'public');
+
+        $material = CohortMaterial::create([
+            'material_code' => $materialCode,
+            'cohort_id' => $cohort->id,
+            'teacher_id' => $teacher->id,
+            'title' => $validated['title'],
+            'description' => $validated['description'] ?? null,
+            'file_path' => $storedPath,
+            'file_type' => $validated['file_type'] ?? ($ext === 'pdf' ? 'pdf' : 'summary'),
+            'file_size_bytes' => $file->getSize(),
+            'is_published' => $request->has('is_published') ? $request->boolean('is_published') : true,
+        ]);
+
+        $studentIds = CohortMember::where('cohort_id', $cohort->id)
+            ->where('status', 'active')
+            ->where('library_access', true)
+            ->pluck('student_id')
+            ->unique();
+        foreach ($studentIds as $studentId) {
+            $cache->invalidateStudent((int) $studentId);
+        }
+        $cache->invalidateTeacher($teacher->id);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'تم رفع الملف التعليمي إلى مكتبة الفوج بنجاح.',
+            'material' => $material,
+        ], 201);
+    }
+
+    /**
      * Delete educational material.
      */
-    public function deleteMaterial(Request $request, int $id): JsonResponse
+    public function deleteMaterial(Request $request, int $id, CacheManagerService $cache): JsonResponse
     {
         $material = CohortMaterial::where('id', $id)
             ->where('teacher_id', $request->user()->id)
@@ -345,7 +442,23 @@ class LibraryController extends Controller
             ], 404);
         }
 
+        if ($material->file_path && ! str_starts_with($material->file_path, 'http') && Storage::disk('public')->exists($material->file_path)) {
+            Storage::disk('public')->delete($material->file_path);
+        }
+
+        $cohortId = $material->cohort_id;
         $material->delete();
+
+        $cache->invalidateTeacher((int) $request->user()->id);
+        if ($cohortId) {
+            $studentIds = CohortMember::where('cohort_id', $cohortId)
+                ->where('status', 'active')
+                ->pluck('student_id')
+                ->unique();
+            foreach ($studentIds as $studentId) {
+                $cache->invalidateStudent((int) $studentId);
+            }
+        }
 
         return response()->json([
             'status' => 'success',

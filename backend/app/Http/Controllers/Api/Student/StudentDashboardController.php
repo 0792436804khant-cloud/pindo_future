@@ -138,23 +138,33 @@ class StudentDashboardController extends Controller
                         })->toArray()
                     : [];
 
-                // 4. Recent Protected Recordings (Real Data)
+                // 4. Protected Recordings across Enrolled Library Cohorts (Real Data)
+                $libraryCohortIds = $activeMemberships
+                    ->filter(fn ($m) => ($m->library_access ?? true) && (! $m->ends_at || ! $m->ends_at->isPast()))
+                    ->pluck('cohort_id')
+                    ->toArray();
+
                 $recentRecordings = !empty($cohortIds)
                     ? SessionRecording::whereIn('cohort_id', $cohortIds)
                         ->where('is_published', true)
-                        ->with(['session.cohort', 'session.teacher'])
+                        ->with(['cohort:id,name,subject', 'teacher:id,name', 'session.cohort', 'session.teacher'])
                         ->latest()
-                        ->take(4)
+                        ->take(30)
                         ->get()
-                        ->map(function ($rec) {
+                        ->map(function ($rec) use ($libraryCohortIds) {
+                            $subjectName = $rec->cohort?->subject ?? $rec->session?->cohort?->subject ?? 'مادة دراسية';
+                            $teacherName = $rec->teacher?->name ?? $rec->session?->teacher?->name ?? 'الأستاذ';
                             return [
                                 'id' => $rec->id,
+                                'recording_code' => $rec->recording_code,
+                                'cohort_id' => $rec->cohort_id,
+                                'cohort_name' => $rec->cohort?->name ?? 'فوجك الدراسي',
                                 'title' => $rec->title,
-                                'subject' => $rec->session?->cohort?->subject ?? 'العلوم',
-                                'teacher_name' => $rec->session?->teacher?->name ?? 'الأستاذ',
+                                'subject' => $subjectName,
+                                'teacher_name' => $teacherName,
                                 'duration_minutes' => $rec->duration_seconds ? (int) max(1, round($rec->duration_seconds / 60)) : 0,
                                 'created_at' => $rec->created_at ? $rec->created_at->diffForHumans() : 'مؤخراً',
-                                'is_accessible' => true,
+                                'is_accessible' => in_array($rec->cohort_id, $libraryCohortIds, true),
                             ];
                         })->toArray()
                     : [];
@@ -199,6 +209,7 @@ class StudentDashboardController extends Controller
                 }
 
                 $hasActiveSub = $activeCohortsCount > 0 || $remainingCredits > 0;
+                $hasLibrarySub = ! empty($libraryCohortIds);
                 $latestEndDate = $activeMemberships->pluck('ends_at')->filter()->sortDesc()->first();
 
                 return [
@@ -211,14 +222,14 @@ class StudentDashboardController extends Controller
                     'next_session' => $nextSessionData,
                     'subscriptions' => [
                         'package_name' => $hasActiveSub
-                            ? 'باقة الأفواج النشطة والمكتبة الرقمية'
+                            ? ($hasLibrarySub ? 'باقة الأفواج النشطة والمكتبة الرقمية' : 'باقة الحصص المباشرة فقط')
                             : 'لا يوجد اشتراك نشط',
                         'remaining_credits' => (int) $remainingCredits,
                         'remaining_sessions' => $remainingCohortSessions,
                         'sessions_attended' => $sessionsAttendedTotal,
                         'sessions_quota' => $sessionsQuotaTotal,
                         'active_cohorts_count' => (int) $activeCohortsCount,
-                        'library_access' => $hasActiveSub,
+                        'library_access' => $hasLibrarySub,
                         'status' => $hasActiveSub ? 'active' : 'inactive',
                         'expires_at' => $latestEndDate?->toDateString() ?? '',
                     ],

@@ -3,8 +3,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:livekit_client/livekit_client.dart';
+import '../../../../core/network/api_client.dart';
 import '../../../../core/security/anti_piracy_shield.dart';
 import '../../../../core/security/web_security_bridge.dart';
+import '../../../auth/data/datasources/auth_local_datasource.dart';
 import '../../domain/entities/classroom_stage_mode.dart';
 import '../../services/live_session_recorder.dart';
 import '../../services/livekit_room_service.dart';
@@ -42,6 +44,7 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
   bool _isVideoFillCover = true;
   bool _isLandscapePreferred = false;
   bool _isWebManualRotated = false;
+  bool _autoRecordAttempted = false;
   final LiveSessionRecorder _recorder = LiveSessionRecorder();
   Timer? _recTicker;
   Timer? _chromeHideTimer;
@@ -55,9 +58,68 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
         DeviceOrientation.portraitUp,
       ]);
     }
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      widget.controller.joinClassroom(sessionId: widget.sessionId);
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final joined = await widget.controller.joinClassroom(sessionId: widget.sessionId);
+      if (joined && mounted) {
+        _maybeStartAutoRecording();
+      }
     });
+  }
+
+  (dynamic, dynamic) _resolveTeacherMediaTracks(ClassroomController controller) {
+    final local = controller.localParticipant;
+    if (local == null) return (null, null);
+
+    final screenVideo = controller.screenShareTrackFor(local);
+    final camVideo = controller.cameraTrackFor(local);
+    final micAudio = local.audioTrackPublications
+        .where((p) => p.source == TrackSource.microphone)
+        .firstOrNull
+        ?.track;
+
+    return (screenVideo ?? camVideo, micAudio);
+  }
+
+  Future<void> _maybeStartAutoRecording() async {
+    final controller = widget.controller;
+    if (_autoRecordAttempted || !controller.canPublish || !controller.isConnected) return;
+    if (controller.connectionDetails?.recordingEnabled != true || _recorder.isRecording) return;
+
+    _autoRecordAttempted = true;
+    await Future<void>.delayed(const Duration(milliseconds: 900));
+    if (!mounted || !controller.isConnected || _recorder.isRecording) return;
+
+    final (videoTrack, audioTrack) = _resolveTeacherMediaTracks(controller);
+    if (videoTrack == null && audioTrack == null) return;
+
+    try {
+      await _recorder.start(
+        preferScreenCapture: false,
+        includeMicAudio: true,
+        activeVideoTrack: videoTrack,
+        activeAudioTrack: audioTrack,
+      );
+      _syncRecTicker();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('🔴 بدأ التسجيل التلقائي للحصة — سيتم حفظه في مكتبة الفوج تلقائياً عند الانتهاء.'),
+            backgroundColor: Color(0xFFEF4444),
+            duration: Duration(seconds: 4),
+          ),
+        );
+      }
+    } catch (e) {
+      debugPrint('Auto recording could not start cleanly: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('ملاحظة: تعذر بدء التسجيل التلقائي على هذا المتصفح، يمكنك التسجيل يدوياً من زر التسجيل أو رفع الملف لاحقاً.'),
+            backgroundColor: Color(0xFFF59E0B),
+          ),
+        );
+      }
+    }
   }
 
   @override
@@ -163,25 +225,110 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
   }
 
   void _openRecordingModal(ClassroomController controller) {
+    final (videoTrack, audioTrack) = _resolveTeacherMediaTracks(controller);
     RecordingSaveMethodsModal.show(
       context,
       sessionId: widget.sessionId,
       sessionTitle: widget.roomTitle ?? 'حصة مباشرة',
+      initialCohortId: controller.connectionDetails?.cohortId,
+      activeVideoTrack: videoTrack,
+      activeAudioTrack: audioTrack,
       recorder: _recorder,
       isRecording: _recorder.isRecording,
       onRecordingStateChanged: _syncRecTicker,
     );
   }
 
+  Future<void> _finalizeRecordingAndLeave() async {
+    final controller = widget.controller;
+    if (_recorder.isRecording && controller.canPublish) {
+      if (mounted) {
+        showDialog(
+          context: context,
+          barrierDismissible: false,
+          builder: (_) => const AlertDialog(
+            backgroundColor: Color(0xFF0F172A),
+            content: Row(
+              children: [
+                CircularProgressIndicator(color: Color(0xFF00E5FF)),
+                SizedBox(width: 16),
+                Expanded(
+                  child: Text(
+                    'جارٍ رفع وحفظ تسجيل الحصة تلقائياً في مكتبة الفوج...',
+                    style: TextStyle(color: Colors.white, fontSize: 13),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      }
+
+      try {
+        final result = await _recorder.stop(sessionId: widget.sessionId);
+        if (result != null && result.bytes.isNotEmpty) {
+          final token = await AuthLocalDataSourceImpl().getToken();
+          if (token != null && token.isNotEmpty) {
+            final fields = <String, String>{
+              'title': widget.roomTitle ?? 'تسجيل الحصة المباشرة',
+              'duration_seconds': result.durationSeconds.toString(),
+              'save_mode': 'live_capture',
+              'is_published': '1',
+            };
+            final cohortId = controller.connectionDetails?.cohortId;
+            if (cohortId != null) {
+              fields['cohort_id'] = cohortId.toString();
+            }
+            await ApiClient().postMultipartBytes(
+              '/teacher/sessions/${widget.sessionId}/recordings/upload',
+              fileField: 'video_file',
+              bytes: result.bytes,
+              filename: result.filename,
+              fields: fields,
+              token: token,
+            );
+            if (mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('✅ تم حفظ تسجيل الحصة في مكتبة الفوج وإتاحته للتلاميذ.'),
+                  backgroundColor: Color(0xFF10B981),
+                ),
+              );
+            }
+          }
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('تعذر رفع التسجيل تلقائياً: $e'),
+              backgroundColor: const Color(0xFFEF4444),
+            ),
+          );
+        }
+      } finally {
+        if (mounted && Navigator.of(context).canPop()) {
+          Navigator.of(context).pop(); // Close progress dialog
+        }
+      }
+    }
+
+    await controller.leaveClassroom();
+    if (mounted) Navigator.of(context).pop();
+  }
+
   void _confirmLeave() {
+    final isRecordingNow = _recorder.isRecording && widget.controller.canPublish;
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: const Color(0xFF0F172A),
         title: const Text('مغادرة الحصة المباشرة؟', style: TextStyle(color: Colors.white)),
-        content: const Text(
-          'هل أنت متأكد من أنك تريد الخروج من غرفة البث المباشر؟',
-          style: TextStyle(color: Colors.white70),
+        content: Text(
+          isRecordingNow
+              ? 'التسجيل يعمل حالياً — عند المغادرة سيتم إيقاف التسجيل وحفظه تلقائياً في مكتبة الفوج للتلاميذ.'
+              : 'هل أنت متأكد من أنك تريد الخروج من غرفة البث المباشر؟',
+          style: const TextStyle(color: Colors.white70),
         ),
         actions: [
           TextButton(
@@ -192,10 +339,12 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
             style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
             onPressed: () async {
               Navigator.of(ctx).pop();
-              await widget.controller.leaveClassroom();
-              if (mounted) Navigator.of(context).pop();
+              await _finalizeRecordingAndLeave();
             },
-            child: const Text('مغادرة', style: TextStyle(color: Colors.white)),
+            child: Text(
+              isRecordingNow ? 'إنهاء وحفظ في المكتبة' : 'مغادرة',
+              style: const TextStyle(color: Colors.white),
+            ),
           ),
         ],
       ),

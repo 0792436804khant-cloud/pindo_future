@@ -25,7 +25,6 @@ import '../../../../exams/data/repositories/exam_bank_repository_impl.dart';
 import '../../../../exams/presentation/controllers/exam_bank_controller.dart';
 import '../../../../exams/presentation/screens/exam_bank_explorer_screen.dart';
 import '../../../../library/presentation/screens/protected_recording_player_screen.dart';
-import '../../../data/datasources/auth_local_datasource.dart';
 import '../../../domain/entities/user.dart';
 import '../../controllers/auth_controller.dart';
 import '../../widgets/user_account_settings_modal.dart';
@@ -197,17 +196,58 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
     );
   }
 
-  void _openProtectedRecording(int recordingId) {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => ProtectedRecordingPlayerScreen(
-          title: 'تسجيل الحصة التفاعلية المحمية',
-          description: 'حصة دراسية مباشرة تم بثها عبر Pindo Future SFU مع العلامة المائية الرقمية.',
-          streamUrl: 'https://pindofuture-production.up.railway.app/api/v1/student/recordings/$recordingId/stream',
-          watermarkText: '${widget.user.name} • ${widget.user.email}',
-        ),
+  Future<void> _openProtectedRecording(int recordingId) async {
+    if (recordingId <= 0) return;
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const Center(
+        child: CircularProgressIndicator(color: Color(0xFF00E5FF)),
       ),
     );
+
+    try {
+      final token = await AuthLocalDataSourceImpl().getToken();
+      if (token == null || token.isEmpty) {
+        throw Exception('يرجى تسجيل الدخول أولاً لمشاهدة التسجيلات المحمية.');
+      }
+
+      final res = await _apiClient.get('/student/recordings/$recordingId/stream', token: token);
+      final signedUrl = res['stream_url']?.toString() ?? '';
+      if (signedUrl.isEmpty) {
+        throw Exception(res['message']?.toString() ?? 'رابط التسجيل غير متاح حالياً.');
+      }
+
+      final recInfo = res['recording'] as Map<String, dynamic>? ?? {};
+      final watermarkInfo = res['watermark'] as Map<String, dynamic>? ?? {};
+
+      if (!mounted) return;
+      Navigator.of(context).pop(); // close loading spinner
+
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => ProtectedRecordingPlayerScreen(
+            title: recInfo['title']?.toString() ?? 'تسجيل الحصة المحمية',
+            description: recInfo['description']?.toString() ??
+                'حصة دراسية مسجلة ومحمية ببصمتك الرقمية داخل مكتبة Pindo Future.',
+            streamUrl: signedUrl,
+            watermarkText: watermarkInfo['watermark_text']?.toString() ??
+                '${widget.user.name} • ${widget.user.email}',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        Navigator.of(context).pop(); // close loading spinner
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.toString().replaceFirst('Exception: ', '')),
+            backgroundColor: const Color(0xFFEF4444),
+          ),
+        );
+      }
+    }
   }
 
   String _tabTitle(int index) {

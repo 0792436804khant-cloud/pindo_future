@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:pindo_future_mobile/core/network/api_client.dart';
+import 'package:pindo_future_mobile/features/auth/data/datasources/auth_local_datasource.dart';
 import 'package:pindo_future_mobile/features/chat/presentation/widgets/cohort_chat_room_modal.dart';
 import 'package:pindo_future_mobile/features/library/presentation/screens/protected_recording_player_screen.dart';
 
@@ -62,163 +64,134 @@ class CohortSessionHistoryView extends StatefulWidget {
 class _CohortSessionHistoryViewState extends State<CohortSessionHistoryView> {
   int _selectedFilterIndex = 0; // 0: الكل, 1: السابقة, 2: القادمة
   final Set<int> _alarmEnabledSessions = {10, 11};
+  bool _isLoadingSessions = false;
 
   static const Color _brightCyan = Color(0xFF00E5FF);
   static const Color _electricPurple = Color(0xFF7C4DFF);
   static const Color _deepIndigo = Color(0xFF070B14);
 
-  late final List<Map<String, dynamic>> _allSessions;
+  List<Map<String, dynamic>> _allSessions = [];
 
   @override
   void initState() {
     super.initState();
-    _allSessions = [
-      {
-        'index': 1,
-        'title': 'مدخل إلى الدوال العددية، النهايات، وقابلية الاشتقاق',
-        'date': '2026-09-05',
-        'time': '18:00 - 19:30',
-        'status': 'حاضر',
-        'duration': '92 دقيقة',
-        'isLive': false,
-        'isPast': true,
-        'recordingId': 101,
-      },
-      {
-        'index': 2,
-        'title': 'الاستمرارية ونظرية القيم المتوسطة وتطبيقاتها البيانية',
-        'date': '2026-09-12',
-        'time': '18:00 - 19:30',
-        'status': 'حاضر',
-        'duration': '89 دقيقة',
-        'isLive': false,
-        'isPast': true,
-        'recordingId': 102,
-      },
-      {
-        'index': 3,
-        'title': 'الدوال اللوغاريتمية النيبيرية: الخواص، المعادلات والمتراجحات',
-        'date': '2026-09-19',
-        'time': '18:00 - 19:30',
-        'status': 'غائب',
-        'duration': '0 دقيقة (مبرر)',
-        'isLive': false,
-        'isPast': true,
-        'recordingId': 103,
-      },
-      {
-        'index': 4,
-        'title': 'الدوال الأسية والتزايد المقارن ودراسة الفروع اللانهائية',
-        'date': '2026-09-26',
-        'time': '18:00 - 19:30',
-        'status': 'حاضر',
-        'duration': '94 دقيقة',
-        'isLive': false,
-        'isPast': true,
-        'recordingId': 104,
-      },
-      {
-        'index': 5,
-        'title': 'حل موضوع بكالوريا دورة 2024: مسألة شاملة في الدوال',
-        'date': '2026-10-03',
-        'time': '18:00 - 19:30',
-        'status': 'حاضر',
-        'duration': '90 دقيقة',
-        'isLive': false,
-        'isPast': true,
-        'recordingId': 105,
-      },
-      {
-        'index': 6,
-        'title': 'المتتاليات العددية: البرهان بالتراجع، الرتابة، والتقارب',
-        'date': '2026-10-10',
-        'time': '18:00 - 19:30',
-        'status': 'متأخر',
-        'duration': '72 دقيقة',
-        'isLive': false,
-        'isPast': true,
-        'recordingId': 106,
-      },
-      {
-        'index': 7,
-        'title': 'المتتاليات الحسابية والهندسية وحساب المجاميع والجداءات',
-        'date': '2026-10-17',
-        'time': '18:00 - 19:30',
-        'status': 'حاضر',
-        'duration': '91 دقيقة',
-        'isLive': false,
-        'isPast': true,
-        'recordingId': 107,
-      },
-      {
-        'index': 8,
-        'title': 'المسائل المركبة للمتتاليات والدوال في الامتحانات الرسمية',
-        'date': '2026-10-24',
-        'time': '18:00 - 19:30',
-        'status': 'حاضر',
-        'duration': '95 دقيقة',
-        'isLive': false,
-        'isPast': true,
-        'recordingId': 108,
-      },
-      {
-        'index': 9,
-        'title': 'الأعداد المركبة: الشكل الجبري، المثلثي، ودستور موافر',
-        'date': '2026-11-03',
-        'time': '18:00 - 19:30',
-        'status': 'مجدولة ⏳',
-        'duration': '90 دقيقة',
-        'isLive': false,
-        'isPast': false,
-        'recordingId': null,
-      },
-      {
-        'index': 10,
-        'title': 'التحويلات النقطية (الانسحاب، التحاكي، الدوران) وتطبيقات الهندسة',
-        'date': '2026-11-10',
-        'time': '18:00 - 19:30',
-        'status': 'قادمة ⏳',
-        'duration': 'لم تنعقد بعد',
-        'isLive': false,
-        'isPast': false,
-        'recordingId': null,
-      },
-      {
-        'index': 11,
-        'title': 'الهندسة الفضائية: الجداء السلمي ومعادلة المستوي والمستقيم',
-        'date': '2026-11-17',
-        'time': '18:00 - 19:30',
-        'status': 'قادمة ⏳',
-        'duration': 'لم تنعقد بعد',
-        'isLive': false,
-        'isPast': false,
-        'recordingId': null,
-      },
-      {
-        'index': 12,
-        'title': 'الاحتمالات الشرطية والمتغيرات العشوائية وقانون برنولي',
-        'date': '2026-11-24',
-        'time': '18:00 - 19:30',
-        'status': 'قادمة ⏳',
-        'duration': 'لم تنعقد بعد',
-        'isLive': false,
-        'isPast': false,
-        'recordingId': null,
-      },
-    ];
+    final numericCohortId = int.tryParse(widget.cohortId);
+    if (numericCohortId != null) {
+      _isLoadingSessions = true;
+      _loadRealSessions(numericCohortId);
+    } else {
+      _allSessions = _legacyPreviewFallbackSessions();
+    }
   }
 
-  void _openRecording(int recordingId, String title) {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => ProtectedRecordingPlayerScreen(
-          title: title,
-          description: 'تسجيل حصة تفاعلية محمية بالعلامة المائية الرقمية المخصصة للتلميذ: ${widget.studentName}.',
-          streamUrl: 'https://pindofuture-production.up.railway.app/api/v1/student/recordings/$recordingId/stream',
-          watermarkText: '${widget.studentName} • ${widget.studentEmail}',
-        ),
+  Future<void> _loadRealSessions(int cohortId) async {
+    try {
+      final token = await AuthLocalDataSourceImpl().getToken();
+      if (token == null || token.isEmpty) {
+        if (mounted) setState(() => _isLoadingSessions = false);
+        return;
+      }
+
+      final res = await ApiClient().get(
+        '/student/cohorts/$cohortId/sessions',
+        token: token,
+      );
+      final rawList = (res['sessions'] as List<dynamic>? ?? [])
+          .whereType<Map<String, dynamic>>()
+          .toList();
+
+      if (!mounted) return;
+      setState(() {
+        _allSessions = rawList.map((s) {
+          final dur = (s['duration_minutes'] as num?)?.toInt() ?? 90;
+          return <String, dynamic>{
+            'index': (s['session_number'] as num?)?.toInt() ?? 1,
+            'sessionId': s['session_id']?.toString() ?? widget.cohortId,
+            'title': s['title']?.toString() ?? 'حصة دراسية',
+            'date': s['date']?.toString() ?? '',
+            'time': s['time']?.toString() ?? '',
+            'status': s['status']?.toString() ?? 'قادمة',
+            'duration': '$dur دقيقة',
+            'isLive': s['is_live'] == true,
+            'isPast': s['is_past'] == true,
+            'recordingId': (s['recording_id'] as num?)?.toInt(),
+          };
+        }).toList();
+        _isLoadingSessions = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _isLoadingSessions = false);
+    }
+  }
+
+  List<Map<String, dynamic>> _legacyPreviewFallbackSessions() => [
+        {
+          'index': 1,
+          'sessionId': widget.cohortId,
+          'title': 'مدخل إلى الدوال العددية، النهايات، وقابلية الاشتقاق',
+          'date': '2026-09-05',
+          'time': '18:00 - 19:30',
+          'status': 'حاضر',
+          'duration': '92 دقيقة',
+          'isLive': false,
+          'isPast': true,
+          'recordingId': null,
+        },
+        {
+          'index': 9,
+          'sessionId': widget.cohortId,
+          'title': 'الأعداد المركبة: الشكل الجبري، المثلثي، ودستور موافر',
+          'date': '2026-11-03',
+          'time': '18:00 - 19:30',
+          'status': 'مجدولة ⏳',
+          'duration': '90 دقيقة',
+          'isLive': false,
+          'isPast': false,
+          'recordingId': null,
+        },
+      ];
+
+  Future<void> _openRecording(int recordingId, String title) async {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const Center(
+        child: CircularProgressIndicator(color: _brightCyan),
       ),
     );
+    try {
+      final token = await AuthLocalDataSourceImpl().getToken();
+      final res = await ApiClient().get('/student/recordings/$recordingId/stream', token: token);
+      final signedUrl = res['stream_url']?.toString() ?? '';
+      if (signedUrl.isEmpty) {
+        throw Exception(res['message']?.toString() ?? 'رابط التسجيل غير متاح حالياً.');
+      }
+      final watermarkInfo = res['watermark'] as Map<String, dynamic>? ?? {};
+
+      if (!mounted) return;
+      Navigator.of(context).pop();
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => ProtectedRecordingPlayerScreen(
+            title: title,
+            description: 'تسجيل حصة تفاعلية محمية ببصمة التلميذ: ${widget.studentName}.',
+            streamUrl: signedUrl,
+            watermarkText: watermarkInfo['watermark_text']?.toString() ??
+                '${widget.studentName} • ${widget.studentEmail}',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        Navigator.of(context).pop();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.toString().replaceFirst('Exception: ', '')),
+            backgroundColor: const Color(0xFFEF4444),
+          ),
+        );
+      }
+    }
   }
 
   void _toggleAlarm(int index) {
@@ -382,15 +355,36 @@ class _CohortSessionHistoryViewState extends State<CohortSessionHistoryView> {
               child: Row(
                 children: [
                   _filterButton(0, 'جميع الحصص (${_allSessions.length})'),
-                  _filterButton(1, 'الحصص السابقة والمسجلة (8)'),
-                  _filterButton(2, 'الحصص الحالية والقادمة (4)'),
+                  _filterButton(1, 'الحصص السابقة (${_allSessions.where((s) => s['isPast'] == true).length})'),
+                  _filterButton(2, 'الحالية والقادمة (${_allSessions.where((s) => s['isPast'] != true).length})'),
                 ],
               ),
             ),
             const SizedBox(height: 16),
 
             // Chronological Session Table Cards
-            ...filteredSessions.map((session) => _sessionCard(session)),
+            if (_isLoadingSessions)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 32),
+                child: Center(child: CircularProgressIndicator(color: _brightCyan)),
+              )
+            else if (filteredSessions.isEmpty)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(24),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.04),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: Colors.white10),
+                ),
+                child: const Text(
+                  'لا توجد حصص مجدولة في هذا الفلتر حالياً.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.white54, fontSize: 13),
+                ),
+              )
+            else
+              ...filteredSessions.map((session) => _sessionCard(session)),
           ],
         ),
       ),
@@ -541,7 +535,11 @@ class _CohortSessionHistoryViewState extends State<CohortSessionHistoryView> {
               width: double.infinity,
               height: 38,
               child: ElevatedButton.icon(
-                onPressed: () => widget.onJoinLiveClassroom(widget.cohortId),
+                onPressed: () => widget.onJoinLiveClassroom(
+                  (session['sessionId']?.toString().isNotEmpty == true)
+                      ? session['sessionId'].toString()
+                      : widget.cohortId,
+                ),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xFFEF4444),
                   foregroundColor: Colors.white,

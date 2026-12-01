@@ -98,6 +98,7 @@ Route::middleware(['auth:sanctum', 'teacher'])->prefix('teacher')->group(functio
     Route::delete('/recordings/{id}', [\App\Http\Controllers\Api\Teacher\LibraryController::class, 'deleteRecording'])->name('api.v1.teacher.recordings.destroy');
     Route::get('/cohorts/{id}/materials', [\App\Http\Controllers\Api\Teacher\LibraryController::class, 'getMaterials'])->name('api.v1.teacher.cohorts.materials.index');
     Route::post('/cohorts/{id}/materials', [\App\Http\Controllers\Api\Teacher\LibraryController::class, 'storeMaterial'])->name('api.v1.teacher.cohorts.materials.store');
+    Route::post('/cohorts/{id}/materials/upload', [\App\Http\Controllers\Api\Teacher\LibraryController::class, 'uploadMaterial'])->name('api.v1.teacher.cohorts.materials.upload');
     Route::delete('/materials/{id}', [\App\Http\Controllers\Api\Teacher\LibraryController::class, 'deleteMaterial'])->name('api.v1.teacher.materials.destroy');
 
     // Teacher Accreditation & Verification Badge
@@ -128,6 +129,7 @@ Route::middleware('auth:sanctum')->prefix('sessions/{sessionId}')->group(functio
 
 // Signed Media Streaming Endpoint (Verified via HMAC signature + TTL)
 Route::get('/media/recordings/{recordingCode}/stream', [\App\Http\Controllers\Api\Student\CohortLibraryController::class, 'serveSignedStream'])->name('api.v1.media.recordings.stream');
+Route::get('/media/materials/{materialCode}/view', [\App\Http\Controllers\Api\Student\CohortLibraryController::class, 'serveSignedMaterial'])->name('api.v1.media.materials.view');
 
 // Phase 5: Public Teacher Showcase, Deep Links & Course Discovery
 Route::get('/teachers', [TeacherPublicController::class, 'index'])->name('api.v1.teachers.index');
@@ -162,6 +164,7 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // Phase 3: Student Protected Library Access (Recordings & Materials)
     Route::get('/student/cohorts/{id}/library', [\App\Http\Controllers\Api\Student\CohortLibraryController::class, 'index'])->name('api.v1.student.cohorts.library.index');
+    Route::get('/student/cohorts/{id}/sessions', [\App\Http\Controllers\Api\Student\CohortLibraryController::class, 'sessions'])->name('api.v1.student.cohorts.sessions.index');
     Route::get('/student/recordings/{id}/stream', [\App\Http\Controllers\Api\Student\CohortLibraryController::class, 'streamRecording'])->name('api.v1.student.recordings.stream');
     Route::get('/student/materials/{id}/access', [\App\Http\Controllers\Api\Student\CohortLibraryController::class, 'downloadMaterial'])->name('api.v1.student.materials.access');
 

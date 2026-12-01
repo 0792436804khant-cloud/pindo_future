@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:js_interop';
+import 'dart:js_interop_unsafe';
 import 'dart:typed_data';
 import 'package:web/web.dart' as web;
 import 'live_session_recorder_types.dart';
@@ -7,10 +8,11 @@ import 'live_session_recorder_types.dart';
 class LiveSessionRecorder {
   web.MediaRecorder? _recorder;
   final List<web.MediaStream> _ownedStreams = [];
+  final List<web.MediaStreamTrack> _clonedTracks = [];
   final List<web.Blob> _chunks = [];
   DateTime? _startedAt;
   Completer<LiveRecordingResult?>? _stopCompleter;
-  String _activeMimeType = 'video/webm';
+  String _activeMimeType = 'video/mp4';
   String _pendingSessionId = 'session';
 
   bool get isSupported => true;
@@ -20,11 +22,13 @@ class LiveSessionRecorder {
       _startedAt == null ? 0 : DateTime.now().difference(_startedAt!).inSeconds;
 
   String _pickBestMimeType() {
+    // Prefer MP4/H264 when supported so recordings play seamlessly on both iPhone Safari and Chrome/Android
     const candidates = [
-      'video/webm;codecs=vp9,opus',
+      'video/mp4;codecs=avc1,mp4a.40.2',
+      'video/mp4',
+      'video/webm;codecs=h264,opus',
       'video/webm;codecs=vp8,opus',
       'video/webm',
-      'video/mp4',
     ];
     for (final candidate in candidates) {
       try {
@@ -36,7 +40,40 @@ class LiveSessionRecorder {
     return 'video/webm';
   }
 
-  Future<void> start({bool preferScreenCapture = true, bool includeMicAudio = true}) async {
+  bool _canUseDisplayCapture() {
+    try {
+      final ua = web.window.navigator.userAgent.toLowerCase();
+      final isMobile = ua.contains('iphone') || ua.contains('ipad') || ua.contains('android');
+      if (isMobile) return false;
+      final mediaDevices = web.window.navigator.mediaDevices;
+      return (mediaDevices as JSObject).hasProperty('getDisplayMedia'.toJS).toDart;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  web.MediaStreamTrack? _cloneJsTrack(dynamic livekitTrack) {
+    if (livekitTrack == null) return null;
+    try {
+      final webrtcTrack = livekitTrack.mediaStreamTrack;
+      if (webrtcTrack == null) return null;
+      final rawJsTrack = (webrtcTrack as dynamic).jsTrack;
+      if (rawJsTrack != null) {
+        final trackObj = rawJsTrack as web.MediaStreamTrack;
+        final cloned = trackObj.clone();
+        _clonedTracks.add(cloned);
+        return cloned;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<void> start({
+    bool preferScreenCapture = true,
+    bool includeMicAudio = true,
+    dynamic activeVideoTrack,
+    dynamic activeAudioTrack,
+  }) async {
     if (isRecording) return;
     _cleanupStreams();
     _chunks.clear();
@@ -44,49 +81,72 @@ class LiveSessionRecorder {
     final mediaDevices = web.window.navigator.mediaDevices;
     final web.MediaStream combinedStream = web.MediaStream();
 
-    if (preferScreenCapture) {
-      final videoConstraints = <String, Object>{
-        'width': {'ideal': 1920},
-        'height': {'ideal': 1080},
-        'frameRate': {'ideal': 60, 'max': 60},
-      }.jsify();
-
-      final displayOptions = web.DisplayMediaStreamOptions(
-        video: videoConstraints ?? true.toJS,
-        audio: true.toJS,
-      );
-      final screenStream = await mediaDevices.getDisplayMedia(displayOptions).toDart;
-      _ownedStreams.add(screenStream);
-      for (final track in screenStream.getTracks().toDart) {
-        combinedStream.addTrack(track);
-      }
-    } else {
-      final camConstraints = <String, Object>{
-        'width': {'ideal': 1920},
-        'height': {'ideal': 1080},
-        'frameRate': {'ideal': 60},
-      }.jsify();
-      final camStream = await mediaDevices
-          .getUserMedia(web.MediaStreamConstraints(video: camConstraints ?? true.toJS))
-          .toDart;
-      _ownedStreams.add(camStream);
-      for (final track in camStream.getVideoTracks().toDart) {
-        combinedStream.addTrack(track);
-      }
-    }
-
-    if (includeMicAudio) {
+    // 1. Desktop Screen Capture if requested & supported
+    if (preferScreenCapture && _canUseDisplayCapture()) {
       try {
-        final micStream = await mediaDevices
-            .getUserMedia(web.MediaStreamConstraints(audio: true.toJS))
-            .toDart;
-        _ownedStreams.add(micStream);
-        for (final track in micStream.getAudioTracks().toDart) {
+        final videoConstraints = <String, Object>{
+          'width': {'ideal': 1280},
+          'height': {'ideal': 720},
+          'frameRate': {'ideal': 30, 'max': 30},
+        }.jsify();
+
+        final displayOptions = web.DisplayMediaStreamOptions(
+          video: videoConstraints ?? true.toJS,
+          audio: true.toJS,
+        );
+        final screenStream = await mediaDevices.getDisplayMedia(displayOptions).toDart;
+        _ownedStreams.add(screenStream);
+        for (final track in screenStream.getTracks().toDart) {
           combinedStream.addTrack(track);
         }
       } catch (_) {
-        // Proceed even if mic capture was unavailable or muted
+        // User declined screen picker or unsupported -> fall back cleanly to active camera track
       }
+    }
+
+    // 2. Clone active LiveKit video track (safe on iPhone Safari & avoids hardware camera contention)
+    if (combinedStream.getVideoTracks().toDart.isEmpty) {
+      final clonedVideo = _cloneJsTrack(activeVideoTrack);
+      if (clonedVideo != null) {
+        combinedStream.addTrack(clonedVideo);
+      } else {
+        try {
+          final camConstraints = <String, Object>{
+            'width': {'ideal': 1280},
+            'height': {'ideal': 720},
+            'frameRate': {'ideal': 30},
+          }.jsify();
+          final camStream = await mediaDevices
+              .getUserMedia(web.MediaStreamConstraints(video: camConstraints ?? true.toJS))
+              .toDart;
+          _ownedStreams.add(camStream);
+          for (final track in camStream.getVideoTracks().toDart) {
+            combinedStream.addTrack(track);
+          }
+        } catch (_) {}
+      }
+    }
+
+    // 3. Attach microphone audio (cloned from LiveKit mic track first, fallback to getUserMedia)
+    if (includeMicAudio && combinedStream.getAudioTracks().toDart.isEmpty) {
+      final clonedAudio = _cloneJsTrack(activeAudioTrack);
+      if (clonedAudio != null) {
+        combinedStream.addTrack(clonedAudio);
+      } else {
+        try {
+          final micStream = await mediaDevices
+              .getUserMedia(web.MediaStreamConstraints(audio: true.toJS))
+              .toDart;
+          _ownedStreams.add(micStream);
+          for (final track in micStream.getAudioTracks().toDart) {
+            combinedStream.addTrack(track);
+          }
+        } catch (_) {}
+      }
+    }
+
+    if (combinedStream.getTracks().toDart.isEmpty) {
+      throw UnsupportedError('تعذر العثور على مصدر كاميرا أو صوت نشط للتسجيل.');
     }
 
     _activeMimeType = _pickBestMimeType();
@@ -94,8 +154,8 @@ class LiveSessionRecorder {
       combinedStream,
       web.MediaRecorderOptions(
         mimeType: _activeMimeType,
-        videoBitsPerSecond: 6000000,
-        audioBitsPerSecond: 192000,
+        videoBitsPerSecond: 2200000,
+        audioBitsPerSecond: 128000,
       ),
     );
 
@@ -117,7 +177,7 @@ class LiveSessionRecorder {
 
     _recorder = recorder;
     _startedAt = DateTime.now();
-    recorder.start(1000); // Emit 1-second media chunks reliably
+    recorder.start(1000);
   }
 
   Future<void> _finalizeStop() async {
@@ -182,9 +242,18 @@ class LiveSessionRecorder {
   }
 
   void _cleanupStreams() {
+    for (final track in _clonedTracks) {
+      try {
+        track.stop();
+      } catch (_) {}
+    }
+    _clonedTracks.clear();
+
     for (final stream in _ownedStreams) {
       for (final track in stream.getTracks().toDart) {
-        track.stop();
+        try {
+          track.stop();
+        } catch (_) {}
       }
     }
     _ownedStreams.clear();

@@ -58,7 +58,7 @@ class ProcessVideoRecordingJob implements ShouldQueue
 
         $cache->invalidateTeacher((int) $recording->teacher_id);
 
-        if ($recording->is_published && $recording->cohort_id) {
+        if ($recording->cohort_id) {
             $studentIds = CohortMember::where('cohort_id', $recording->cohort_id)
                 ->where('status', 'active')
                 ->pluck('student_id')
@@ -66,17 +66,6 @@ class ProcessVideoRecordingJob implements ShouldQueue
 
             foreach ($studentIds as $studentId) {
                 $cache->invalidateStudent((int) $studentId);
-                AppNotification::create([
-                    'user_id' => $studentId,
-                    'type' => AppNotification::TYPE_RECORDING_READY,
-                    'title' => 'تسجيل حصة جديد متاح في المكتبة',
-                    'body' => "تمت إضافة تسجيل \"{$recording->title}\" إلى مكتبة الفوج.",
-                    'data' => [
-                        'recording_id' => $recording->id,
-                        'recording_code' => $recording->recording_code,
-                        'cohort_id' => $recording->cohort_id,
-                    ],
-                ]);
             }
         }
 

@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pindo_future_mobile/core/security/anti_piracy_shield.dart';
+import 'package:pindo_future_mobile/features/classroom/data/models/room_connection_details_model.dart';
 import 'package:pindo_future_mobile/features/classroom/presentation/widgets/classroom_controls_bar.dart';
 import 'package:pindo_future_mobile/features/classroom/services/livekit_room_service.dart';
+import 'package:pindo_future_mobile/features/library/presentation/screens/protected_recording_player_screen.dart';
 
 void main() {
   group('Live Classroom Role Separation, Fullscreen, Audio & Anti-Piracy Tests', () {
@@ -142,6 +144,47 @@ void main() {
 
       expect(find.text('LIVE_VIDEO_STREAM'), findsNothing);
       expect(find.byIcon(Icons.lock_rounded), findsOneWidget);
+    });
+
+    test('RoomConnectionDetailsModel parses cohort_id and recording_enabled for auto-recording', () {
+      final model = RoomConnectionDetailsModel.fromJson({
+        'server_url': 'wss://livekit.example.com',
+        'token': 'jwt_abc',
+        'session': {
+          'session_id': 'SES_123',
+          'cohort_id': 42,
+          'recording_enabled': true,
+        },
+        'participant': {
+          'role': 'teacher',
+          'identity': 'teacher_7',
+          'can_publish': true,
+          'can_subscribe': true,
+          'expires_in': 21600,
+        },
+      });
+
+      expect(model.sessionId, 'SES_123');
+      expect(model.cohortId, 42);
+      expect(model.recordingEnabled, isTrue);
+    });
+
+    testWidgets('ProtectedRecordingPlayerScreen uses real playback controls and removes fake static timer', (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: ProtectedRecordingPlayerScreen(
+            title: 'درس الدوال الأسية',
+            streamUrl: 'https://pindofuture-production.up.railway.app/api/v1/media/recordings/REC_ABC/stream?uid=1&expires=9999999999&sig=abc',
+            watermarkText: 'أحمد • STU-1',
+          ),
+        ),
+      );
+
+      expect(find.text('درس الدوال الأسية'), findsOneWidget);
+      expect(find.text('23:45 / 90:00'), findsNothing);
+      expect(find.text('00:00 / 00:00'), findsOneWidget);
+      expect(find.text('1.0x'), findsOneWidget);
+      expect(find.byIcon(Icons.fullscreen_rounded), findsOneWidget);
     });
   });
 }

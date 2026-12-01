@@ -275,4 +275,79 @@ class EducationalLibraryTest extends TestCase
 
         \Illuminate\Support\Facades\Storage::disk('public')->assertMissing($storedPath);
     }
+
+    public function test_live_only_student_blocked_from_library_while_library_subscriber_gets_immediate_access_and_real_materials(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('public');
+
+        // Enroll student in live_only mode (library_access = false)
+        $membership = CohortMember::create([
+            'cohort_id' => $this->cohort->id,
+            'student_id' => $this->student->id,
+            'status' => 'active',
+            'live_access' => true,
+            'library_access' => false,
+            'joined_at' => now(),
+        ]);
+
+        // Warm student dashboard cache before upload
+        $this->actingAs($this->student)->getJson('/api/v1/student/dashboard')->assertStatus(200);
+
+        // Teacher uploads a live recording
+        $videoFile = \Illuminate\Http\UploadedFile::fake()->create('lesson.mp4', 100, 'video/mp4');
+        $uploadRec = $this->actingAs($this->teacher)
+            ->post("/api/v1/teacher/sessions/{$this->session->session_id}/recordings/upload", [
+                'video_file' => $videoFile,
+                'title' => 'حصة مسجلة فورية',
+                'cohort_id' => $this->cohort->id,
+                'duration_seconds' => 120,
+                'save_mode' => 'live_capture',
+            ]);
+        $uploadRec->assertStatus(201);
+        $recId = $uploadRec->json('recording.id');
+
+        // Teacher uploads a real PDF material
+        $pdfFile = \Illuminate\Http\UploadedFile::fake()->createWithContent('summary.pdf', '%PDF-1.4 fake summary');
+        $uploadMat = $this->actingAs($this->teacher)
+            ->post("/api/v1/teacher/cohorts/{$this->cohort->id}/materials/upload", [
+                'file' => $pdfFile,
+                'title' => 'ملخص الأعداد المركبة PDF',
+                'file_type' => 'pdf',
+            ]);
+        $uploadMat->assertStatus(201);
+        $matId = $uploadMat->json('material.id');
+
+        // live_only student gets 403 requires_library_upgrade
+        $this->actingAs($this->student)
+            ->getJson("/api/v1/student/recordings/{$recId}/stream")
+            ->assertStatus(403)
+            ->assertJsonPath('requires_library_upgrade', true);
+
+        // Upgrade student to include library_access = true
+        $membership->update(['library_access' => true]);
+
+        // Student dashboard immediately reflects new recording (cache invalidated on upload!)
+        $dash = $this->actingAs($this->student)
+            ->getJson('/api/v1/student/dashboard')
+            ->assertStatus(200);
+        $dash->assertJsonPath('data.subscriptions.library_access', true);
+        $dash->assertJsonPath('data.recent_recordings.0.id', $recId);
+        $dash->assertJsonPath('data.recent_recordings.0.is_accessible', true);
+
+        // Real cohort sessions endpoint returns linked recording_id
+        $this->actingAs($this->student)
+            ->getJson("/api/v1/student/cohorts/{$this->cohort->id}/sessions")
+            ->assertStatus(200)
+            ->assertJsonPath('has_library_access', true)
+            ->assertJsonPath('sessions.0.recording_id', $recId);
+
+        // Material access returns real local signed URL (NOT cdn.pindofuture.com) and streams inline
+        $matAccess = $this->actingAs($this->student)
+            ->getJson("/api/v1/student/materials/{$matId}/access")
+            ->assertStatus(200);
+        $matUrl = $matAccess->json('download_url');
+        $this->assertStringContainsString('/api/v1/media/materials/', $matUrl);
+        $matQuery = parse_url($matUrl, PHP_URL_PATH) . '?' . parse_url($matUrl, PHP_URL_QUERY);
+        $this->get($matQuery)->assertStatus(200);
+    }
 }

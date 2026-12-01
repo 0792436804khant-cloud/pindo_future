@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../../core/widgets/glassmorphism.dart';
 import '../controllers/library_controller.dart';
+import 'protected_material_viewer_screen.dart';
 import 'protected_recording_player_screen.dart';
 
 class CohortLibraryScreen extends StatefulWidget {
@@ -320,14 +321,15 @@ class _CohortLibraryScreenState extends State<CohortLibraryScreen>
                 ),
                 IconButton(
                   icon: Icon(
-                    canAccess ? Icons.download_rounded : Icons.lock_outline,
+                    canAccess ? Icons.visibility_rounded : Icons.lock_outline,
                     color: canAccess ? const Color(0xFF00D26A) : Colors.white38,
                   ),
+                  tooltip: canAccess ? 'عرض الملف داخل المشغل المحمي' : 'مقفل',
                   onPressed: () async {
                     if (!canAccess) {
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(
-                          content: Text('الاشتراك في الفوج مطلوب لتحميل الملفات والملخصات.'),
+                          content: Text('الاشتراك في باقة المكتبة مطلوب لعرض الملفات والملخصات.'),
                           backgroundColor: Colors.amber,
                         ),
                       );
@@ -343,10 +345,21 @@ class _CohortLibraryScreenState extends State<CohortLibraryScreen>
                     );
 
                     if (downloadUrl != null && context.mounted) {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => ProtectedMaterialViewerScreen(
+                            title: mat.title,
+                            materialUrl: downloadUrl,
+                            fileType: mat.fileType,
+                            watermarkText: widget.cohortName,
+                          ),
+                        ),
+                      );
+                    } else if (context.mounted && widget.controller.errorMessage != null) {
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
-                          content: Text('تم إنشاء رابط التحميل المباشر الآمن: ${mat.title}'),
-                          backgroundColor: const Color(0xFF00D26A),
+                          content: Text(widget.controller.errorMessage!),
+                          backgroundColor: const Color(0xFFEF4444),
                         ),
                       );
                     }

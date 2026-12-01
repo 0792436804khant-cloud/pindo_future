@@ -318,6 +318,9 @@ class TodayScheduleItem {
 
 class RecentRecordingItem {
   final int id;
+  final String recordingCode;
+  final int? cohortId;
+  final String cohortName;
   final String title;
   final String subject;
   final String teacherName;
@@ -327,6 +330,9 @@ class RecentRecordingItem {
 
   const RecentRecordingItem({
     required this.id,
+    this.recordingCode = '',
+    this.cohortId,
+    this.cohortName = 'فوجك الدراسي',
     required this.title,
     required this.subject,
     required this.teacherName,
@@ -337,12 +343,15 @@ class RecentRecordingItem {
 
   factory RecentRecordingItem.fromJson(Map<String, dynamic> json) {
     return RecentRecordingItem(
-      id: json['id'] as int? ?? 0,
-      title: json['title'] as String? ?? '',
-      subject: json['subject'] as String? ?? '',
-      teacherName: json['teacher_name'] as String? ?? '',
-      durationMinutes: json['duration_minutes'] as int? ?? 0,
-      createdAt: json['created_at'] as String? ?? '',
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      recordingCode: json['recording_code']?.toString() ?? '',
+      cohortId: (json['cohort_id'] as num?)?.toInt(),
+      cohortName: json['cohort_name']?.toString() ?? 'فوجك الدراسي',
+      title: json['title']?.toString() ?? '',
+      subject: json['subject']?.toString() ?? '',
+      teacherName: json['teacher_name']?.toString() ?? '',
+      durationMinutes: (json['duration_minutes'] as num?)?.toInt() ?? 0,
+      createdAt: json['created_at']?.toString() ?? '',
       isAccessible: json['is_accessible'] as bool? ?? true,
     );
   }

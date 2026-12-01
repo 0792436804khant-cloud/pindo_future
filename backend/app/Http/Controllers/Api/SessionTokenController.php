@@ -238,9 +238,11 @@ class SessionTokenController extends Controller
             'token' => $tokenData['token'],
             'session' => [
                 'session_id' => $session->session_id,
+                'cohort_id' => $session->cohort_id,
                 'title' => $session->title,
                 'status' => $session->status,
                 'max_participants' => $session->max_participants,
+                'recording_enabled' => (bool) ($session->settings['recording_enabled'] ?? false),
             ],
             'participant' => [
                 'identity' => $tokenData['identity'],

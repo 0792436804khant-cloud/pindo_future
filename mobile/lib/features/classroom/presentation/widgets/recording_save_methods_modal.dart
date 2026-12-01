@@ -9,6 +9,9 @@ import '../../services/live_session_recorder.dart';
 class RecordingSaveMethodsModal extends StatefulWidget {
   final String sessionId;
   final String sessionTitle;
+  final int? initialCohortId;
+  final dynamic activeVideoTrack;
+  final dynamic activeAudioTrack;
   final LiveSessionRecorder recorder;
   final bool isRecording;
   final VoidCallback onRecordingStateChanged;
@@ -17,6 +20,9 @@ class RecordingSaveMethodsModal extends StatefulWidget {
     super.key,
     required this.sessionId,
     required this.sessionTitle,
+    this.initialCohortId,
+    this.activeVideoTrack,
+    this.activeAudioTrack,
     required this.recorder,
     required this.isRecording,
     required this.onRecordingStateChanged,
@@ -26,6 +32,9 @@ class RecordingSaveMethodsModal extends StatefulWidget {
     BuildContext context, {
     required String sessionId,
     required String sessionTitle,
+    int? initialCohortId,
+    dynamic activeVideoTrack,
+    dynamic activeAudioTrack,
     required LiveSessionRecorder recorder,
     required bool isRecording,
     required VoidCallback onRecordingStateChanged,
@@ -37,6 +46,9 @@ class RecordingSaveMethodsModal extends StatefulWidget {
       builder: (_) => RecordingSaveMethodsModal(
         sessionId: sessionId,
         sessionTitle: sessionTitle,
+        initialCohortId: initialCohortId,
+        activeVideoTrack: activeVideoTrack,
+        activeAudioTrack: activeAudioTrack,
         recorder: recorder,
         isRecording: isRecording,
         onRecordingStateChanged: onRecordingStateChanged,
@@ -54,7 +66,7 @@ class _RecordingSaveMethodsModalState extends State<RecordingSaveMethodsModal> {
 
   bool _isLoadingData = true;
   bool _isUploading = false;
-  bool _captureScreenForRec = true;
+  bool _captureScreenForRec = false;
   String? _statusMessage;
 
   List<Map<String, dynamic>> _cohorts = [];
@@ -70,6 +82,7 @@ class _RecordingSaveMethodsModalState extends State<RecordingSaveMethodsModal> {
   void initState() {
     super.initState();
     _titleController.text = 'تسجيل ${widget.sessionTitle}';
+    _selectedCohortId = widget.initialCohortId;
     _loadCohortsAndRecordings();
   }
 
@@ -98,10 +111,18 @@ class _RecordingSaveMethodsModalState extends State<RecordingSaveMethodsModal> {
           .whereType<Map<String, dynamic>>()
           .toList();
 
+      int? resolvedCohortId = _selectedCohortId;
+      if (widget.initialCohortId != null &&
+          cohortsList.any((c) => (c['id'] as num?)?.toInt() == widget.initialCohortId)) {
+        resolvedCohortId = widget.initialCohortId;
+      } else if (resolvedCohortId == null && cohortsList.isNotEmpty) {
+        resolvedCohortId = (cohortsList.first['id'] as num?)?.toInt();
+      }
+
       setState(() {
         _cohorts = cohortsList;
         _savedRecordings = recList;
-        _selectedCohortId ??= cohortsList.isNotEmpty ? (cohortsList.first['id'] as num?)?.toInt() : null;
+        _selectedCohortId = resolvedCohortId;
         _isLoadingData = false;
       });
     } catch (_) {
@@ -114,13 +135,15 @@ class _RecordingSaveMethodsModalState extends State<RecordingSaveMethodsModal> {
       await widget.recorder.start(
         preferScreenCapture: _captureScreenForRec,
         includeMicAudio: true,
+        activeVideoTrack: widget.activeVideoTrack,
+        activeAudioTrack: widget.activeAudioTrack,
       );
       widget.onRecordingStateChanged();
       if (mounted) {
         Navigator.of(context).pop();
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('بدأ التسجيل المباشر بجودة عالية (REC 🔴) — اضغط زر التسجيل عند الانتهاء لحفظه.'),
+            content: Text('بدأ التسجيل المباشر بجودة عالية (REC 🔴) — سيتم حفظه في المكتبة عند الإيقاف أو الخروج.'),
             backgroundColor: Color(0xFFEF4444),
           ),
         );
@@ -424,8 +447,8 @@ class _RecordingSaveMethodsModalState extends State<RecordingSaveMethodsModal> {
                   if (!isRecordingNow && _pendingCapturedResult == null) ...[
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
-                      activeColor: _brightCyan,
-                      title: const Text('تسجيل الشاشة + الصوت (بدل الكاميرا فقط)', style: TextStyle(color: Colors.white70, fontSize: 12)),
+                      activeThumbColor: _brightCyan,
+                      title: const Text('تسجيل الشاشة + الصوت (متاح على الحاسوب، ويسجل الكاميرا تلقائياً على الهاتف)', style: TextStyle(color: Colors.white70, fontSize: 12)),
                       value: _captureScreenForRec,
                       onChanged: (v) => setState(() => _captureScreenForRec = v),
                     ),

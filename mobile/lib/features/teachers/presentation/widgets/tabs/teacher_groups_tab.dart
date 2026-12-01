@@ -3,6 +3,7 @@ import 'package:pindo_future_mobile/features/teachers/data/models/teacher_dashbo
 import '../modals/create_cohort_modal.dart';
 import '../modals/attendance_excel_sheet_modal.dart';
 import '../modals/cohort_members_modal.dart';
+import '../modals/teacher_cohort_library_modal.dart';
 import 'package:pindo_future_mobile/features/chat/presentation/widgets/cohort_chat_room_modal.dart';
 import 'package:pindo_future_mobile/features/chat/presentation/widgets/cohort_chats_hub_modal.dart';
 
@@ -407,6 +408,31 @@ class _TeacherGroupsTabState extends State<TeacherGroupsTab> {
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: () async {
+                await TeacherCohortLibraryModal.show(
+                  context,
+                  cohortId: cohort.id,
+                  cohortName: cohort.name,
+                );
+                widget.onRefresh?.call();
+              },
+              icon: const Icon(Icons.video_library_rounded, size: 17, color: Color(0xFFEC4899)),
+              label: const Text(
+                'مكتبة الفوج والتسجيلات والملخصات 📚',
+                style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12.5),
+              ),
+              style: OutlinedButton.styleFrom(
+                side: BorderSide(color: const Color(0xFFEC4899).withValues(alpha: 0.7)),
+                backgroundColor: const Color(0xFFEC4899).withValues(alpha: 0.08),
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+            ),
           ),
         ],
       ),

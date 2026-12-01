@@ -3,20 +3,22 @@
 namespace App\Http\Controllers\Api\Student;
 
 use App\Http\Controllers\Controller;
+use App\Models\ClassroomAttendance;
+use App\Models\ClassroomSession;
 use App\Models\CohortMaterial;
 use App\Models\CohortMember;
+use App\Models\Role;
 use App\Models\SessionRecording;
 use App\Models\StudyCohort;
+use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Facades\URL;
-use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\Response;
 
 class CohortLibraryController extends Controller
 {
-    public static function buildSignedRecordingUrl(SessionRecording $recording, int $userId, int $hours = 3): string
+    public static function buildSignedRecordingUrl(SessionRecording $recording, int $userId, int $hours = 2): string
     {
         if ($recording->isExternalUrl()) {
             return $recording->video_storage_path;
@@ -31,6 +33,49 @@ class CohortLibraryController extends Controller
 
         return url("/api/v1/media/recordings/{$recording->recording_code}/stream?uid={$userId}&expires={$expires}&sig={$sig}");
     }
+
+    public static function buildSignedMaterialUrl(CohortMaterial $material, int $userId, int $hours = 2): string
+    {
+        if ($material->file_path && (str_starts_with($material->file_path, 'http://') || str_starts_with($material->file_path, 'https://'))) {
+            return $material->file_path;
+        }
+
+        $expires = now()->addHours($hours)->timestamp;
+        $sig = hash_hmac(
+            'sha256',
+            "mat:{$material->material_code}:{$userId}:{$expires}",
+            config('app.key')
+        );
+
+        return url("/api/v1/media/materials/{$material->material_code}/view?uid={$userId}&expires={$expires}&sig={$sig}");
+    }
+
+    protected function resolveLibraryAccess(?int $cohortId, int $userId): array
+    {
+        if (! $cohortId) {
+            return ['member' => null, 'has_access' => false, 'reason' => 'not_subscribed'];
+        }
+
+        $member = CohortMember::where('cohort_id', $cohortId)
+            ->where('student_id', $userId)
+            ->where('status', 'active')
+            ->first();
+
+        if (! $member) {
+            return ['member' => null, 'has_access' => false, 'reason' => 'not_subscribed'];
+        }
+
+        if ($member->ends_at && $member->ends_at->isPast()) {
+            return ['member' => $member, 'has_access' => false, 'reason' => 'expired'];
+        }
+
+        if ($member->library_access === false) {
+            return ['member' => $member, 'has_access' => false, 'reason' => 'no_library_package'];
+        }
+
+        return ['member' => $member, 'has_access' => true, 'reason' => 'ok'];
+    }
+
     /**
      * View cohort educational library (recordings, summaries, exercises).
      */
@@ -48,10 +93,8 @@ class CohortLibraryController extends Controller
             ], 404);
         }
 
-        $isSubscribed = CohortMember::where('cohort_id', $cohort->id)
-            ->where('student_id', $student->id)
-            ->where('status', 'active')
-            ->exists();
+        $access = $this->resolveLibraryAccess($cohort->id, $student->id);
+        $isSubscribed = $access['has_access'];
 
         $recordings = SessionRecording::where('cohort_id', $cohort->id)
             ->published()
@@ -65,7 +108,7 @@ class CohortLibraryController extends Controller
                     'description' => $rec->description,
                     'duration_seconds' => $rec->duration_seconds,
                     'views_count' => $rec->views_count,
-                    'created_at' => $rec->created_at->toIso8601String(),
+                    'created_at' => $rec->created_at?->toIso8601String(),
                     'is_accessible' => $isSubscribed,
                 ];
             });
@@ -83,7 +126,7 @@ class CohortLibraryController extends Controller
                     'file_type' => $mat->file_type,
                     'file_size_bytes' => $mat->file_size_bytes,
                     'downloads_count' => $mat->downloads_count,
-                    'created_at' => $mat->created_at->toIso8601String(),
+                    'created_at' => $mat->created_at?->toIso8601String(),
                     'is_accessible' => $isSubscribed,
                 ];
             });
@@ -100,10 +143,85 @@ class CohortLibraryController extends Controller
             ],
             'is_subscribed' => $isSubscribed,
             'requires_subscription' => ! $isSubscribed,
+            'access_reason' => $access['reason'],
             'recordings_count' => $recordings->count(),
             'materials_count' => $materials->count(),
             'recordings' => $recordings,
             'materials' => $materials,
+        ]);
+    }
+
+    /**
+     * Real cohort session history, attendance status, and linked recording IDs for the student.
+     */
+    public function sessions(Request $request, int $cohortId): JsonResponse
+    {
+        $student = $request->user();
+        $cohort = StudyCohort::with('teacher:id,name')->find($cohortId);
+
+        if (! $cohort) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Study cohort not found.',
+            ], 404);
+        }
+
+        $access = $this->resolveLibraryAccess($cohort->id, $student->id);
+        $hasLibrary = $access['has_access'];
+
+        $sessions = ClassroomSession::where('cohort_id', $cohort->id)
+            ->where('status', '!=', ClassroomSession::STATUS_CANCELLED)
+            ->orderBy('scheduled_at', 'desc')
+            ->get();
+
+        $sessionIds = $sessions->pluck('id')->all();
+        $recordingsBySession = SessionRecording::where('cohort_id', $cohort->id)
+            ->published()
+            ->get()
+            ->keyBy('classroom_session_id');
+
+        $attendanceBySession = ClassroomAttendance::where('user_id', $student->id)
+            ->whereIn('classroom_session_id', $sessionIds)
+            ->get()
+            ->keyBy('classroom_session_id');
+
+        $now = now();
+        $items = $sessions->map(function (ClassroomSession $session, int $idx) use ($recordingsBySession, $attendanceBySession, $hasLibrary, $now) {
+            $rec = $recordingsBySession->get($session->id);
+            $att = $attendanceBySession->get($session->id);
+            $isLive = $session->isEffectivelyLive($now);
+            $isPast = $session->status === ClassroomSession::STATUS_ENDED
+                || ($session->scheduled_at && $session->scheduled_at->isPast() && ! $isLive);
+
+            $attStatus = match ($att?->status) {
+                'present' => 'حاضر',
+                'late' => 'متأخر',
+                'absent' => 'غائب',
+                'excused' => 'مبرر',
+                default => $isLive ? 'مباشر الآن 🔴' : ($isPast ? 'منتهية' : 'قادمة ⏳'),
+            };
+
+            return [
+                'id' => $session->id,
+                'session_id' => $session->session_id,
+                'session_number' => $session->session_number ?? ($idx + 1),
+                'title' => $session->title,
+                'date' => $session->scheduled_at?->format('Y-m-d') ?? $session->created_at?->format('Y-m-d'),
+                'time' => $session->scheduled_at?->format('H:i') ?? '18:00',
+                'duration_minutes' => $session->getDurationMinutes(),
+                'status' => $attStatus,
+                'is_live' => $isLive,
+                'is_past' => $isPast,
+                'recording_id' => ($rec && $hasLibrary) ? $rec->id : null,
+                'has_recording' => $rec !== null,
+            ];
+        })->values();
+
+        return response()->json([
+            'status' => 'success',
+            'cohort_id' => $cohort->id,
+            'has_library_access' => $hasLibrary,
+            'sessions' => $items,
         ]);
     }
 
@@ -122,19 +240,25 @@ class CohortLibraryController extends Controller
             ], 404);
         }
 
-        // Authorization check: active cohort membership required
-        $isSubscribed = CohortMember::where('cohort_id', $recording->cohort_id)
-            ->where('student_id', $student->id)
-            ->where('status', 'active')
-            ->exists();
+        $isOwnerOrAdmin = $recording->teacher_id === $student->id || $student->hasRole(Role::ADMIN);
 
-        if (! $isSubscribed) {
-            return response()->json([
-                'status' => 'error',
-                'message' => 'Active cohort subscription required to access this recorded lecture.',
-                'requires_subscription' => true,
-                'cohort_id' => $recording->cohort_id,
-            ], 403);
+        if (! $isOwnerOrAdmin) {
+            $access = $this->resolveLibraryAccess($recording->cohort_id, $student->id);
+            if (! $access['has_access']) {
+                $message = $access['reason'] === 'no_library_package'
+                    ? 'باقتك الحالية تشمل الحصص المباشرة فقط ولا تتضمن مكتبة التسجيلات. يرجى ترقية اشتراكك لفتح المكتبة.'
+                    : ($access['reason'] === 'expired'
+                        ? 'انتهت مدة اشتراكك في المكتبة. يرجى التجديد لمواصلة المشاهدة.'
+                        : 'Active cohort subscription required to access this recorded lecture.');
+
+                return response()->json([
+                    'status' => 'error',
+                    'message' => $message,
+                    'requires_subscription' => true,
+                    'requires_library_upgrade' => $access['reason'] === 'no_library_package',
+                    'cohort_id' => $recording->cohort_id,
+                ], 403);
+            }
         }
 
         $recording->increment('views_count');
@@ -143,7 +267,7 @@ class CohortLibraryController extends Controller
             ? "{$student->name} • {$student->guardian_link_code}"
             : "{$student->name} • {$student->email}";
 
-        $signedStreamUrl = self::buildSignedRecordingUrl($recording, $student->id, 3);
+        $signedStreamUrl = self::buildSignedRecordingUrl($recording, $student->id, 2);
 
         return response()->json([
             'status' => 'success',
@@ -155,7 +279,7 @@ class CohortLibraryController extends Controller
                 'duration_seconds' => $recording->duration_seconds,
             ],
             'stream_url' => $signedStreamUrl,
-            'expires_at' => now()->addHours(3)->toIso8601String(),
+            'expires_at' => now()->addHours(2)->toIso8601String(),
             'watermark' => [
                 'watermark_text' => $watermarkText,
                 'student_name' => $student->name,
@@ -166,7 +290,7 @@ class CohortLibraryController extends Controller
     }
 
     /**
-     * Request access or download for educational material (PDF, Summary, Exercise).
+     * Request access for protected educational material (PDF, Summary, Exercise).
      */
     public function downloadMaterial(Request $request, int $materialId): JsonResponse
     {
@@ -180,25 +304,22 @@ class CohortLibraryController extends Controller
             ], 404);
         }
 
-        // Authorization check: active cohort membership required
-        $isSubscribed = CohortMember::where('cohort_id', $material->cohort_id)
-            ->where('student_id', $student->id)
-            ->where('status', 'active')
-            ->exists();
-
-        if (! $isSubscribed) {
-            return response()->json([
-                'status' => 'error',
-                'message' => 'Active cohort subscription required to access this educational material.',
-                'requires_subscription' => true,
-                'cohort_id' => $material->cohort_id,
-            ], 403);
+        $isOwnerOrAdmin = $material->teacher_id === $student->id || $student->hasRole(Role::ADMIN);
+        if (! $isOwnerOrAdmin) {
+            $access = $this->resolveLibraryAccess($material->cohort_id, $student->id);
+            if (! $access['has_access']) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Active cohort library subscription required to access this educational material.',
+                    'requires_subscription' => true,
+                    'cohort_id' => $material->cohort_id,
+                ], 403);
+            }
         }
 
         $material->increment('downloads_count');
 
-        $signedDownloadUrl = "https://cdn.pindofuture.com/materials/{$material->material_code}/download?token="
-            . hash_hmac('sha256', "{$material->id}:{$student->id}:" . now()->addHours(2)->timestamp, config('app.key'));
+        $signedUrl = self::buildSignedMaterialUrl($material, $student->id, 2);
 
         return response()->json([
             'status' => 'success',
@@ -209,13 +330,13 @@ class CohortLibraryController extends Controller
                 'file_type' => $material->file_type,
                 'file_size_bytes' => $material->file_size_bytes,
             ],
-            'download_url' => $signedDownloadUrl,
+            'download_url' => $signedUrl,
             'expires_at' => now()->addHours(2)->toIso8601String(),
         ]);
     }
 
     /**
-     * Serve actual recorded video file with HMAC signature check & HTTP 206 Byte-Range streaming support.
+     * Serve actual recorded video file with HMAC signature + live membership check + HTTP 206 Byte-Range streaming.
      */
     public function serveSignedStream(Request $request, string $recordingCode): Response
     {
@@ -233,6 +354,19 @@ class CohortLibraryController extends Controller
         }
 
         $recording = SessionRecording::where('recording_code', $recordingCode)->firstOrFail();
+
+        // Enforce active subscription or teacher ownership on every playback segment request
+        if ($recording->teacher_id !== $uid) {
+            $viewer = User::find($uid);
+            $isAdmin = $viewer && $viewer->hasRole(Role::ADMIN);
+            if (! $isAdmin) {
+                $access = $this->resolveLibraryAccess($recording->cohort_id, $uid);
+                if (! $access['has_access']) {
+                    abort(403, 'تم إلغاء أو انتهاء صلاحية اشتراكك في المكتبة.');
+                }
+            }
+        }
+
         $disk = $recording->storage_disk ?: 'public';
 
         if ($recording->isExternalUrl()) {
@@ -252,8 +386,12 @@ class CohortLibraryController extends Controller
         $statusCode = 200;
         $headers = [
             'Content-Type' => $mimeType,
+            'Content-Disposition' => 'inline; filename="protected_stream"',
             'Accept-Ranges' => 'bytes',
-            'Cache-Control' => 'private, no-store, max-age=0',
+            'Cache-Control' => 'private, no-store, no-cache, must-revalidate, max-age=0',
+            'Pragma' => 'no-cache',
+            'Referrer-Policy' => 'no-referrer',
+            'Cross-Origin-Resource-Policy' => 'same-origin',
             'X-Content-Type-Options' => 'nosniff',
         ];
 
@@ -294,5 +432,52 @@ class CohortLibraryController extends Controller
             }
             fclose($stream);
         }, $statusCode, $headers);
+    }
+
+    /**
+     * Serve protected educational material inline with HMAC signature verification.
+     */
+    public function serveSignedMaterial(Request $request, string $materialCode): Response
+    {
+        $uid = (int) $request->query('uid', 0);
+        $expires = (int) $request->query('expires', 0);
+        $sig = (string) $request->query('sig', '');
+
+        if ($uid <= 0 || $expires < now()->timestamp || $sig === '') {
+            abort(403, 'رابط الملف منتهي الصلاحية أو غير صالح.');
+        }
+
+        $expectedSig = hash_hmac('sha256', "mat:{$materialCode}:{$uid}:{$expires}", config('app.key'));
+        if (! hash_equals($expectedSig, $sig)) {
+            abort(403, 'توقيع الحماية غير مطابق.');
+        }
+
+        $material = CohortMaterial::where('material_code', $materialCode)->firstOrFail();
+
+        if ($material->teacher_id !== $uid) {
+            $viewer = User::find($uid);
+            $isAdmin = $viewer && $viewer->hasRole(Role::ADMIN);
+            if (! $isAdmin) {
+                $access = $this->resolveLibraryAccess($material->cohort_id, $uid);
+                if (! $access['has_access']) {
+                    abort(403, 'الاشتراك في المكتبة مطلوب لعرض هذا الملف.');
+                }
+            }
+        }
+
+        if ($material->file_path && (str_starts_with($material->file_path, 'http://') || str_starts_with($material->file_path, 'https://'))) {
+            return redirect()->away($material->file_path);
+        }
+
+        if (! Storage::disk('public')->exists($material->file_path)) {
+            abort(404, 'الملف غير موجود في وحدة التخزين.');
+        }
+
+        return Storage::disk('public')->response($material->file_path, null, [
+            'Content-Disposition' => 'inline',
+            'Cache-Control' => 'private, no-store, max-age=0',
+            'X-Content-Type-Options' => 'nosniff',
+            'Referrer-Policy' => 'no-referrer',
+        ]);
     }
 }

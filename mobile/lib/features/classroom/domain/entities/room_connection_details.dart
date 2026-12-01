@@ -2,6 +2,8 @@ class RoomConnectionDetails {
   final String serverUrl;
   final String token;
   final String sessionId;
+  final int? cohortId;
+  final bool recordingEnabled;
   final String role;
   final String identity;
   final bool canPublish;
@@ -13,6 +15,8 @@ class RoomConnectionDetails {
     required this.serverUrl,
     required this.token,
     required this.sessionId,
+    this.cohortId,
+    this.recordingEnabled = false,
     required this.role,
     required this.identity,
     required this.canPublish,
