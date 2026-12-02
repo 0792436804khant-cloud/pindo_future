@@ -29,10 +29,10 @@ class TeacherDashboardController extends Controller
             app(\App\Services\NotificationService::class)->dispatchUpcomingSessionReminders($teacher->id);
         }
 
-        $data = \Illuminate\Support\Facades\Cache::remember(
-            "teacher:dashboard:{$teacher->id}",
-            \App\Services\CacheManagerService::TTL_TEACHER_DASHBOARD,
-            function () use ($teacher) {
+        $cacheKey = "teacher:dashboard:{$teacher->id}";
+        $buildPayload = function () use ($teacher) {
+                $now = Carbon::now();
+
                 // 1. Cohorts and Students Metrics
                 $cohorts = StudyCohort::where('teacher_id', $teacher->id)
                     ->orderByDesc('created_at')
@@ -46,19 +46,17 @@ class TeacherDashboardController extends Controller
 
         $activeCohortsCount = $cohorts->where('is_active', true)->count();
 
-        // 2. Classroom Sessions Metrics (auto-heal prematurely activated future sessions)
+        // 2. Classroom Sessions Metrics (auto-heal premature or expired active sessions)
         ClassroomSession::where('user_id', $teacher->id)
             ->where('status', ClassroomSession::STATUS_ACTIVE)
             ->get()
-            ->each(fn (ClassroomSession $s) => $s->normalizePrematureActiveState());
+            ->each(fn (ClassroomSession $s) => $s->normalizePrematureActiveState($now));
 
         $sessionsQuery = ClassroomSession::where('user_id', $teacher->id);
         $scheduledSessionsCount = (clone $sessionsQuery)
             ->where('status', ClassroomSession::STATUS_SCHEDULED)
-            ->where(function ($q) {
-                $q->whereNull('scheduled_at')
-                  ->orWhere('scheduled_at', '>=', now()->subMinutes(ClassroomSession::EARLY_JOIN_LEAD_MINUTES));
-            })
+            ->get()
+            ->filter(fn (ClassroomSession $s) => $s->isStillUpcomingOrLive($now))
             ->count();
 
         $completedSessionsCount = (clone $sessionsQuery)
@@ -99,21 +97,18 @@ class TeacherDashboardController extends Controller
         // 5. Educational Library Recordings
         $libraryRecordingsCount = SessionRecording::whereIn('cohort_id', $cohortIds)->count();
 
-        // 6. Next Upcoming or Currently Live Session
+        // 6. Next Upcoming or Currently Live Session (excluding expired windows)
         $upcomingSession = ClassroomSession::where('user_id', $teacher->id)
             ->whereIn('status', [ClassroomSession::STATUS_ACTIVE, ClassroomSession::STATUS_SCHEDULED])
-            ->where(function ($q) {
-                $q->where('status', ClassroomSession::STATUS_ACTIVE)
-                  ->orWhere('scheduled_at', '>=', now()->subMinutes(30));
-            })
             ->with('cohort')
             ->orderByRaw("CASE WHEN status = 'active' THEN 1 ELSE 2 END")
             ->orderBy('scheduled_at', 'asc')
-            ->first();
+            ->get()
+            ->first(fn (ClassroomSession $s) => $s->isStillUpcomingOrLive($now));
 
         $upcomingSessionData = null;
         if ($upcomingSession) {
-            $effectivelyLive = $upcomingSession->isEffectivelyLive();
+            $effectivelyLive = $upcomingSession->isEffectivelyLive($now);
             $upcomingSessionData = [
                 'id' => $upcomingSession->id,
                 'session_id' => $upcomingSession->session_id,
@@ -123,24 +118,26 @@ class TeacherDashboardController extends Controller
                 'subject' => $upcomingSession->cohort?->subject ?? 'مادة دراسية',
                 'scheduled_at' => $upcomingSession->scheduled_at?->toIso8601String(),
                 'duration_minutes' => $upcomingSession->getDurationMinutes(),
-                'status' => $effectivelyLive ? ClassroomSession::STATUS_ACTIVE : $upcomingSession->status,
+                'status' => $effectivelyLive ? ClassroomSession::STATUS_ACTIVE : ClassroomSession::STATUS_SCHEDULED,
                 'is_live' => $effectivelyLive,
                 'max_participants' => $upcomingSession->max_participants,
                 'enrolled_students' => $upcomingSession->cohort?->enrolled_count ?? 0,
             ];
         }
 
-        // 7. Upcoming Schedule (Today + Next 30 Days for full calendar view)
+        // 7. Upcoming Schedule (Today + Next 30 Days, excluding ended/expired sessions)
         $scheduleStart = Carbon::today()->startOfDay();
         $scheduleEnd = Carbon::today()->addDays(30)->endOfDay();
 
         $todaySessions = ClassroomSession::where('user_id', $teacher->id)
-            ->where('status', '!=', ClassroomSession::STATUS_CANCELLED)
+            ->whereIn('status', [ClassroomSession::STATUS_ACTIVE, ClassroomSession::STATUS_SCHEDULED])
             ->whereBetween('scheduled_at', [$scheduleStart, $scheduleEnd])
             ->with('cohort')
             ->orderBy('scheduled_at', 'asc')
             ->get()
-            ->map(function ($s) {
+            ->filter(fn (ClassroomSession $s) => $s->isStillUpcomingOrLive($now))
+            ->values()
+            ->map(function ($s) use ($now) {
                 return [
                     'id' => $s->id,
                     'session_id' => $s->session_id,
@@ -150,8 +147,8 @@ class TeacherDashboardController extends Controller
                     'subject' => $s->cohort?->subject ?? 'مادة تعليمية',
                     'scheduled_at' => $s->scheduled_at?->toIso8601String(),
                     'time_formatted' => $s->scheduled_at?->format('H:i') ?? '00:00',
-                    'duration_minutes' => (int) ($s->settings['duration_minutes'] ?? 120),
-                    'status' => $s->status,
+                    'duration_minutes' => $s->getDurationMinutes(),
+                    'status' => $s->isEffectivelyLive($now) ? ClassroomSession::STATUS_ACTIVE : ClassroomSession::STATUS_SCHEDULED,
                     'session_number' => $s->session_number,
                     'session_category' => $s->session_category ?? 'regular',
                     'extra_price_dzd' => (float) ($s->extra_price_dzd ?? 0.0),
@@ -282,8 +279,36 @@ class TeacherDashboardController extends Controller
                     'recent_transactions' => $recentTransactions,
                     'payout_requests' => $payoutRequests,
                 ];
-            }
+        };
+
+        $data = \Illuminate\Support\Facades\Cache::remember(
+            $cacheKey,
+            \App\Services\CacheManagerService::TTL_TEACHER_DASHBOARD,
+            $buildPayload
         );
+
+        // If any cached session expired since it was cached, invalidate and rebuild cleanly.
+        $isSessionMapExpired = static function (?array $item): bool {
+            if (! $item || empty($item['scheduled_at'])) {
+                return false;
+            }
+            $dur = (int) ($item['duration_minutes'] ?? 120);
+            $closesAt = Carbon::parse($item['scheduled_at'])
+                ->addMinutes(($dur > 0 ? $dur : 120) + ClassroomSession::GRACE_END_MINUTES);
+            return Carbon::now()->gt($closesAt);
+        };
+
+        $hasStale = $isSessionMapExpired($data['upcoming_session'] ?? null)
+            || collect($data['today_schedule'] ?? [])->contains(fn ($s) => $isSessionMapExpired(is_array($s) ? $s : (array) $s));
+
+        if ($hasStale) {
+            \Illuminate\Support\Facades\Cache::forget($cacheKey);
+            $data = \Illuminate\Support\Facades\Cache::remember(
+                $cacheKey,
+                \App\Services\CacheManagerService::TTL_TEACHER_DASHBOARD,
+                $buildPayload
+            );
+        }
 
         return response()->json([
             'status' => 'success',

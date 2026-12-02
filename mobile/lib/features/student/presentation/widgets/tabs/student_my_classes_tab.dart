@@ -165,9 +165,18 @@ class _StudentMyClassesTabState extends State<StudentMyClassesTab> {
 
   Widget _buildMyCohortsView() {
     final subs = widget.dashboardData.subscriptions;
-    final nextSession = widget.dashboardData.nextSession;
+    final enrolledCohorts = widget.dashboardData.enrolledCohorts;
+    final rawNextSession = widget.dashboardData.nextSession;
+    final nextSession = (rawNextSession != null &&
+            SessionWindowHelper.evaluateFromRaw(
+                  rawNextSession.scheduledAt,
+                  durationMinutes: rawNextSession.durationMinutes,
+                ) !=
+                BroadcastWindowState.expired)
+        ? rawNextSession
+        : null;
 
-    if (subs.activeCohortsCount == 0 && nextSession == null) {
+    if (subs.activeCohortsCount == 0 && nextSession == null && enrolledCohorts.isEmpty) {
       return Container(
         width: double.infinity,
         padding: const EdgeInsets.all(28),
@@ -217,7 +226,37 @@ class _StudentMyClassesTabState extends State<StudentMyClassesTab> {
 
     return Column(
       children: [
-        if (nextSession != null)
+        if (enrolledCohorts.isNotEmpty)
+          ...enrolledCohorts.map((c) {
+            final cNext = (c.nextSession != null &&
+                    SessionWindowHelper.evaluateFromRaw(
+                          c.nextSession!.scheduledAt,
+                          durationMinutes: c.nextSession!.durationMinutes,
+                        ) !=
+                        BroadcastWindowState.expired)
+                ? c.nextSession
+                : null;
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 14),
+              child: _cohortCard(
+                cohortId: c.cohortId.toString(),
+                sessionId: cNext?.sessionId ?? '',
+                title: c.cohortName,
+                subject: c.subject,
+                teacherName: c.teacherName,
+                remainingCredits: c.remainingSessions,
+                initialEnrollmentDate: 'فوج نشط ومسجل',
+                scheduledAtRaw: cNext?.scheduledAt ?? '',
+                durationMinutes: cNext?.durationMinutes ?? 120,
+                isLiveNow: cNext?.isLive ?? false,
+                hasQuota: c.hasRemainingSessions,
+                hasUpcomingSession: cNext != null,
+                status: 'فعال ومفعل ✓',
+                statusColor: const Color(0xFF10B981),
+              ),
+            );
+          })
+        else if (nextSession != null)
           _cohortCard(
             cohortId: (nextSession.cohortId ?? nextSession.sessionId).toString(),
             sessionId: nextSession.sessionId,
@@ -230,8 +269,36 @@ class _StudentMyClassesTabState extends State<StudentMyClassesTab> {
             durationMinutes: nextSession.durationMinutes,
             isLiveNow: nextSession.isLive,
             hasQuota: nextSession.hasRemainingSessions,
+            hasUpcomingSession: true,
             status: 'فعال ومفعل ✓',
             statusColor: const Color(0xFF10B981),
+          )
+        else
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: const Color(0xFF0F172A).withValues(alpha: 0.80),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+            ),
+            child: const Column(
+              children: [
+                Icon(Icons.event_busy_outlined, color: _brightCyan, size: 30),
+                SizedBox(height: 10),
+                Text(
+                  'لا توجد حصص مجدولة قادمة حالياً في أفواجك',
+                  style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold),
+                  textAlign: TextAlign.center,
+                ),
+                SizedBox(height: 4),
+                Text(
+                  'الحصص المنتهية أو التي مر موعدها تُنقل تلقائياً إلى سجل الحصص والمكتبة.',
+                  style: TextStyle(color: Colors.white60, fontSize: 11.5),
+                  textAlign: TextAlign.center,
+                ),
+              ],
+            ),
           ),
         const SizedBox(height: 18),
         OutlinedButton.icon(
@@ -261,21 +328,27 @@ class _StudentMyClassesTabState extends State<StudentMyClassesTab> {
     required int durationMinutes,
     required bool isLiveNow,
     required bool hasQuota,
+    required bool hasUpcomingSession,
     required String status,
     required Color statusColor,
   }) {
     final student = widget.dashboardData.student;
-    final windowState = SessionWindowHelper.evaluateFromRaw(
-      scheduledAtRaw,
-      durationMinutes: durationMinutes,
-    );
-    final bool canJoinLive = isLiveNow && windowState == BroadcastWindowState.open && hasQuota;
+    final windowState = hasUpcomingSession
+        ? SessionWindowHelper.evaluateFromRaw(
+            scheduledAtRaw,
+            durationMinutes: durationMinutes,
+          )
+        : BroadcastWindowState.expired;
+    final bool hasValidUpcoming = hasUpcomingSession && windowState != BroadcastWindowState.expired;
+    final bool canJoinLive = hasValidUpcoming && isLiveNow && windowState == BroadcastWindowState.open && hasQuota;
     final String formattedTime = SessionWindowHelper.formatArabicSchedule(scheduledAtRaw);
     final String nextSession = !hasQuota
         ? 'انتهى رصيد حصصك (يرجى التجديد)'
-        : canJoinLive
-            ? 'جارية الآن 🔴'
-            : (windowState == BroadcastWindowState.tooEarly ? 'موعد الحصة: $formattedTime' : 'بانتظار الأستاذ ($formattedTime)');
+        : !hasValidUpcoming
+            ? 'لا توجد حصة مجدولة قادمة حالياً'
+            : canJoinLive
+                ? 'جارية الآن 🔴'
+                : (windowState == BroadcastWindowState.tooEarly ? 'موعد الحصة: $formattedTime' : 'بانتظار الأستاذ ($formattedTime)');
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -331,7 +404,7 @@ class _StudentMyClassesTabState extends State<StudentMyClassesTab> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'الحصة القادمة: $nextSession',
+                    hasValidUpcoming ? 'الحصة القادمة: $nextSession' : nextSession,
                     style: const TextStyle(color: Colors.white70, fontSize: 11.5),
                   ),
                 ),
@@ -358,7 +431,9 @@ class _StudentMyClassesTabState extends State<StudentMyClassesTab> {
                   label: Text(
                     !hasQuota
                         ? 'انتهى رصيدك'
-                        : (canJoinLive ? 'دخول الحصة 🔴' : 'يُفتح بالموعد'),
+                        : !hasValidUpcoming
+                            ? 'لا توجد حصة حالياً'
+                            : (canJoinLive ? 'دخول الحصة 🔴' : 'يُفتح بالموعد'),
                     style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
                   ),
                 ),
@@ -425,10 +500,18 @@ class _StudentMyClassesTabState extends State<StudentMyClassesTab> {
   }
 
   Widget _buildWeeklyScheduleView() {
-    final schedule = widget.dashboardData.todaySchedule;
-    final nextSession = widget.dashboardData.nextSession;
+    final schedule = widget.dashboardData.todaySchedule
+        .where((d) =>
+            d.status != 'ended' &&
+            d.status != 'cancelled' &&
+            SessionWindowHelper.evaluateWindow(
+                  d.scheduledAt,
+                  durationMinutes: d.durationMinutes,
+                ) !=
+                BroadcastWindowState.expired)
+        .toList();
 
-    if (schedule.isEmpty && nextSession == null) {
+    if (schedule.isEmpty) {
       return Container(
         width: double.infinity,
         padding: const EdgeInsets.all(28),

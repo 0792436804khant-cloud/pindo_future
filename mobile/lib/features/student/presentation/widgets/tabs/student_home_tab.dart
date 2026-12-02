@@ -217,7 +217,15 @@ class _StudentHomeTabState extends State<StudentHomeTab> {
   @override
   Widget build(BuildContext context) {
     final student = widget.dashboardData.student;
-    final nextSession = widget.dashboardData.nextSession;
+    final rawNextSession = widget.dashboardData.nextSession;
+    final nextSession = (rawNextSession != null &&
+            SessionWindowHelper.evaluateFromRaw(
+                  rawNextSession.scheduledAt,
+                  durationMinutes: rawNextSession.durationMinutes,
+                ) !=
+                BroadcastWindowState.expired)
+        ? rawNextSession
+        : null;
     final subscriptions = widget.dashboardData.subscriptions;
 
     return RefreshIndicator(
@@ -1288,7 +1296,12 @@ class _StudentHomeTabState extends State<StudentHomeTab> {
             ],
           ),
           const SizedBox(height: 12),
-          if (widget.dashboardData.todaySchedule.isEmpty)
+          if (widget.dashboardData.todaySchedule.where((item) =>
+              SessionWindowHelper.evaluateWindow(
+                item.scheduledAt,
+                durationMinutes: item.durationMinutes,
+              ) !=
+              BroadcastWindowState.expired).isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 20),
               child: Center(
@@ -1310,7 +1323,14 @@ class _StudentHomeTabState extends State<StudentHomeTab> {
               ),
             )
           else
-            ...widget.dashboardData.todaySchedule.map((item) {
+            ...widget.dashboardData.todaySchedule
+                .where((item) =>
+                    SessionWindowHelper.evaluateWindow(
+                      item.scheduledAt,
+                      durationMinutes: item.durationMinutes,
+                    ) !=
+                    BroadcastWindowState.expired)
+                .map((item) {
             final isLive = item.status == 'live';
             final hasAlarm = _enabledScheduleAlarms.contains(item.time);
             final dt = item.scheduledAt;

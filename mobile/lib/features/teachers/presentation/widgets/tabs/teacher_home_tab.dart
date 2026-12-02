@@ -32,8 +32,25 @@ class TeacherHomeTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final stats = dashboard.stats;
-    final upcoming = dashboard.upcomingSession;
-    final schedule = dashboard.todaySchedule;
+    final rawUpcoming = dashboard.upcomingSession;
+    final upcoming = (rawUpcoming != null &&
+            SessionWindowHelper.evaluateFromRaw(
+                  rawUpcoming.scheduledAt,
+                  durationMinutes: rawUpcoming.durationMinutes,
+                ) !=
+                BroadcastWindowState.expired)
+        ? rawUpcoming
+        : null;
+    final schedule = dashboard.todaySchedule
+        .where((item) =>
+            item.status != 'ended' &&
+            item.status != 'cancelled' &&
+            SessionWindowHelper.evaluateWindow(
+                  item.scheduledAt,
+                  durationMinutes: item.durationMinutes,
+                ) !=
+                BroadcastWindowState.expired)
+        .toList();
 
     return RefreshIndicator(
       color: _brightCyan,

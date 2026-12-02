@@ -80,10 +80,23 @@ class CohortEnrollmentController extends Controller
     public function myCohorts(Request $request): JsonResponse
     {
         $student = $request->user();
+        $now = now();
 
         $cohorts = $student->enrolledCohorts()
-            ->with(['teacher:id,name,teacher_id,is_verified,verification_status,wilaya', 'sessions' => fn ($q) => $q->where('status', 'scheduled')->orderBy('scheduled_at')])
-            ->get();
+            ->with([
+                'teacher:id,name,teacher_id,is_verified,verification_status,wilaya',
+                'sessions' => fn ($q) => $q->whereIn('status', [
+                    ClassroomSession::STATUS_ACTIVE,
+                    ClassroomSession::STATUS_SCHEDULED,
+                ])->orderBy('scheduled_at'),
+            ])
+            ->get()
+            ->each(function ($cohort) use ($now) {
+                $cohort->setRelation(
+                    'sessions',
+                    $cohort->sessions->filter(fn (ClassroomSession $s) => $s->isStillUpcomingOrLive($now))->values()
+                );
+            });
 
         return response()->json([
             'status' => 'success',
@@ -253,18 +266,20 @@ class CohortEnrollmentController extends Controller
         $settings = $platform?->settings ?? [];
         $wilayaInfo = BilingualTaxonomyService::resolveWilaya($teacher?->wilaya ?? 16);
 
+        $now = now();
         $upcomingPreviewSessions = ClassroomSession::where('cohort_id', $cohort->id)
             ->whereIn('status', [ClassroomSession::STATUS_SCHEDULED, ClassroomSession::STATUS_ACTIVE])
             ->orderBy('scheduled_at', 'asc')
-            ->limit(12)
-            ->get(['id', 'title', 'session_number', 'session_category', 'extra_price_dzd', 'scheduled_at', 'status'])
+            ->get(['id', 'title', 'session_number', 'session_category', 'extra_price_dzd', 'scheduled_at', 'status', 'settings'])
+            ->filter(fn (ClassroomSession $s) => $s->isStillUpcomingOrLive($now))
+            ->take(12)
             ->map(fn ($s) => [
                 'title' => $s->title,
                 'session_number' => $s->session_number,
                 'session_category' => $s->session_category ?? ClassroomSession::CATEGORY_REGULAR,
                 'extra_price_dzd' => (float) ($s->extra_price_dzd ?? 0),
                 'scheduled_at' => $s->scheduled_at?->toIso8601String(),
-                'status' => $s->status,
+                'status' => $s->isEffectivelyLive($now) ? ClassroomSession::STATUS_ACTIVE : ClassroomSession::STATUS_SCHEDULED,
             ])->values();
 
         return response()->json([

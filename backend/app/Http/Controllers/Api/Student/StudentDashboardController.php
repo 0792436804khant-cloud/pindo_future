@@ -27,16 +27,18 @@ class StudentDashboardController extends Controller
             app(\App\Services\NotificationService::class)->dispatchUpcomingSessionReminders($user->id);
         }
 
-        $data = \Illuminate\Support\Facades\Cache::remember(
-            "student:dashboard:{$user->id}",
-            \App\Services\CacheManagerService::TTL_STUDENT_DASHBOARD,
-            function () use ($user) {
+        $cacheKey = "student:dashboard:{$user->id}";
+        $buildPayload = function () use ($user) {
                 $now = Carbon::now();
 
                 // 1. Active Cohort Memberships & Real Credit Ledger Balance
                 $activeMemberships = CohortMember::where('student_id', $user->id)
                     ->active()
-                    ->get(['cohort_id', 'ends_at', 'live_access', 'library_access', 'sessions_quota', 'sessions_attended']);
+                    ->with([
+                        'cohort:id,teacher_id,name,subject,academic_level,stream,included_sessions_count',
+                        'cohort.teacher:id,name',
+                    ])
+                    ->get(['id', 'cohort_id', 'ends_at', 'live_access', 'library_access', 'sessions_quota', 'sessions_attended']);
                 $cohortIds = $activeMemberships->pluck('cohort_id')->toArray();
                 $activeCohortsCount = count($cohortIds);
                 $remainingCredits = CreditLedger::getStudentBalance($user->id);
@@ -55,54 +57,51 @@ class StudentDashboardController extends Controller
                     ClassroomSession::whereIn('cohort_id', $cohortIds)
                         ->where('status', ClassroomSession::STATUS_ACTIVE)
                         ->get()
-                        ->each(fn (ClassroomSession $s) => $s->normalizePrematureActiveState());
+                        ->each(fn (ClassroomSession $s) => $s->normalizePrematureActiveState($now));
                 }
 
-                // 2. Next Upcoming or Active Classroom Session in Student's Enrolled Cohorts
-                $nextSession = !empty($cohortIds)
+                // 2. Non-expired Upcoming or Active Classroom Sessions in Student's Enrolled Cohorts
+                $upcomingCohortSessions = !empty($cohortIds)
                     ? ClassroomSession::with(['teacher:id,name', 'cohort:id,name,stream,subject'])
                         ->whereIn('cohort_id', $cohortIds)
-                        ->where(function ($q) {
-                            $q->where('status', 'active')
-                              ->orWhere(function ($sub) {
-                                  $sub->where('status', 'scheduled')
-                                      ->where('scheduled_at', '>=', Carbon::now()->subHours(2));
-                              });
-                        })
+                        ->whereIn('status', [ClassroomSession::STATUS_ACTIVE, ClassroomSession::STATUS_SCHEDULED])
                         ->orderByRaw("CASE WHEN status = 'active' THEN 1 ELSE 2 END")
                         ->orderBy('scheduled_at', 'asc')
-                        ->first()
-                    : null;
+                        ->get()
+                        ->filter(fn (ClassroomSession $s) => $s->isStillUpcomingOrLive($now))
+                        ->values()
+                    : collect();
 
-                $nextSessionData = null;
-                if ($nextSession) {
-                    $isLive = $nextSession->isEffectivelyLive($now);
-                    $scheduledAt = Carbon::parse($nextSession->scheduled_at);
-                    $minutesRemaining = $now->diffInMinutes($scheduledAt, false);
+                $nextSession = $upcomingCohortSessions->first();
+
+                $formatSessionPayload = function (ClassroomSession $session) use ($now, $activeMemberships, $remainingCredits): array {
+                    $isLive = $session->isEffectivelyLive($now);
+                    $scheduledAt = $session->scheduled_at ? Carbon::parse($session->scheduled_at) : null;
+                    $minutesRemaining = $scheduledAt ? $now->diffInMinutes($scheduledAt, false) : 0;
 
                     $statusLabel = 'scheduled';
                     if ($isLive) {
                         $statusLabel = 'live';
-                    } elseif ($minutesRemaining < 0 && abs($minutesRemaining) > 15) {
+                    } elseif ($scheduledAt && $minutesRemaining < 0 && abs($minutesRemaining) > 15) {
                         $statusLabel = 'delayed';
-                    } elseif ($minutesRemaining <= 30 && $minutesRemaining >= 0) {
+                    } elseif ($scheduledAt && $minutesRemaining <= 30 && $minutesRemaining >= 0) {
                         $statusLabel = 'imminent';
                     }
 
-                    $membershipForCohort = $activeMemberships->firstWhere('cohort_id', $nextSession->cohort_id);
+                    $membershipForCohort = $activeMemberships->firstWhere('cohort_id', $session->cohort_id);
                     $cohortQuota = (int) ($membershipForCohort?->sessions_quota ?? 8);
                     $cohortAttended = (int) ($membershipForCohort?->sessions_attended ?? 0);
 
-                    $nextSessionData = [
-                        'id' => $nextSession->id,
-                        'session_id' => $nextSession->session_id,
-                        'cohort_id' => $nextSession->cohort_id,
-                        'title' => $nextSession->title,
-                        'subject' => $nextSession->cohort?->subject ?? 'مادة دراسية',
-                        'teacher_name' => $nextSession->teacher?->name ?? 'الأستاذ',
-                        'cohort_name' => $nextSession->cohort?->name ?? 'فوج عام',
-                        'scheduled_at' => $scheduledAt->toIso8601String(),
-                        'duration_minutes' => $nextSession->getDurationMinutes(),
+                    return [
+                        'id' => $session->id,
+                        'session_id' => $session->session_id,
+                        'cohort_id' => $session->cohort_id,
+                        'title' => $session->title,
+                        'subject' => $session->cohort?->subject ?? 'مادة دراسية',
+                        'teacher_name' => $session->teacher?->name ?? 'الأستاذ',
+                        'cohort_name' => $session->cohort?->name ?? 'فوج عام',
+                        'scheduled_at' => $scheduledAt?->toIso8601String() ?? '',
+                        'duration_minutes' => $session->getDurationMinutes(),
                         'status' => $statusLabel,
                         'is_live' => $isLive,
                         'minutes_remaining' => (int) $minutesRemaining,
@@ -110,33 +109,54 @@ class StudentDashboardController extends Controller
                         'sessions_quota' => $cohortQuota,
                         'has_remaining_sessions' => ($cohortQuota - $cohortAttended) > 0 || $remainingCredits > 0,
                     ];
-                }
+                };
 
-                // 3. Upcoming Schedule (Today + Next 30 Days across enrolled cohorts)
+                $nextSessionData = $nextSession ? $formatSessionPayload($nextSession) : null;
+
+                // 3. Upcoming Schedule (Today + Next 30 Days across enrolled cohorts, excluding expired/ended)
                 $scheduleStart = Carbon::today()->startOfDay();
                 $scheduleEnd = Carbon::today()->addDays(30)->endOfDay();
-                $todaySchedule = !empty($cohortIds)
-                    ? ClassroomSession::whereIn('cohort_id', $cohortIds)
-                        ->where('status', '!=', ClassroomSession::STATUS_CANCELLED)
-                        ->whereBetween('scheduled_at', [$scheduleStart, $scheduleEnd])
-                        ->with(['teacher:id,name', 'cohort:id,name,subject'])
-                        ->orderBy('scheduled_at', 'asc')
-                        ->get()
-                        ->map(function ($s) use ($now) {
-                            return [
-                                'session_id' => $s->session_id,
-                                'cohort_id' => $s->cohort_id,
-                                'cohort_name' => $s->cohort?->name ?? 'فوج عام',
-                                'scheduled_at' => $s->scheduled_at?->toIso8601String(),
-                                'time' => $s->scheduled_at?->format('H:i') ?? '00:00',
-                                'duration_minutes' => $s->getDurationMinutes(),
-                                'subject' => $s->cohort?->subject ?? 'مادة تعليمية',
-                                'teacher' => $s->teacher?->name ?? 'الأستاذ',
-                                'topic' => $s->title,
-                                'status' => $s->isEffectivelyLive($now) ? 'live' : 'scheduled',
-                            ];
-                        })->toArray()
-                    : [];
+                $todaySchedule = $upcomingCohortSessions
+                    ->filter(fn (ClassroomSession $s) => $s->scheduled_at && $s->scheduled_at->between($scheduleStart, $scheduleEnd))
+                    ->sortBy('scheduled_at')
+                    ->values()
+                    ->map(function (ClassroomSession $s) use ($now) {
+                        return [
+                            'session_id' => $s->session_id,
+                            'cohort_id' => $s->cohort_id,
+                            'cohort_name' => $s->cohort?->name ?? 'فوج عام',
+                            'scheduled_at' => $s->scheduled_at?->toIso8601String(),
+                            'time' => $s->scheduled_at?->format('H:i') ?? '00:00',
+                            'duration_minutes' => $s->getDurationMinutes(),
+                            'subject' => $s->cohort?->subject ?? 'مادة تعليمية',
+                            'teacher' => $s->teacher?->name ?? 'الأستاذ',
+                            'topic' => $s->title,
+                            'status' => $s->isEffectivelyLive($now) ? 'live' : 'scheduled',
+                        ];
+                    })->toArray();
+
+                $enrolledCohorts = $activeMemberships
+                    ->filter(fn ($m) => $m->cohort !== null)
+                    ->map(function ($m) use ($upcomingCohortSessions, $formatSessionPayload, $remainingCredits) {
+                        $cohort = $m->cohort;
+                        $quota = (int) ($m->sessions_quota ?? $cohort->included_sessions_count ?? 8);
+                        $attended = (int) ($m->sessions_attended ?? 0);
+                        $cohortNext = $upcomingCohortSessions->firstWhere('cohort_id', $cohort->id);
+
+                        return [
+                            'cohort_id' => $cohort->id,
+                            'cohort_name' => $cohort->name ?? 'فوج دراسي',
+                            'subject' => $cohort->subject ?? 'مادة دراسية',
+                            'teacher_name' => $cohort->teacher?->name ?? 'الأستاذ',
+                            'sessions_quota' => $quota,
+                            'sessions_attended' => $attended,
+                            'remaining_sessions' => max(0, $quota - $attended),
+                            'has_remaining_sessions' => ($quota - $attended) > 0 || $remainingCredits > 0,
+                            'live_access' => (bool) ($m->live_access ?? true),
+                            'library_access' => ($m->library_access ?? true) && (! $m->ends_at || ! $m->ends_at->isPast()),
+                            'next_session' => $cohortNext ? $formatSessionPayload($cohortNext) : null,
+                        ];
+                    })->values()->toArray();
 
                 // 4. Protected Recordings across Enrolled Library Cohorts (Real Data)
                 $libraryCohortIds = $activeMemberships
@@ -234,6 +254,7 @@ class StudentDashboardController extends Controller
                         'expires_at' => $latestEndDate?->toDateString() ?? '',
                     ],
                     'today_schedule' => $todaySchedule,
+                    'enrolled_cohorts' => $enrolledCohorts,
                     'recent_recordings' => $recentRecordings,
                     'attendance' => [
                         'attendance_rate' => $attendanceRate,
@@ -242,8 +263,39 @@ class StudentDashboardController extends Controller
                     ],
                     'notifications' => $notifications,
                 ];
-            }
+        };
+
+        $data = \Illuminate\Support\Facades\Cache::remember(
+            $cacheKey,
+            \App\Services\CacheManagerService::TTL_STUDENT_DASHBOARD,
+            $buildPayload
         );
+
+        // If any cached session expired since it was cached, invalidate and rebuild cleanly.
+        $isSessionMapExpired = static function (?array $item): bool {
+            if (! $item || empty($item['scheduled_at'])) {
+                return false;
+            }
+            $dur = (int) ($item['duration_minutes'] ?? 120);
+            $closesAt = Carbon::parse($item['scheduled_at'])
+                ->addMinutes(($dur > 0 ? $dur : 120) + ClassroomSession::GRACE_END_MINUTES);
+            return Carbon::now()->gt($closesAt);
+        };
+
+        $hasStale = $isSessionMapExpired($data['next_session'] ?? null)
+            || collect($data['today_schedule'] ?? [])->contains(fn ($s) => $isSessionMapExpired(is_array($s) ? $s : (array) $s))
+            || collect($data['enrolled_cohorts'] ?? [])->contains(fn ($c) => $isSessionMapExpired(
+                isset($c['next_session']) && is_array($c['next_session']) ? $c['next_session'] : null
+            ));
+
+        if ($hasStale) {
+            \Illuminate\Support\Facades\Cache::forget($cacheKey);
+            $data = \Illuminate\Support\Facades\Cache::remember(
+                $cacheKey,
+                \App\Services\CacheManagerService::TTL_STUDENT_DASHBOARD,
+                $buildPayload
+            );
+        }
 
         return response()->json([
             'status' => 'success',

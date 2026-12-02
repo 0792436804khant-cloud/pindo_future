@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:pindo_future_mobile/core/utils/session_window_helper.dart';
 
 @immutable
 class TeacherDashboardModel {
@@ -46,17 +47,36 @@ class TeacherDashboardModel {
 
   factory TeacherDashboardModel.fromJson(Map<String, dynamic> json) {
     final data = json['data'] as Map<String, dynamic>? ?? json;
+    final rawUpcoming = data['upcoming_session'] != null
+        ? TeacherUpcomingSession.fromJson(data['upcoming_session'] as Map<String, dynamic>)
+        : null;
+    final validUpcoming = (rawUpcoming != null &&
+            SessionWindowHelper.evaluateFromRaw(
+                  rawUpcoming.scheduledAt,
+                  durationMinutes: rawUpcoming.durationMinutes,
+                ) !=
+                BroadcastWindowState.expired)
+        ? rawUpcoming
+        : null;
+
+    final scheduleItems = (data['today_schedule'] as List<dynamic>? ?? [])
+        .whereType<Map<String, dynamic>>()
+        .map((e) => TeacherScheduleItem.fromJson(e))
+        .where((item) =>
+            item.status != 'ended' &&
+            item.status != 'cancelled' &&
+            SessionWindowHelper.evaluateWindow(
+                  item.scheduledAt,
+                  durationMinutes: item.durationMinutes,
+                ) !=
+                BroadcastWindowState.expired)
+        .toList();
 
     return TeacherDashboardModel(
       teacherProfile: TeacherProfileInfo.fromJson(data['teacher'] as Map<String, dynamic>? ?? {}),
       stats: TeacherStats.fromJson(data['stats'] as Map<String, dynamic>? ?? {}),
-      upcomingSession: data['upcoming_session'] != null
-          ? TeacherUpcomingSession.fromJson(data['upcoming_session'] as Map<String, dynamic>)
-          : null,
-      todaySchedule: (data['today_schedule'] as List<dynamic>? ?? [])
-          .whereType<Map<String, dynamic>>()
-          .map((e) => TeacherScheduleItem.fromJson(e))
-          .toList(),
+      upcomingSession: validUpcoming,
+      todaySchedule: scheduleItems,
       notifications: (data['notifications'] as List<dynamic>? ?? [])
           .whereType<Map<String, dynamic>>()
           .map((e) => TeacherNotificationItem.fromJson(e))

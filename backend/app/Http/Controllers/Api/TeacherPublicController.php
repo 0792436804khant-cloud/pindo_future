@@ -78,10 +78,13 @@ class TeacherPublicController extends Controller
             return true;
         })->values();
 
-        $data = $teachers->map(function (User $teacher) {
+        $now = now();
+        $data = $teachers->map(function (User $teacher) use ($now) {
             $platform = $teacher->teacherPlatform;
             $settings = $platform?->settings ?? [];
-            $activeSession = $teacher->classroomSessions->firstWhere('status', 'active');
+            $validSessions = $teacher->classroomSessions
+                ->filter(fn ($s) => $s->isStillUpcomingOrLive($now));
+            $activeSession = $validSessions->first(fn ($s) => $s->isEffectivelyLive($now));
             $totalStudents = Enrollment::whereIn('course_id', Course::where('teacher_id', $teacher->id)->pluck('id'))
                 ->distinct('user_id')
                 ->count('user_id');
@@ -160,20 +163,23 @@ class TeacherPublicController extends Controller
                 ];
             });
 
-        // 2. Upcoming & Active Dynamic Sessions (SES_...)
+        // 2. Upcoming & Active Dynamic Sessions (SES_..., excluding expired windows)
+        $now = now();
         $sessions = $teacher->classroomSessions()
             ->whereIn('status', ['active', 'scheduled'])
             ->orderByRaw("CASE WHEN status = 'active' THEN 1 ELSE 2 END")
             ->orderBy('scheduled_at', 'asc')
             ->get()
-            ->map(function ($session) {
+            ->filter(fn ($session) => $session->isStillUpcomingOrLive($now))
+            ->map(function ($session) use ($now) {
+                $isLive = $session->isEffectivelyLive($now);
                 return [
                     'id' => $session->id,
                     'session_id' => $session->session_id,
                     'title' => $session->title,
                     'description' => $session->description,
-                    'status' => $session->status,
-                    'is_live' => $session->status === 'active',
+                    'status' => $isLive ? 'active' : 'scheduled',
+                    'is_live' => $isLive,
                     'max_participants' => $session->max_participants,
                     'scheduled_at' => $session->scheduled_at?->toIso8601String(),
                     'started_at' => $session->started_at?->toIso8601String(),

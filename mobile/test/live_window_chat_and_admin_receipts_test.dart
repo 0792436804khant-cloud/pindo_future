@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pindo_future_mobile/core/utils/session_window_helper.dart';
 import 'package:pindo_future_mobile/features/student/data/models/student_dashboard_model.dart';
 import 'package:pindo_future_mobile/features/student/presentation/widgets/tabs/student_home_tab.dart';
+import 'package:pindo_future_mobile/features/student/presentation/widgets/tabs/student_my_classes_tab.dart';
 import 'package:pindo_future_mobile/features/teachers/data/models/teacher_dashboard_model.dart';
 import 'package:pindo_future_mobile/features/teachers/presentation/widgets/tabs/teacher_finance_tab.dart';
 import 'package:pindo_future_mobile/features/teachers/presentation/widgets/tabs/teacher_home_tab.dart';
@@ -193,5 +194,113 @@ void main() {
     await tester.tap(find.text('انتهى رصيد الحصص — يرجى تجديد الاشتراك'));
     await tester.pump();
     expect(joined, isFalse);
+  });
+
+  testWidgets('TeacherHomeTab & StudentMyClassesTab hide expired sessions completely', (tester) async {
+    final twoDaysAgoIso = DateTime.now().subtract(const Duration(days: 2)).toIso8601String();
+
+    final parsedStudent = StudentDashboardData.fromJson({
+      'student': {'id': 1, 'name': 'تلميذ', 'email': 's@pindo.com', 'role': 'student'},
+      'next_session': {
+        'id': 5,
+        'session_id': 'SES_OLD',
+        'cohort_id': 1,
+        'title': 'درس 5',
+        'subject': 'Physics & Chemistry',
+        'teacher_name': 'mehdi zennir',
+        'cohort_name': 'فوج 1',
+        'scheduled_at': twoDaysAgoIso,
+        'duration_minutes': 120,
+        'status': 'scheduled',
+        'is_live': false,
+        'minutes_remaining': -2880,
+        'has_remaining_sessions': true,
+      },
+      'enrolled_cohorts': [
+        {
+          'cohort_id': 1,
+          'cohort_name': 'فوج 1',
+          'subject': 'Physics & Chemistry',
+          'teacher_name': 'mehdi zennir',
+          'sessions_quota': 16,
+          'sessions_attended': 0,
+          'remaining_sessions': 16,
+          'has_remaining_sessions': true,
+          'live_access': true,
+          'library_access': true,
+          'next_session': null,
+        },
+      ],
+      'today_schedule': [
+        {
+          'session_id': 'SES_OLD',
+          'cohort_id': 1,
+          'cohort_name': 'فوج 1',
+          'scheduled_at': twoDaysAgoIso,
+          'time': '19:00',
+          'duration_minutes': 120,
+          'subject': 'Physics',
+          'teacher': 'mehdi',
+          'topic': 'درس 5',
+          'status': 'scheduled',
+        },
+      ],
+      'subscriptions': {'active_cohorts_count': 1, 'remaining_sessions': 16, 'library_access': true},
+    });
+
+    expect(parsedStudent.nextSession, isNull);
+    expect(parsedStudent.todaySchedule, isEmpty);
+    expect(parsedStudent.enrolledCohorts.length, 1);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StudentMyClassesTab(
+            dashboardData: parsedStudent,
+            onJoinLiveClassroom: (_) {},
+            onOpenCohortsExplorer: () {},
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('فوج 1'), findsOneWidget);
+    expect(find.text('لا توجد حصة مجدولة قادمة حالياً'), findsOneWidget);
+    expect(find.textContaining('الحصة القادمة:'), findsNothing);
+    expect(find.textContaining('بانتظار الأستاذ'), findsNothing);
+
+    final teacherEmpty = TeacherDashboardModel.empty(teacherName: 'mehdi zennir');
+    final teacherWithExpired = teacherEmpty.copyWith(
+      upcomingSession: TeacherUpcomingSession(
+        id: 5,
+        sessionId: 'SES_OLD',
+        title: 'درس 5',
+        cohortId: 1,
+        cohortName: 'فوج 1',
+        subject: 'Physics & Chemistry',
+        scheduledAt: twoDaysAgoIso,
+        durationMinutes: 120,
+        status: 'active',
+        isLive: false,
+        maxParticipants: 50,
+        enrolledStudents: 1,
+      ),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TeacherHomeTab(
+            dashboard: teacherWithExpired,
+            onStartLiveSession: () {},
+            onNavigateToTab: (_) {},
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('لا توجد حصص قادمة مبرمجة اليوم'), findsOneWidget);
+    expect(find.text('انتهت الحصة'), findsNothing);
+    expect(find.text('انتهى وقت الحصة'), findsNothing);
   });
 }

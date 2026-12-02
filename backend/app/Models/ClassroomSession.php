@@ -224,7 +224,33 @@ class ClassroomSession extends Model
     }
 
     /**
-     * Self-heal any future scheduled session that was previously started early.
+     * Determine if a classroom session has permanently finished or missed its broadcast window.
+     */
+    public function isExpired(?Carbon $referenceNow = null): bool
+    {
+        if (in_array($this->status, [self::STATUS_ENDED, self::STATUS_CANCELLED], true)) {
+            return true;
+        }
+
+        if (! $this->scheduled_at) {
+            return false;
+        }
+
+        return $this->getBroadcastWindow($referenceNow)['state'] === 'expired';
+    }
+
+    /**
+     * True while a scheduled/active session can still start, is live, or will occur in the future.
+     */
+    public function isStillUpcomingOrLive(?Carbon $referenceNow = null): bool
+    {
+        return ! $this->isExpired($referenceNow);
+    }
+
+    /**
+     * Self-heal stale active sessions:
+     * - Future scheduled sessions accidentally marked active reset to scheduled.
+     * - Past active sessions whose broadcast window has already closed transition to ended.
      */
     public function normalizePrematureActiveState(?Carbon $referenceNow = null): bool
     {
@@ -232,10 +258,20 @@ class ClassroomSession extends Model
             return false;
         }
 
-        if ($this->getBroadcastWindow($referenceNow)['state'] === 'too_early') {
+        $window = $this->getBroadcastWindow($referenceNow);
+        if ($window['state'] === 'too_early') {
             $this->update([
                 'status' => self::STATUS_SCHEDULED,
                 'started_at' => null,
+            ]);
+
+            return true;
+        }
+
+        if ($window['state'] === 'expired') {
+            $this->update([
+                'status' => self::STATUS_ENDED,
+                'ended_at' => $window['closes_at'] ?? ($referenceNow ?? now()),
             ]);
 
             return true;

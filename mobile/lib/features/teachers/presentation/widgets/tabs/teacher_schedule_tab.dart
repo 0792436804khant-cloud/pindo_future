@@ -68,8 +68,17 @@ class _TeacherScheduleTabState extends State<TeacherScheduleTab> {
     return List.generate(30, (index) => anchor.add(Duration(days: index)));
   }
 
+  List<TeacherScheduleItem> get _activeSchedule => widget.schedule.where((item) {
+        if (item.status == 'ended' || item.status == 'cancelled') return false;
+        return SessionWindowHelper.evaluateWindow(
+              item.scheduledAt,
+              durationMinutes: item.durationMinutes,
+            ) !=
+            BroadcastWindowState.expired;
+      }).toList();
+
   List<TeacherScheduleItem> _sessionsForDate(DateTime date) {
-    return widget.schedule.where((item) {
+    return _activeSchedule.where((item) {
       if (item.scheduledAt == null) {
         return _isSameDay(date, DateTime.now());
       }
@@ -78,7 +87,7 @@ class _TeacherScheduleTabState extends State<TeacherScheduleTab> {
   }
 
   List<TeacherScheduleItem> get _filteredSchedule {
-    if (_selectedDate == null) return widget.schedule;
+    if (_selectedDate == null) return _activeSchedule;
     return _sessionsForDate(_selectedDate!);
   }
 
@@ -198,7 +207,7 @@ class _TeacherScheduleTabState extends State<TeacherScheduleTab> {
                       ),
                     ),
                     child: Text(
-                      'كل الحصص (${widget.schedule.length})',
+                      'كل الحصص (${_activeSchedule.length})',
                       style: TextStyle(
                         color: _selectedDate == null ? Colors.white : Colors.white70,
                         fontWeight: FontWeight.bold,

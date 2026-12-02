@@ -119,8 +119,13 @@ class StudentEnrollmentController extends Controller
                 $course = $enrollment->course;
                 $allLessons = $course->modules->flatMap->lessons;
                 $liveLessons = $allLessons->where('type', 'live_session');
-                $nextLiveSession = $liveLessons->firstWhere('classroomSession.status', 'active') 
-                    ?? $liveLessons->firstWhere('classroomSession.status', 'scheduled');
+                $now = now();
+                $upcomingLiveLessons = $liveLessons->filter(function ($lesson) use ($now) {
+                    $cs = $lesson->classroomSession;
+                    return $cs && $cs->isStillUpcomingOrLive($now);
+                });
+                $nextLiveSession = $upcomingLiveLessons->first(fn ($l) => $l->classroomSession->isEffectivelyLive($now))
+                    ?? $upcomingLiveLessons->first();
 
                 return [
                     'enrollment_id' => $enrollment->id,

@@ -1,8 +1,67 @@
+import 'package:pindo_future_mobile/core/utils/session_window_helper.dart';
+
+class StudentEnrolledCohortItem {
+  final int cohortId;
+  final String cohortName;
+  final String subject;
+  final String teacherName;
+  final int sessionsQuota;
+  final int sessionsAttended;
+  final int remainingSessions;
+  final bool hasRemainingSessions;
+  final bool liveAccess;
+  final bool libraryAccess;
+  final StudentNextSession? nextSession;
+
+  const StudentEnrolledCohortItem({
+    required this.cohortId,
+    required this.cohortName,
+    required this.subject,
+    required this.teacherName,
+    required this.sessionsQuota,
+    required this.sessionsAttended,
+    required this.remainingSessions,
+    required this.hasRemainingSessions,
+    required this.liveAccess,
+    required this.libraryAccess,
+    this.nextSession,
+  });
+
+  factory StudentEnrolledCohortItem.fromJson(Map<String, dynamic> json) {
+    final rawNext = json['next_session'] is Map<String, dynamic>
+        ? StudentNextSession.fromJson(json['next_session'] as Map<String, dynamic>)
+        : null;
+    final validNext = (rawNext != null &&
+            SessionWindowHelper.evaluateFromRaw(
+                  rawNext.scheduledAt,
+                  durationMinutes: rawNext.durationMinutes,
+                ) !=
+                BroadcastWindowState.expired)
+        ? rawNext
+        : null;
+
+    return StudentEnrolledCohortItem(
+      cohortId: json['cohort_id'] is num ? (json['cohort_id'] as num).toInt() : 0,
+      cohortName: json['cohort_name']?.toString() ?? 'فوج دراسي',
+      subject: json['subject']?.toString() ?? 'مادة دراسية',
+      teacherName: json['teacher_name']?.toString() ?? 'الأستاذ',
+      sessionsQuota: json['sessions_quota'] is num ? (json['sessions_quota'] as num).toInt() : 8,
+      sessionsAttended: json['sessions_attended'] is num ? (json['sessions_attended'] as num).toInt() : 0,
+      remainingSessions: json['remaining_sessions'] is num ? (json['remaining_sessions'] as num).toInt() : 0,
+      hasRemainingSessions: json['has_remaining_sessions'] != false,
+      liveAccess: json['live_access'] != false,
+      libraryAccess: json['library_access'] == true,
+      nextSession: validNext,
+    );
+  }
+}
+
 class StudentDashboardData {
   final StudentProfile student;
   final StudentNextSession? nextSession;
   final StudentSubscriptionSummary subscriptions;
   final List<TodayScheduleItem> todaySchedule;
+  final List<StudentEnrolledCohortItem> enrolledCohorts;
   final List<RecentRecordingItem> recentRecordings;
   final StudentAttendanceSummary attendance;
   final List<StudentNotificationItem> notifications;
@@ -12,20 +71,43 @@ class StudentDashboardData {
     this.nextSession,
     required this.subscriptions,
     required this.todaySchedule,
+    this.enrolledCohorts = const [],
     required this.recentRecordings,
     required this.attendance,
     required this.notifications,
   });
 
   factory StudentDashboardData.fromJson(Map<String, dynamic> json) {
+    final rawNext = json['next_session'] != null
+        ? StudentNextSession.fromJson(json['next_session'] as Map<String, dynamic>)
+        : null;
+    final validNext = (rawNext != null &&
+            SessionWindowHelper.evaluateFromRaw(
+                  rawNext.scheduledAt,
+                  durationMinutes: rawNext.durationMinutes,
+                ) !=
+                BroadcastWindowState.expired)
+        ? rawNext
+        : null;
+
+    final scheduleItems = (json['today_schedule'] as List<dynamic>? ?? [])
+        .map((e) => TodayScheduleItem.fromJson(e as Map<String, dynamic>))
+        .where((item) =>
+            SessionWindowHelper.evaluateWindow(
+              item.scheduledAt,
+              durationMinutes: item.durationMinutes,
+            ) !=
+            BroadcastWindowState.expired)
+        .toList();
+
     return StudentDashboardData(
       student: StudentProfile.fromJson(json['student'] as Map<String, dynamic>? ?? {}),
-      nextSession: json['next_session'] != null
-          ? StudentNextSession.fromJson(json['next_session'] as Map<String, dynamic>)
-          : null,
+      nextSession: validNext,
       subscriptions: StudentSubscriptionSummary.fromJson(json['subscriptions'] as Map<String, dynamic>? ?? {}),
-      todaySchedule: (json['today_schedule'] as List<dynamic>? ?? [])
-          .map((e) => TodayScheduleItem.fromJson(e as Map<String, dynamic>))
+      todaySchedule: scheduleItems,
+      enrolledCohorts: (json['enrolled_cohorts'] as List<dynamic>? ?? [])
+          .whereType<Map<String, dynamic>>()
+          .map(StudentEnrolledCohortItem.fromJson)
           .toList(),
       recentRecordings: (json['recent_recordings'] as List<dynamic>? ?? [])
           .map((e) => RecentRecordingItem.fromJson(e as Map<String, dynamic>))

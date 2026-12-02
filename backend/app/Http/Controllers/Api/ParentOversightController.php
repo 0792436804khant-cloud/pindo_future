@@ -331,18 +331,22 @@ class ParentOversightController extends Controller
 
         $student = User::findOrFail($studentId);
 
-        // Retrieve active and scheduled sessions
+        // Retrieve active and scheduled sessions (excluding expired windows)
+        $now = now();
         $sessions = ClassroomSession::whereIn('status', ['active', 'scheduled'])
             ->with(['teacher', 'lesson.module.course'])
             ->orderBy('scheduled_at', 'asc')
-            ->limit(15)
             ->get()
-            ->map(function (ClassroomSession $s) {
+            ->filter(fn (ClassroomSession $s) => $s->isStillUpcomingOrLive($now))
+            ->take(15)
+            ->values()
+            ->map(function (ClassroomSession $s) use ($now) {
+                $isLive = $s->isEffectivelyLive($now);
                 return [
                     'session_id' => $s->session_id,
                     'title' => $s->title,
-                    'status' => $s->status,
-                    'is_live' => $s->status === 'active',
+                    'status' => $isLive ? 'active' : 'scheduled',
+                    'is_live' => $isLive,
                     'scheduled_at' => $s->scheduled_at?->toIso8601String(),
                     'course_title' => $s->lesson?->module?->course?->title ?? 'Live Masterclass',
                     'teacher_name' => $s->teacher?->name ?? 'Instructor',
