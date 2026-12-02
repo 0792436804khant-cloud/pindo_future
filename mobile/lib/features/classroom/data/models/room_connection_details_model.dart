@@ -13,11 +13,40 @@ class RoomConnectionDetailsModel extends RoomConnectionDetails {
     required super.canSubscribe,
     required super.expiresIn,
     super.watermarkText,
+    super.streamingPolicy = const StreamingPolicy(),
   });
 
   factory RoomConnectionDetailsModel.fromJson(Map<String, dynamic> json) {
     final session = json['session'] as Map<String, dynamic>? ?? {};
     final participant = json['participant'] as Map<String, dynamic>? ?? {};
+    final policyRaw = json['streaming_policy'] as Map<String, dynamic>? ?? const {};
+    final splitRaw = policyRaw['smart_split'] as Map<String, dynamic>? ?? const {};
+    final camRaw = splitRaw['camera'] as Map<String, dynamic>? ?? const {};
+    final scrRaw = splitRaw['screen_share'] as Map<String, dynamic>? ?? const {};
+
+    final policy = StreamingPolicy(
+      provider: policyRaw['provider']?.toString() ?? 'livekit',
+      preferredCodecs: (policyRaw['preferred_codecs'] as List<dynamic>?)
+              ?.map((e) => e.toString().toLowerCase())
+              .toList() ??
+          const ['h265', 'av1', 'vp9', 'h264', 'vp8'],
+      hardwareAcceleration: policyRaw['hardware_acceleration'] != false,
+      minUploadMbpsFor4k: (policyRaw['min_upload_mbps_for_4k'] as num?)?.toDouble() ?? 15.0,
+      minUploadMbpsFor1080: (policyRaw['min_upload_mbps_for_1080'] as num?)?.toDouble() ?? 6.0,
+      cameraWidth: (camRaw['width'] as num?)?.toInt() ?? 1280,
+      cameraHeight: (camRaw['height'] as num?)?.toInt() ?? 720,
+      cameraFps: (camRaw['fps'] as num?)?.toInt() ?? 30,
+      cameraBitrateKbps: (camRaw['max_bitrate_kbps'] as num?)?.toInt() ?? 1500,
+      screenWidth: (scrRaw['width'] as num?)?.toInt() ?? 3840,
+      screenHeight: (scrRaw['height'] as num?)?.toInt() ?? 2160,
+      screenFps: (scrRaw['fps'] as num?)?.toInt() ?? 15,
+      screenBitrateKbps: (scrRaw['max_bitrate_kbps'] as num?)?.toInt() ?? 12000,
+      abrLayers: (policyRaw['abr_layers'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          const ['2160p', '1080p', '720p', '480p'],
+      hlsCdnEnabled: policyRaw['hls_cdn_enabled'] == true,
+    );
 
     return RoomConnectionDetailsModel(
       serverUrl: json['server_url'] as String? ?? 'wss://livekit.pindofuture.com',
@@ -31,6 +60,7 @@ class RoomConnectionDetailsModel extends RoomConnectionDetails {
       canSubscribe: participant['can_subscribe'] as bool? ?? true,
       expiresIn: participant['expires_in'] as int? ?? 21600,
       watermarkText: participant['watermark_text'] as String?,
+      streamingPolicy: policy,
     );
   }
 

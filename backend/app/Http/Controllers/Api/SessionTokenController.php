@@ -252,6 +252,55 @@ class SessionTokenController extends Controller
                 'can_subscribe' => $tokenData['can_subscribe'],
                 'expires_in' => $tokenData['expires_in'],
             ],
+            'streaming_policy' => [
+                'provider' => config('streaming.provider', 'livekit'),
+                'preferred_codecs' => config('streaming.codec_priority', ['h265', 'av1', 'vp9', 'h264', 'vp8']),
+                'hardware_acceleration' => true,
+                'min_upload_mbps_for_4k' => (float) config('streaming.thresholds.min_upload_mbps_for_4k', 15.0),
+                'min_upload_mbps_for_1080' => (float) config('streaming.thresholds.min_upload_mbps_for_1080', 6.0),
+                'abr_layers' => config('streaming.abr_layers', ['2160p', '1080p', '720p', '480p']),
+                'smart_split' => [
+                    'camera' => config('streaming.profiles.smart_4k.camera', [
+                        'width' => 1280,
+                        'height' => 720,
+                        'fps' => 30,
+                        'max_bitrate_kbps' => 1500,
+                    ]),
+                    'screen_share' => config('streaming.profiles.smart_4k.screen_share', [
+                        'width' => 3840,
+                        'height' => 2160,
+                        'fps' => 15,
+                        'max_bitrate_kbps' => 12000,
+                    ]),
+                ],
+                'hls_cdn_enabled' => ! empty(config('streaming.hls_cdn.provider')),
+            ],
+        ]);
+    }
+
+    /**
+     * Lightweight real-payload upload bandwidth probe so the teacher client can verify
+     * upload throughput (>= 15 Mbps required for 4K) against production before streaming.
+     */
+    public function networkProbe(Request $request): JsonResponse
+    {
+        $bytesReceived = 0;
+        if ($request->hasFile('probe')) {
+            $bytesReceived = (int) $request->file('probe')->getSize();
+        } else {
+            $payload = $request->input('payload');
+            $bytesReceived = is_string($payload) ? strlen($payload) : strlen((string) $request->getContent());
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'data' => [
+                'bytes_received' => $bytesReceived,
+                'min_upload_mbps_for_4k' => (float) config('streaming.thresholds.min_upload_mbps_for_4k', 15.0),
+                'min_upload_mbps_for_1080' => (float) config('streaming.thresholds.min_upload_mbps_for_1080', 6.0),
+                'recommended_max_preset' => 'smart_4k',
+                'server_time_utc' => now()->toIso8601String(),
+            ],
         ]);
     }
 

@@ -10,7 +10,9 @@ import '../../domain/entities/whiteboard_stroke_entity.dart';
 import '../../domain/usecases/get_room_token_usecase.dart';
 import '../../domain/usecases/get_whiteboard_snapshots_usecase.dart';
 import '../../domain/usecases/save_whiteboard_snapshot_usecase.dart';
+import '../../services/live_upload_speed_test.dart';
 import '../../services/livekit_room_service.dart';
+import '../../../auth/data/datasources/auth_local_datasource.dart';
 
 enum ClassroomUiState {
   initial,
@@ -70,6 +72,10 @@ class ClassroomController extends ChangeNotifier {
   CameraPosition get cameraPosition => roomService.cameraPosition;
   ConnectionQuality get connectionQuality => roomService.connectionQuality;
   LiveStreamQualityPreset get qualityPreset => roomService.qualityPreset;
+  StudentPlaybackQuality get studentPlaybackQuality => roomService.studentPlaybackQuality;
+  double? get measuredUploadMbps => roomService.measuredUploadMbps;
+  String? get uploadWarningMessage => roomService.uploadWarningMessage;
+  String get activeCodecLabel => roomService.activeCodecLabel;
   ClassroomStageMode get currentStageMode => roomService.currentStageMode;
   TrackPublication? get activeScreenSharePublication => roomService.activeScreenSharePublication;
   List<WhiteboardStrokeEntity> get whiteboardStrokes => roomService.whiteboardStrokes;
@@ -122,6 +128,17 @@ class ClassroomController extends ChangeNotifier {
       );
       _connectionDetails = details;
 
+      // 1.5 For hosts (teachers), measure real upload bandwidth before Room connect
+      // to auto-activate Smart 4K (>= 15 Mbps) or safely downscale to 1080p/720p.
+      if (details.canPublish) {
+        final authToken = await AuthLocalDataSourceImpl().getToken();
+        await roomService.runPreLiveUploadCheck(
+          authToken: authToken,
+          policy: details.streamingPolicy,
+          applyRecommendation: true,
+        );
+      }
+
       // 2. Connect to LiveKit WebRTC SFU Gateway
       _state = ClassroomUiState.connectingSfu;
       notifyListeners();
@@ -161,6 +178,18 @@ class ClassroomController extends ChangeNotifier {
       await roomService.toggleScreenAnnotation(enabled: enabled);
   Future<void> setQualityPreset(LiveStreamQualityPreset preset) async =>
       await roomService.setQualityPreset(preset);
+  Future<void> setStudentPlaybackQuality(StudentPlaybackQuality quality) async =>
+      await roomService.setStudentPlaybackQuality(quality);
+  Future<UploadSpeedTestResult> runPreLiveUploadCheck({
+    LiveUploadSpeedTestService? probeService,
+  }) async {
+    final authToken = await AuthLocalDataSourceImpl().getToken();
+    return roomService.runPreLiveUploadCheck(
+      authToken: authToken,
+      probeService: probeService,
+      policy: _connectionDetails?.streamingPolicy,
+    );
+  }
   Future<void> setStageMode(ClassroomStageMode mode) async => await roomService.setStageMode(mode);
 
   Future<void> addWhiteboardStroke(WhiteboardStrokeEntity stroke) async =>

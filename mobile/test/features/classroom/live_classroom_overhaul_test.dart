@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:pindo_future_mobile/core/security/anti_piracy_shield.dart';
 import 'package:pindo_future_mobile/features/classroom/data/models/room_connection_details_model.dart';
 import 'package:pindo_future_mobile/features/classroom/presentation/widgets/classroom_controls_bar.dart';
+import 'package:pindo_future_mobile/features/classroom/services/codec_capability_helper.dart';
+import 'package:pindo_future_mobile/features/classroom/services/live_upload_speed_test.dart';
 import 'package:pindo_future_mobile/features/classroom/services/livekit_room_service.dart';
 import 'package:pindo_future_mobile/features/library/presentation/screens/protected_recording_player_screen.dart';
 
@@ -185,6 +189,62 @@ void main() {
       expect(find.text('00:00 / 00:00'), findsOneWidget);
       expect(find.text('1.0x'), findsOneWidget);
       expect(find.byIcon(Icons.fullscreen_rounded), findsOneWidget);
+    });
+
+    test('Smart 4K split configures 720p camera + 2160p@15fps screen share and ABR simulcast layers', () {
+      const smart = LiveStreamQualityPreset.smart4k;
+      expect(smart.cameraParameters.dimensions.width, 1280);
+      expect(smart.cameraParameters.dimensions.height, 720);
+      expect(smart.cameraParameters.encoding?.maxFramerate, 30);
+      expect(smart.screenShareParameters.dimensions.width, 3840);
+      expect(smart.screenShareParameters.dimensions.height, 2160);
+      expect(smart.screenShareParameters.encoding?.maxFramerate, 15);
+      expect(smart.screenShareParameters.encoding?.maxBitrate, 12000 * 1000);
+      expect(smart.screenShareSimulcastLayers.length, 3);
+
+      const full = LiveStreamQualityPreset.full4k;
+      expect(full.cameraParameters.dimensions.width, 3840);
+      expect(full.cameraParameters.dimensions.height, 2160);
+      expect(full.cameraParameters.encoding?.maxBitrate, 15000 * 1000);
+      expect(full.cameraSimulcastLayers.length, 3);
+
+      final codec = resolveOptimalVideoCodecs(preferredOrder: const ['h265', 'av1', 'vp9', 'h264']);
+      expect(codec.primaryCodec, 'h265');
+      expect(codec.backupCodec, 'h264');
+      expect(codec.hardwareAccelerated, isTrue);
+    });
+
+    test('UploadSpeedTestResult auto-falls back from 4K when upload < 15 Mbps and probes endpoint', () async {
+      final fiber = UploadSpeedTestResult.fromMeasuredMbps(28.5);
+      expect(fiber.meets4kRequirement, isTrue);
+      expect(fiber.recommendedPresetName, 'smart4k');
+      expect(fiber.warningMessage, isNull);
+
+      final vdsl = UploadSpeedTestResult.fromMeasuredMbps(10.2);
+      expect(vdsl.meets4kRequirement, isFalse);
+      expect(vdsl.recommendedPresetName, 'ultraMax');
+      expect(vdsl.warningMessage, contains('1080p'));
+
+      final weak4g = UploadSpeedTestResult.fromMeasuredMbps(3.5);
+      expect(weak4g.recommendedPresetName, 'highHd');
+
+      final critical = UploadSpeedTestResult.fromMeasuredMbps(1.4);
+      expect(critical.recommendedPresetName, 'dataSaver');
+
+      final mockClient = MockClient((req) async {
+        expect(req.url.path, endsWith('/sessions/network-probe'));
+        return http.Response('{"status":"success"}', 200);
+      });
+      final service = LiveKitRoomService();
+      final res = await service.runPreLiveUploadCheck(
+        authToken: 'tok_123',
+        probeService: LiveUploadSpeedTestService(client: mockClient, baseUrl: 'https://example.test/api/v1'),
+        applyRecommendation: true,
+      );
+      expect(res.probeFailed, isFalse);
+      expect(res.measuredUploadMbps, isNotNull);
+      expect(service.studentPlaybackQuality, StudentPlaybackQuality.autoAbr);
+      service.dispose();
     });
   });
 }

@@ -50,6 +50,9 @@ Route::middleware('auth:sanctum')->prefix('compliance')->group(function () {
 });
 
 // Phase 2: Classroom Sessions & LiveKit WebRTC SFU Tokens
+Route::post('/sessions/network-probe', [\App\Http\Controllers\Api\SessionTokenController::class, 'networkProbe'])
+    ->middleware(['auth:sanctum', 'throttle:60,1'])
+    ->name('api.v1.sessions.network_probe');
 Route::get('/sessions/{sessionId}', [ClassroomSessionController::class, 'lookup'])->name('api.v1.sessions.lookup');
 Route::post('/sessions/{sessionId}/token', [\App\Http\Controllers\Api\SessionTokenController::class, 'generate'])
     ->middleware('throttle:60,1')

@@ -290,4 +290,36 @@ class LiveKitTokenTest extends TestCase
 
         $this->assertEquals(1, \App\Models\CreditLedger::getStudentBalance($this->student->id));
     }
+
+    public function test_token_response_includes_smart_4k_streaming_policy(): void
+    {
+        $response = $this->withHeader('Authorization', 'Bearer ' . $this->teacherToken)
+            ->postJson("/api/v1/sessions/{$this->session->session_id}/token");
+
+        $response->assertStatus(200)
+            ->assertJsonPath('streaming_policy.provider', 'livekit')
+            ->assertJsonPath('streaming_policy.hardware_acceleration', true)
+            ->assertJsonPath('streaming_policy.min_upload_mbps_for_4k', 15)
+            ->assertJsonPath('streaming_policy.smart_split.camera.width', 1280)
+            ->assertJsonPath('streaming_policy.smart_split.camera.height', 720)
+            ->assertJsonPath('streaming_policy.smart_split.camera.fps', 30)
+            ->assertJsonPath('streaming_policy.smart_split.screen_share.width', 3840)
+            ->assertJsonPath('streaming_policy.smart_split.screen_share.height', 2160)
+            ->assertJsonPath('streaming_policy.smart_split.screen_share.fps', 15)
+            ->assertJsonPath('streaming_policy.abr_layers', ['2160p', '1080p', '720p', '480p']);
+    }
+
+    public function test_network_probe_requires_auth_and_reports_upload_thresholds(): void
+    {
+        $this->postJson('/api/v1/sessions/network-probe', ['payload' => 'abc'])
+            ->assertStatus(401);
+
+        $sample = str_repeat('Pindo4KProbe', 1024);
+        $this->withHeader('Authorization', 'Bearer ' . $this->teacherToken)
+            ->postJson('/api/v1/sessions/network-probe', ['payload' => $sample])
+            ->assertOk()
+            ->assertJsonPath('data.bytes_received', strlen($sample))
+            ->assertJsonPath('data.min_upload_mbps_for_4k', 15)
+            ->assertJsonPath('data.min_upload_mbps_for_1080', 6);
+    }
 }

@@ -8,6 +8,8 @@ import '../domain/entities/classroom_stage_mode.dart';
 import '../domain/entities/hand_raise_request.dart';
 import '../domain/entities/room_connection_details.dart';
 import '../domain/entities/whiteboard_stroke_entity.dart';
+import 'codec_capability_helper.dart';
+import 'live_upload_speed_test.dart';
 
 enum ClassroomConnectionStatus {
   disconnected,
@@ -18,44 +20,130 @@ enum ClassroomConnectionStatus {
 }
 
 enum LiveStreamQualityPreset {
+  smart4k,
+  full4k,
   ultraMax,
   highHd,
   dataSaver;
 
+  static const VideoDimensions h480_169 = VideoDimensions(854, 480);
+  static const VideoDimensions h2160_169 = VideoDimensionsPresets.h2160_169;
+
+  bool get is4kPreset => this == LiveStreamQualityPreset.smart4k || this == LiveStreamQualityPreset.full4k;
+
   String get arabicLabel => switch (this) {
-        LiveStreamQualityPreset.ultraMax => 'أقصى وضوح (1080p Full HD)',
-        LiveStreamQualityPreset.highHd => 'جودة عالية سلسة (720p HD • موصى به)',
-        LiveStreamQualityPreset.dataSaver => 'توفير البيانات للإنترنت الضعيف (540p)',
+        LiveStreamQualityPreset.smart4k => '4K التعليمي الذكي (شاشة 4K@15fps + كاميرا 720p • موصى به)',
+        LiveStreamQualityPreset.full4k => '4K الكامل (3840x2160 @ 30fps • 15Mbps ألياف)',
+        LiveStreamQualityPreset.ultraMax => 'جودة فائقة (1080p Full HD • 30fps)',
+        LiveStreamQualityPreset.highHd => 'جودة عالية سلسة (720p HD)',
+        LiveStreamQualityPreset.dataSaver => 'توفير البيانات للإنترنت الضعيف (480p)',
       };
 
   String get shortBadge => switch (this) {
+        LiveStreamQualityPreset.smart4k => 'Smart 4K',
+        LiveStreamQualityPreset.full4k => '4K 2160p',
         LiveStreamQualityPreset.ultraMax => 'FHD 1080p',
         LiveStreamQualityPreset.highHd => 'HD 720p',
-        LiveStreamQualityPreset.dataSaver => 'ECO 540p',
+        LiveStreamQualityPreset.dataSaver => 'ECO 480p',
       };
 
+  /// Smart Educational Split: keeps teacher's corner camera at crisp 720p@30fps
+  /// when Smart 4K is active, saving ~70% bandwidth and preventing overheating.
   VideoParameters get cameraParameters => switch (this) {
+        LiveStreamQualityPreset.smart4k => const VideoParameters(
+            dimensions: VideoDimensionsPresets.h720_169,
+            encoding: VideoEncoding(maxBitrate: 1500 * 1000, maxFramerate: 30),
+          ),
+        LiveStreamQualityPreset.full4k => const VideoParameters(
+            dimensions: h2160_169,
+            encoding: VideoEncoding(maxBitrate: 15000 * 1000, maxFramerate: 30),
+          ),
         LiveStreamQualityPreset.ultraMax => const VideoParameters(
             dimensions: VideoDimensionsPresets.h1080_169,
-            encoding: VideoEncoding(maxBitrate: 2800 * 1000, maxFramerate: 30),
+            encoding: VideoEncoding(maxBitrate: 3200 * 1000, maxFramerate: 30),
           ),
         LiveStreamQualityPreset.highHd => const VideoParameters(
             dimensions: VideoDimensionsPresets.h720_169,
             encoding: VideoEncoding(maxBitrate: 1500 * 1000, maxFramerate: 30),
           ),
         LiveStreamQualityPreset.dataSaver => const VideoParameters(
-            dimensions: VideoDimensionsPresets.h540_169,
+            dimensions: h480_169,
             encoding: VideoEncoding(maxBitrate: 750 * 1000, maxFramerate: 24),
           ),
       };
 
+  /// Screen share / slide presentation prioritizes 4K 3840x2160 @ 15fps in Smart 4K & Full 4K
+  /// for razor-sharp math formulas and slides while using low framerate to save data.
   VideoParameters get screenShareParameters => switch (this) {
+        LiveStreamQualityPreset.smart4k || LiveStreamQualityPreset.full4k => const VideoParameters(
+            dimensions: h2160_169,
+            encoding: VideoEncoding(maxBitrate: 12000 * 1000, maxFramerate: 15),
+          ),
         LiveStreamQualityPreset.ultraMax => const VideoParameters(
             dimensions: VideoDimensionsPresets.h1080_169,
-            encoding: VideoEncoding(maxBitrate: 3200 * 1000, maxFramerate: 30),
+            encoding: VideoEncoding(maxBitrate: 3000 * 1000, maxFramerate: 15),
           ),
         LiveStreamQualityPreset.highHd => VideoParametersPresets.screenShareH1080FPS15,
         LiveStreamQualityPreset.dataSaver => VideoParametersPresets.screenShareH720FPS15,
+      };
+
+  List<VideoParameters> get cameraSimulcastLayers => switch (this) {
+        LiveStreamQualityPreset.full4k => const [
+            VideoParametersPresets.h1080_169,
+            VideoParametersPresets.h720_169,
+            VideoParameters(dimensions: h480_169, encoding: VideoEncoding(maxBitrate: 700 * 1000, maxFramerate: 24)),
+          ],
+        LiveStreamQualityPreset.smart4k || LiveStreamQualityPreset.ultraMax => const [
+            VideoParametersPresets.h720_169,
+            VideoParameters(dimensions: h480_169, encoding: VideoEncoding(maxBitrate: 650 * 1000, maxFramerate: 24)),
+          ],
+        LiveStreamQualityPreset.highHd || LiveStreamQualityPreset.dataSaver => const [
+            VideoParameters(dimensions: h480_169, encoding: VideoEncoding(maxBitrate: 550 * 1000, maxFramerate: 24)),
+          ],
+      };
+
+  List<VideoParameters> get screenShareSimulcastLayers => switch (this) {
+        LiveStreamQualityPreset.smart4k || LiveStreamQualityPreset.full4k => const [
+            VideoParametersPresets.screenShareH1080FPS15,
+            VideoParametersPresets.screenShareH720FPS15,
+            VideoParametersPresets.screenShareH360FPS3,
+          ],
+        _ => const [
+            VideoParametersPresets.screenShareH720FPS15,
+            VideoParametersPresets.screenShareH360FPS3,
+          ],
+      };
+
+  static LiveStreamQualityPreset fromName(String name) => switch (name) {
+        'smart4k' => LiveStreamQualityPreset.smart4k,
+        'full4k' => LiveStreamQualityPreset.full4k,
+        'ultraMax' => LiveStreamQualityPreset.ultraMax,
+        'dataSaver' => LiveStreamQualityPreset.dataSaver,
+        _ => LiveStreamQualityPreset.highHd,
+      };
+}
+
+enum StudentPlaybackQuality {
+  autoAbr,
+  ultra4k,
+  fhd1080,
+  hd720,
+  eco480;
+
+  String get arabicLabel => switch (this) {
+        StudentPlaybackQuality.autoAbr => 'تلقائي حسب سرعة الإنترنت (ABR • موصى به)',
+        StudentPlaybackQuality.ultra4k => '4K فائق الوضوح (2160p • يحتاج FTTH)',
+        StudentPlaybackQuality.fhd1080 => 'عالي جداً (1080p Full HD)',
+        StudentPlaybackQuality.hd720 => 'متوازن (720p HD)',
+        StudentPlaybackQuality.eco480 => 'توفير الباقة لـ 4G/ADSL (480p)',
+      };
+
+  String get shortBadge => switch (this) {
+        StudentPlaybackQuality.autoAbr => 'ABR',
+        StudentPlaybackQuality.ultra4k => '4K',
+        StudentPlaybackQuality.fhd1080 => '1080p',
+        StudentPlaybackQuality.hd720 => '720p',
+        StudentPlaybackQuality.eco480 => '480p',
       };
 }
 
@@ -82,6 +170,13 @@ class LiveKitRoomService extends ChangeNotifier {
   bool _isAutoGainEnabled = false;
   CameraPosition _cameraPosition = CameraPosition.front;
   LiveStreamQualityPreset _qualityPreset = LiveStreamQualityPreset.highHd;
+  StudentPlaybackQuality _studentPlaybackQuality = StudentPlaybackQuality.autoAbr;
+  UploadSpeedTestResult? _uploadTestResult;
+  CodecSelectionResult _codecSelection = const CodecSelectionResult(
+    primaryCodec: 'h264',
+    backupCodec: 'vp8',
+    hardwareAccelerated: true,
+  );
 
   ClassroomStageMode _currentStageMode = ClassroomStageMode.camera;
   final List<WhiteboardStrokeEntity> _whiteboardStrokes = [];
@@ -103,6 +198,18 @@ class LiveKitRoomService extends ChangeNotifier {
   ConnectionQuality get connectionQuality =>
       _room?.localParticipant?.connectionQuality ?? ConnectionQuality.unknown;
   LiveStreamQualityPreset get qualityPreset => _qualityPreset;
+  StudentPlaybackQuality get studentPlaybackQuality => _studentPlaybackQuality;
+  UploadSpeedTestResult? get uploadTestResult => _uploadTestResult;
+  double? get measuredUploadMbps => _uploadTestResult?.measuredUploadMbps;
+  String? get uploadWarningMessage => _uploadTestResult?.warningMessage;
+  CodecSelectionResult get activeCodecSelection => _codecSelection;
+  String get activeCodecLabel => switch (_codecSelection.primaryCodec.toLowerCase()) {
+        'h265' => 'HEVC H.265',
+        'av1' => 'AV1',
+        'vp9' => 'VP9',
+        'vp8' => 'VP8',
+        _ => 'H.264 HW',
+      };
   bool get canPublish => _connectionDetails?.canPublish ?? false;
 
   ClassroomStageMode get currentStageMode => _currentStageMode;
@@ -189,11 +296,36 @@ class LiveKitRoomService extends ChangeNotifier {
     );
   }
 
+  /// Run teacher pre-live upload probe (>= 15 Mbps needed for 4K; auto-falls back below 15 Mbps).
+  Future<UploadSpeedTestResult> runPreLiveUploadCheck({
+    String? authToken,
+    LiveUploadSpeedTestService? probeService,
+    StreamingPolicy? policy,
+    bool applyRecommendation = true,
+  }) async {
+    final effectivePolicy = policy ?? _connectionDetails?.streamingPolicy ?? const StreamingPolicy();
+    final service = probeService ?? LiveUploadSpeedTestService();
+    final result = await service.measureUpload(
+      authToken: authToken,
+      min4kMbps: effectivePolicy.minUploadMbpsFor4k,
+      min1080Mbps: effectivePolicy.minUploadMbpsFor1080,
+    );
+    _uploadTestResult = result;
+    if (applyRecommendation) {
+      _qualityPreset = LiveStreamQualityPreset.fromName(result.recommendedPresetName);
+    }
+    notifyListeners();
+    return result;
+  }
+
   /// Connect to the LiveKit SFU cluster using signed RoomConnectionDetails
   Future<bool> connect(RoomConnectionDetails details) async {
     _status = ClassroomConnectionStatus.connecting;
     _errorMessage = null;
     _connectionDetails = details;
+    _codecSelection = resolveOptimalVideoCodecs(
+      preferredOrder: details.streamingPolicy.preferredCodecs,
+    );
     notifyListeners();
 
     try {
@@ -211,7 +343,9 @@ class LiveKitRoomService extends ChangeNotifier {
         }
       }
 
-      // 2. Configure Room optimized for hardware H264 low-latency video & noise-free audio
+      // 2. Configure Room with Smart 4K ABR Simulcast ladder + hardware HEVC/AV1/VP9 + H264 backup.
+      // Leaving degradationPreference null lets LiveKit enforce maintainFramerate on camera
+      // and maintainResolution on screenShareVideo automatically.
       final roomOptions = RoomOptions(
         adaptiveStream: true,
         dynacast: true,
@@ -226,21 +360,16 @@ class LiveKitRoomService extends ChangeNotifier {
         defaultScreenShareCaptureOptions: _buildScreenShareOptions(),
         defaultVideoPublishOptions: VideoPublishOptions(
           simulcast: true,
-          videoCodec: 'H264', // Hardware accelerated across iOS Safari, iOS, and Android
-          backupVideoCodec: const BackupVideoCodec(
+          videoCodec: _codecSelection.primaryCodec,
+          backupVideoCodec: BackupVideoCodec(
             enabled: true,
-            codec: 'VP8',
+            codec: _codecSelection.backupCodec,
             simulcast: true,
           ),
-          degradationPreference: DegradationPreference.maintainFramerate,
           videoEncoding: _qualityPreset.cameraParameters.encoding,
           screenShareEncoding: _qualityPreset.screenShareParameters.encoding,
-          videoSimulcastLayers: const [
-            VideoParametersPresets.h360_169,
-          ],
-          screenShareSimulcastLayers: const [
-            VideoParametersPresets.h720_169,
-          ],
+          videoSimulcastLayers: _qualityPreset.cameraSimulcastLayers,
+          screenShareSimulcastLayers: _qualityPreset.screenShareSimulcastLayers,
         ),
       );
 
@@ -366,6 +495,9 @@ class LiveKitRoomService extends ChangeNotifier {
       ..on<TrackSubscribedEvent>((event) {
         if (event.publication.source == TrackSource.screenShareVideo) {
           _currentStageMode = ClassroomStageMode.screenShare;
+        }
+        if (event.track is VideoTrack) {
+          _applyPlaybackQualityToPublication(event.publication, _studentPlaybackQuality);
         }
         notifyListeners();
       })
@@ -498,7 +630,7 @@ class LiveKitRoomService extends ChangeNotifier {
     }
   }
 
-  /// Switch streaming quality preset live (HD / Eco / Full HD)
+  /// Switch streaming quality preset live (Smart 4K / Full 4K / FHD / HD / Eco)
   Future<void> setQualityPreset(LiveStreamQualityPreset preset) async {
     _qualityPreset = preset;
     notifyListeners();
@@ -512,8 +644,59 @@ class LiveKitRoomService extends ChangeNotifier {
           cameraCaptureOptions: _buildCameraOptions(preset),
         );
       }
+      if (_isScreenShareEnabled) {
+        await _room!.localParticipant?.setScreenShareEnabled(false);
+        await _room!.localParticipant?.setScreenShareEnabled(
+          true,
+          captureScreenAudio: true,
+          screenShareCaptureOptions: _buildScreenShareOptions(preset),
+        );
+      }
     } catch (e) {
-      debugPrint('Quality preset camera update warning: $e');
+      debugPrint('Quality preset track update warning: $e');
+    }
+  }
+
+  /// Set student-side ABR or manual quality layer preference across subscribed remote video tracks.
+  Future<void> setStudentPlaybackQuality(StudentPlaybackQuality quality) async {
+    _studentPlaybackQuality = quality;
+    notifyListeners();
+
+    for (final participant in remoteParticipants) {
+      for (final pub in participant.videoTrackPublications) {
+        await _applyPlaybackQualityToPublication(pub, quality);
+      }
+    }
+  }
+
+  Future<void> _applyPlaybackQualityToPublication(
+    RemoteTrackPublication pub,
+    StudentPlaybackQuality quality,
+  ) async {
+    try {
+      switch (quality) {
+        case StudentPlaybackQuality.autoAbr:
+          await pub.setVideoQuality(VideoQuality.HIGH);
+          break;
+        case StudentPlaybackQuality.ultra4k:
+          await pub.setVideoDimensions(LiveStreamQualityPreset.h2160_169);
+          await pub.setVideoFPS(pub.source == TrackSource.screenShareVideo ? 15 : 30);
+          break;
+        case StudentPlaybackQuality.fhd1080:
+          await pub.setVideoDimensions(VideoDimensionsPresets.h1080_169);
+          await pub.setVideoFPS(pub.source == TrackSource.screenShareVideo ? 15 : 30);
+          break;
+        case StudentPlaybackQuality.hd720:
+          await pub.setVideoDimensions(VideoDimensionsPresets.h720_169);
+          await pub.setVideoFPS(pub.source == TrackSource.screenShareVideo ? 15 : 30);
+          break;
+        case StudentPlaybackQuality.eco480:
+          await pub.setVideoQuality(VideoQuality.LOW);
+          await pub.setVideoFPS(15);
+          break;
+      }
+    } catch (e) {
+      debugPrint('Student playback quality apply warning: $e');
     }
   }
 

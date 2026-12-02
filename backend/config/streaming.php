@@ -21,4 +21,49 @@ return [
         'token_ttl' => (int) env('LIVEKIT_TOKEN_TTL', 21600), // 6 hours in seconds
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Smart 4K Educational Streaming & ABR Policy
+    |--------------------------------------------------------------------------
+    */
+    'codec_priority' => ['h265', 'av1', 'vp9', 'h264', 'vp8'],
+
+    'thresholds' => [
+        'min_upload_mbps_for_4k' => (float) env('STREAM_MIN_UPLOAD_4K_MBPS', 15.0),
+        'min_upload_mbps_for_1080' => (float) env('STREAM_MIN_UPLOAD_1080_MBPS', 6.0),
+        'min_upload_mbps_for_720' => (float) env('STREAM_MIN_UPLOAD_720_MBPS', 2.5),
+    ],
+
+    'abr_layers' => ['2160p', '1080p', '720p', '480p'],
+
+    'profiles' => [
+        'smart_4k' => [
+            'camera' => ['width' => 1280, 'height' => 720, 'fps' => 30, 'max_bitrate_kbps' => 1500],
+            'screen_share' => ['width' => 3840, 'height' => 2160, 'fps' => 15, 'max_bitrate_kbps' => 12000],
+        ],
+        'full_4k' => [
+            'camera' => ['width' => 3840, 'height' => 2160, 'fps' => 30, 'max_bitrate_kbps' => 15000, 'min_bitrate_kbps' => 12000, 'ceiling_kbps' => 18000],
+            'screen_share' => ['width' => 3840, 'height' => 2160, 'fps' => 15, 'max_bitrate_kbps' => 12000],
+        ],
+        'ultra_max' => [
+            'camera' => ['width' => 1920, 'height' => 1080, 'fps' => 30, 'max_bitrate_kbps' => 3200],
+            'screen_share' => ['width' => 1920, 'height' => 1080, 'fps' => 15, 'max_bitrate_kbps' => 3000],
+        ],
+        'high_hd' => [
+            'camera' => ['width' => 1280, 'height' => 720, 'fps' => 30, 'max_bitrate_kbps' => 1500],
+            'screen_share' => ['width' => 1920, 'height' => 1080, 'fps' => 15, 'max_bitrate_kbps' => 2500],
+        ],
+        'data_saver' => [
+            'camera' => ['width' => 854, 'height' => 480, 'fps' => 24, 'max_bitrate_kbps' => 750],
+            'screen_share' => ['width' => 1280, 'height' => 720, 'fps' => 15, 'max_bitrate_kbps' => 1200],
+        ],
+    ],
+
+    'hls_cdn' => [
+        'provider' => env('HLS_CDN_PROVIDER', null), // cloudflare_stream | mux | aws_ivs
+        'cloudflare_account_id' => env('CLOUDFLARE_ACCOUNT_ID'),
+        'cloudflare_stream_token' => env('CLOUDFLARE_STREAM_TOKEN'),
+        'mux_token_id' => env('MUX_TOKEN_ID'),
+    ],
+
 ];

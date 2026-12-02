@@ -61,6 +61,29 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final joined = await widget.controller.joinClassroom(sessionId: widget.sessionId);
       if (joined && mounted) {
+        final warn = widget.controller.uploadWarningMessage;
+        final upMbps = widget.controller.measuredUploadMbps;
+        if (warn != null && widget.controller.canPublish) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('⚠️ $warn'),
+              backgroundColor: const Color(0xFFF59E0B),
+              duration: const Duration(seconds: 6),
+            ),
+          );
+        } else if (upMbps != null &&
+            widget.controller.canPublish &&
+            widget.controller.qualityPreset.is4kPreset) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                '🚀 تم تفعيل ${widget.controller.qualityPreset.shortBadge} بترميز ${widget.controller.activeCodecLabel} (سرعة الرفع: ${upMbps.toStringAsFixed(1)} Mbps)',
+              ),
+              backgroundColor: const Color(0xFF0D9488),
+              duration: const Duration(seconds: 4),
+            ),
+          );
+        }
         _maybeStartAutoRecording();
       }
     });
@@ -769,45 +792,81 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
               ),
             ),
             const SizedBox(width: 6),
-            // Quality Preset Selector (Teacher Only)
+            // Quality Preset Selector (Teacher Only: Smart 4K, Full 4K, 1080p, 720p, 480p)
             PopupMenuButton<LiveStreamQualityPreset>(
-              tooltip: 'جودة البث وسرعة الاتصال',
+              tooltip: controller.measuredUploadMbps != null
+                  ? 'جودة البث (${controller.activeCodecLabel} • رفع ${controller.measuredUploadMbps!.toStringAsFixed(1)} Mbps)'
+                  : 'جودة البث وسرعة الاتصال (${controller.activeCodecLabel})',
               color: const Color(0xFF0F172A),
-              onSelected: (preset) => controller.setQualityPreset(preset),
-              itemBuilder: (_) => LiveStreamQualityPreset.values
-                  .map(
-                    (preset) => PopupMenuItem<LiveStreamQualityPreset>(
-                      value: preset,
-                      child: Row(
-                        children: [
-                          Icon(
-                            controller.qualityPreset == preset
-                                ? Icons.check_circle
-                                : Icons.circle_outlined,
-                            size: 16,
-                            color: const Color(0xFF00E5FF),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
+              onSelected: (preset) {
+                controller.setQualityPreset(preset);
+                final up = controller.measuredUploadMbps;
+                if (preset.is4kPreset && up != null && up < 15.0) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        '⚠️ سرعة الرفع المقاسة (${up.toStringAsFixed(1)} Mbps) أقل من 15 Mbps المطلوبة لـ 4K؛ يُنصح بـ 1080p لاستقرار الدرس.',
+                      ),
+                      backgroundColor: const Color(0xFFF59E0B),
+                      duration: const Duration(seconds: 5),
+                    ),
+                  );
+                }
+              },
+              itemBuilder: (_) => [
+                PopupMenuItem<LiveStreamQualityPreset>(
+                  enabled: false,
+                  height: 30,
+                  child: Text(
+                    'الترميز: ${controller.activeCodecLabel}${controller.measuredUploadMbps != null ? ' • الرفع: ${controller.measuredUploadMbps!.toStringAsFixed(1)} Mbps' : ''}',
+                    style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 10.5, fontWeight: FontWeight.w600),
+                  ),
+                ),
+                ...LiveStreamQualityPreset.values.map(
+                  (preset) => PopupMenuItem<LiveStreamQualityPreset>(
+                    value: preset,
+                    child: Row(
+                      children: [
+                        Icon(
+                          controller.qualityPreset == preset
+                              ? Icons.check_circle
+                              : Icons.circle_outlined,
+                          size: 16,
+                          color: const Color(0xFF00E5FF),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
                             preset.arabicLabel,
                             style: const TextStyle(color: Colors.white, fontSize: 12),
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
-                  )
-                  .toList(),
+                  ),
+                ),
+              ],
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF00E5FF).withValues(alpha: 0.14),
+                  color: controller.qualityPreset.is4kPreset
+                      ? const Color(0xFF7C4DFF).withValues(alpha: 0.22)
+                      : const Color(0xFF00E5FF).withValues(alpha: 0.14),
                   borderRadius: BorderRadius.circular(7),
-                  border: Border.all(color: const Color(0xFF00E5FF).withValues(alpha: 0.5)),
+                  border: Border.all(
+                    color: controller.qualityPreset.is4kPreset
+                        ? const Color(0xFF7C4DFF)
+                        : const Color(0xFF00E5FF).withValues(alpha: 0.5),
+                  ),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(Icons.hd_rounded, color: Color(0xFF00E5FF), size: 13),
+                    Icon(
+                      controller.qualityPreset.is4kPreset ? Icons.four_k_rounded : Icons.hd_rounded,
+                      color: const Color(0xFF00E5FF),
+                      size: 13,
+                    ),
                     const SizedBox(width: 3),
                     Text(
                       controller.qualityPreset.shortBadge,
@@ -836,6 +895,81 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
               ),
               const SizedBox(width: 6),
             ],
+          ] else ...[
+            // Student ABR / Manual Quality Override Selector
+            PopupMenuButton<StudentPlaybackQuality>(
+              tooltip: 'دقة المشاهدة (تلقائي ABR أو يدوي حتى 4K)',
+              color: const Color(0xFF0F172A),
+              onSelected: (q) {
+                controller.setStudentPlaybackQuality(q);
+                if (q == StudentPlaybackQuality.ultra4k) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        '📺 تم اختيار مشاهدة 4K يدوياً — يُنصح باتصال ألياف بصرية (FTTH) لتجنب التقطع واستهلاك الباقة.',
+                      ),
+                      backgroundColor: Color(0xFF311B92),
+                      duration: Duration(seconds: 4),
+                    ),
+                  );
+                }
+              },
+              itemBuilder: (_) => StudentPlaybackQuality.values
+                  .map(
+                    (q) => PopupMenuItem<StudentPlaybackQuality>(
+                      value: q,
+                      child: Row(
+                        children: [
+                          Icon(
+                            controller.studentPlaybackQuality == q
+                                ? Icons.check_circle
+                                : Icons.circle_outlined,
+                            size: 16,
+                            color: const Color(0xFF00E5FF),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              q.arabicLabel,
+                              style: const TextStyle(color: Colors.white, fontSize: 12),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                  .toList(),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF00E5FF).withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(7),
+                  border: Border.all(color: const Color(0xFF00E5FF).withValues(alpha: 0.5)),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      controller.studentPlaybackQuality == StudentPlaybackQuality.ultra4k
+                          ? Icons.four_k_rounded
+                          : Icons.tune_rounded,
+                      color: const Color(0xFF00E5FF),
+                      size: 13,
+                    ),
+                    const SizedBox(width: 3),
+                    Text(
+                      controller.studentPlaybackQuality.shortBadge,
+                      style: const TextStyle(
+                        color: Color(0xFF00E5FF),
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
           ],
 
           // 5. Fullscreen / Expand Shortcut
