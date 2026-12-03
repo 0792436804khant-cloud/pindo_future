@@ -17,7 +17,7 @@ class VideoTrackCard extends StatelessWidget {
     this.videoTrack,
     this.isMainStage = false,
     this.customLabel,
-    this.fit = VideoViewFit.cover,
+    this.fit = VideoViewFit.contain,
     this.fullBleed = false,
     this.hideOverlays = false,
   });

@@ -41,7 +41,7 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
   bool _showSelfScreenPreview = false;
   bool _isFullScreen = false;
   bool _showChromeInFullscreen = true;
-  bool _isVideoFillCover = true;
+  bool _isVideoFillCover = false;
   bool _isLandscapePreferred = false;
   bool _isWebManualRotated = false;
   bool _autoRecordAttempted = false;

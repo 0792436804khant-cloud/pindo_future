@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:livekit_client/livekit_client.dart';
 import 'package:pindo_future_mobile/core/security/anti_piracy_shield.dart';
 import 'package:pindo_future_mobile/features/classroom/data/models/room_connection_details_model.dart';
 import 'package:pindo_future_mobile/features/classroom/presentation/widgets/classroom_controls_bar.dart';
@@ -252,6 +253,30 @@ void main() {
       expect(defaultCodec.primaryCodec, 'h264');
       expect(defaultCodec.backupCodec, 'vp8');
       expect(defaultCodec.hardwareAccelerated, isTrue);
+    });
+
+    testWidgets('ClassroomControlsBar shows uncropped contain toggle when isVideoFillCover is false', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ClassroomControlsBar(
+              canPublish: false,
+              isMicEnabled: false,
+              isCameraEnabled: false,
+              isVideoFillCover: false,
+              onToggleMic: () {},
+              onToggleCamera: () {},
+              onToggleVideoFit: () {},
+              onLeaveSession: () {},
+              onToggleChat: () {},
+            ),
+          ),
+        ),
+      );
+
+      expect(VideoViewFit.contain, isNot(VideoViewFit.cover));
+      expect(find.byIcon(Icons.aspect_ratio_rounded), findsOneWidget);
+      expect(find.byTooltip('تمديد البث لملء الأطراف'), findsOneWidget);
     });
   });
 }
