@@ -251,6 +251,7 @@ class _StudentMyClassesTabState extends State<StudentMyClassesTab> {
                 isLiveNow: cNext?.isLive ?? false,
                 hasQuota: c.hasRemainingSessions,
                 hasUpcomingSession: cNext != null,
+                upcomingSessions: c.upcomingSessions,
                 status: 'فعال ومفعل ✓',
                 statusColor: const Color(0xFF10B981),
               ),
@@ -329,6 +330,7 @@ class _StudentMyClassesTabState extends State<StudentMyClassesTab> {
     required bool isLiveNow,
     required bool hasQuota,
     required bool hasUpcomingSession,
+    List<StudentNextSession> upcomingSessions = const [],
     required String status,
     required Color statusColor,
   }) {
@@ -411,6 +413,66 @@ class _StudentMyClassesTabState extends State<StudentMyClassesTab> {
               ],
             ),
           ),
+          if (upcomingSessions.length > 1) ...[
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.04),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: Colors.white10),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'حصص أخرى مجدولة في هذا الفوج:',
+                    style: TextStyle(color: Colors.white60, fontSize: 10.5, fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 6),
+                  ...upcomingSessions.skip(1).map((extra) {
+                    final extraWin = SessionWindowHelper.evaluateFromRaw(
+                      extra.scheduledAt,
+                      durationMinutes: extra.durationMinutes,
+                    );
+                    final extraCanJoin = extra.isLive && extraWin == BroadcastWindowState.open && hasQuota;
+                    final extraTime = SessionWindowHelper.formatArabicSchedule(extra.scheduledAt);
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Row(
+                        children: [
+                          Icon(
+                            extraCanJoin ? Icons.sensors_rounded : Icons.schedule_rounded,
+                            color: extraCanJoin ? const Color(0xFFEF4444) : _brightCyan,
+                            size: 13,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              '${extra.title} • $extraTime',
+                              style: const TextStyle(color: Colors.white70, fontSize: 11),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          if (extraCanJoin)
+                            TextButton(
+                              onPressed: () => widget.onJoinLiveClassroom(extra.sessionId),
+                              style: TextButton.styleFrom(
+                                foregroundColor: const Color(0xFFEF4444),
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              child: const Text('دخول 🔴', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold)),
+                            ),
+                        ],
+                      ),
+                    );
+                  }),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 12),
 
           // Action 1: Live Join & Cohort Chat
@@ -509,7 +571,8 @@ class _StudentMyClassesTabState extends State<StudentMyClassesTab> {
                   durationMinutes: d.durationMinutes,
                 ) !=
                 BroadcastWindowState.expired)
-        .toList();
+        .toList()
+      ..sort((a, b) => (a.scheduledAt ?? DateTime(2099)).compareTo(b.scheduledAt ?? DateTime(2099)));
 
     if (schedule.isEmpty) {
       return Container(
@@ -596,6 +659,19 @@ class _StudentMyClassesTabState extends State<StudentMyClassesTab> {
                   ],
                 ),
               ),
+              if (d.status == 'live' && d.sessionId.isNotEmpty)
+                ElevatedButton(
+                  onPressed: () => widget.onJoinLiveClassroom(d.sessionId),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFFEF4444),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  ),
+                  child: const Text('دخول 🔴', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                ),
             ],
           ),
         );

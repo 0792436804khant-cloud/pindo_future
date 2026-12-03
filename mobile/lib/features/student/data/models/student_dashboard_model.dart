@@ -12,6 +12,7 @@ class StudentEnrolledCohortItem {
   final bool liveAccess;
   final bool libraryAccess;
   final StudentNextSession? nextSession;
+  final List<StudentNextSession> upcomingSessions;
 
   const StudentEnrolledCohortItem({
     required this.cohortId,
@@ -25,20 +26,41 @@ class StudentEnrolledCohortItem {
     required this.liveAccess,
     required this.libraryAccess,
     this.nextSession,
+    this.upcomingSessions = const [],
   });
 
   factory StudentEnrolledCohortItem.fromJson(Map<String, dynamic> json) {
     final rawNext = json['next_session'] is Map<String, dynamic>
         ? StudentNextSession.fromJson(json['next_session'] as Map<String, dynamic>)
         : null;
+    final parsedUpcoming = (json['upcoming_sessions'] as List<dynamic>? ?? [])
+        .whereType<Map<String, dynamic>>()
+        .map(StudentNextSession.fromJson)
+        .where((s) =>
+            SessionWindowHelper.evaluateFromRaw(
+              s.scheduledAt,
+              durationMinutes: s.durationMinutes,
+            ) !=
+            BroadcastWindowState.expired)
+        .toList()
+      ..sort((a, b) {
+        final da = SessionWindowHelper.parseScheduledAt(a.scheduledAt) ?? DateTime(2099);
+        final db = SessionWindowHelper.parseScheduledAt(b.scheduledAt) ?? DateTime(2099);
+        return da.compareTo(db);
+      });
+
     final validNext = (rawNext != null &&
             SessionWindowHelper.evaluateFromRaw(
-                  rawNext.scheduledAt,
-                  durationMinutes: rawNext.durationMinutes,
-                ) !=
-                BroadcastWindowState.expired)
+              rawNext.scheduledAt,
+              durationMinutes: rawNext.durationMinutes,
+            ) !=
+            BroadcastWindowState.expired)
         ? rawNext
-        : null;
+        : (parsedUpcoming.isNotEmpty ? parsedUpcoming.first : null);
+
+    final effectiveUpcoming = parsedUpcoming.isNotEmpty
+        ? parsedUpcoming
+        : (validNext != null ? [validNext] : const <StudentNextSession>[]);
 
     return StudentEnrolledCohortItem(
       cohortId: json['cohort_id'] is num ? (json['cohort_id'] as num).toInt() : 0,
@@ -52,6 +74,7 @@ class StudentEnrolledCohortItem {
       liveAccess: json['live_access'] != false,
       libraryAccess: json['library_access'] == true,
       nextSession: validNext,
+      upcomingSessions: effectiveUpcoming,
     );
   }
 }
@@ -390,14 +413,18 @@ class TodayScheduleItem {
 
   factory TodayScheduleItem.fromJson(Map<String, dynamic> json) {
     final rawScheduledAt = json['scheduled_at']?.toString();
+    final parsedDate = rawScheduledAt != null && rawScheduledAt.isNotEmpty
+        ? DateTime.tryParse(rawScheduledAt)?.toLocal()
+        : null;
+    final localTime = parsedDate != null
+        ? '${parsedDate.hour.toString().padLeft(2, '0')}:${parsedDate.minute.toString().padLeft(2, '0')}'
+        : (json['time']?.toString() ?? '');
     return TodayScheduleItem(
       sessionId: json['session_id']?.toString() ?? '',
       cohortId: json['cohort_id'] is num ? (json['cohort_id'] as num).toInt() : null,
       cohortName: json['cohort_name']?.toString() ?? '',
-      scheduledAt: rawScheduledAt != null && rawScheduledAt.isNotEmpty
-          ? DateTime.tryParse(rawScheduledAt)?.toLocal()
-          : null,
-      time: json['time']?.toString() ?? '',
+      scheduledAt: parsedDate,
+      time: localTime,
       durationMinutes: json['duration_minutes'] is num ? (json['duration_minutes'] as num).toInt() : 120,
       subject: json['subject']?.toString() ?? '',
       teacher: json['teacher']?.toString() ?? '',

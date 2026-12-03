@@ -1323,13 +1323,15 @@ class _StudentHomeTabState extends State<StudentHomeTab> {
               ),
             )
           else
-            ...widget.dashboardData.todaySchedule
+            ...(widget.dashboardData.todaySchedule
                 .where((item) =>
                     SessionWindowHelper.evaluateWindow(
                       item.scheduledAt,
                       durationMinutes: item.durationMinutes,
                     ) !=
                     BroadcastWindowState.expired)
+                .toList()
+              ..sort((a, b) => (a.scheduledAt ?? DateTime(2099)).compareTo(b.scheduledAt ?? DateTime(2099))))
                 .map((item) {
             final isLive = item.status == 'live';
             final hasAlarm = _enabledScheduleAlarms.contains(item.time);

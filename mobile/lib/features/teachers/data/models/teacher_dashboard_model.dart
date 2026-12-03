@@ -70,7 +70,8 @@ class TeacherDashboardModel {
                   durationMinutes: item.durationMinutes,
                 ) !=
                 BroadcastWindowState.expired)
-        .toList();
+        .toList()
+      ..sort((a, b) => (a.scheduledAt ?? DateTime(2099)).compareTo(b.scheduledAt ?? DateTime(2099)));
 
     return TeacherDashboardModel(
       teacherProfile: TeacherProfileInfo.fromJson(data['teacher'] as Map<String, dynamic>? ?? {}),
@@ -885,6 +886,7 @@ class TeacherUpcomingSession {
   final int id;
   final String sessionId;
   final String title;
+  final String? description;
   final int? cohortId;
   final String cohortName;
   final String subject;
@@ -894,11 +896,18 @@ class TeacherUpcomingSession {
   final bool isLive;
   final int maxParticipants;
   final int enrolledStudents;
+  final bool allowChat;
+  final bool recordSession;
+  final bool muteOnEntry;
+  final int? sessionNumber;
+  final String sessionCategory;
+  final double extraPriceDzd;
 
   const TeacherUpcomingSession({
     required this.id,
     required this.sessionId,
     required this.title,
+    this.description,
     this.cohortId,
     required this.cohortName,
     required this.subject,
@@ -908,6 +917,12 @@ class TeacherUpcomingSession {
     required this.isLive,
     required this.maxParticipants,
     required this.enrolledStudents,
+    this.allowChat = true,
+    this.recordSession = false,
+    this.muteOnEntry = true,
+    this.sessionNumber,
+    this.sessionCategory = 'regular',
+    this.extraPriceDzd = 0.0,
   });
 
   factory TeacherUpcomingSession.fromJson(Map<String, dynamic> json) {
@@ -915,6 +930,7 @@ class TeacherUpcomingSession {
       id: json['id'] is num ? (json['id'] as num).toInt() : 0,
       sessionId: json['session_id']?.toString() ?? '',
       title: json['title']?.toString() ?? 'حصة دراسية',
+      description: json['description']?.toString(),
       cohortId: json['cohort_id'] is num ? (json['cohort_id'] as num).toInt() : null,
       cohortName: json['cohort_name']?.toString() ?? 'فوج عام',
       subject: json['subject']?.toString() ?? 'مادة دراسية',
@@ -928,6 +944,12 @@ class TeacherUpcomingSession {
       enrolledStudents: json['enrolled_students'] is num
           ? (json['enrolled_students'] as num).toInt()
           : 0,
+      allowChat: json['allow_chat'] != false,
+      recordSession: json['record_session'] == true,
+      muteOnEntry: json['mute_on_entry'] != false,
+      sessionNumber: json['session_number'] is num ? (json['session_number'] as num).toInt() : null,
+      sessionCategory: json['session_category']?.toString() ?? 'regular',
+      extraPriceDzd: json['extra_price_dzd'] is num ? (json['extra_price_dzd'] as num).toDouble() : 0.0,
     );
   }
 }
@@ -938,24 +960,38 @@ class TeacherScheduleItem {
   final String sessionId;
   final int? cohortId;
   final String title;
+  final String? description;
   final String cohortName;
   final String subject;
   final DateTime? scheduledAt;
   final String timeFormatted;
   final int durationMinutes;
   final String status;
+  final bool allowChat;
+  final bool recordSession;
+  final bool muteOnEntry;
+  final int? sessionNumber;
+  final String sessionCategory;
+  final double extraPriceDzd;
 
   const TeacherScheduleItem({
     required this.id,
     required this.sessionId,
     this.cohortId,
     required this.title,
+    this.description,
     required this.cohortName,
     required this.subject,
     this.scheduledAt,
     required this.timeFormatted,
     this.durationMinutes = 120,
     required this.status,
+    this.allowChat = true,
+    this.recordSession = false,
+    this.muteOnEntry = true,
+    this.sessionNumber,
+    this.sessionCategory = 'regular',
+    this.extraPriceDzd = 0.0,
   });
 
   factory TeacherScheduleItem.fromJson(Map<String, dynamic> json) {
@@ -963,17 +999,27 @@ class TeacherScheduleItem {
     final parsedDate = rawScheduledAt != null && rawScheduledAt.isNotEmpty
         ? DateTime.tryParse(rawScheduledAt)?.toLocal()
         : null;
+    final localTimeFormatted = parsedDate != null
+        ? '${parsedDate.hour.toString().padLeft(2, '0')}:${parsedDate.minute.toString().padLeft(2, '0')}'
+        : (json['time_formatted']?.toString() ?? '00:00');
     return TeacherScheduleItem(
       id: json['id'] is num ? (json['id'] as num).toInt() : 0,
       sessionId: json['session_id']?.toString() ?? '',
       cohortId: json['cohort_id'] is num ? (json['cohort_id'] as num).toInt() : null,
       title: json['title']?.toString() ?? 'حصة',
+      description: json['description']?.toString(),
       cohortName: json['cohort_name']?.toString() ?? 'فوج عام',
       subject: json['subject']?.toString() ?? 'مادة',
       scheduledAt: parsedDate,
-      timeFormatted: json['time_formatted']?.toString() ?? '00:00',
+      timeFormatted: localTimeFormatted,
       durationMinutes: json['duration_minutes'] is num ? (json['duration_minutes'] as num).toInt() : 120,
       status: json['status']?.toString() ?? 'scheduled',
+      allowChat: json['allow_chat'] != false,
+      recordSession: json['record_session'] == true,
+      muteOnEntry: json['mute_on_entry'] != false,
+      sessionNumber: json['session_number'] is num ? (json['session_number'] as num).toInt() : null,
+      sessionCategory: json['session_category']?.toString() ?? 'regular',
+      extraPriceDzd: json['extra_price_dzd'] is num ? (json['extra_price_dzd'] as num).toDouble() : 0.0,
     );
   }
 }

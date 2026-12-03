@@ -150,6 +150,8 @@ class CohortAttendanceController extends Controller
             'label' => ['required', 'string', 'max:120'],
             'session_date' => ['required', 'date'],
             'session_time' => ['nullable', 'regex:/^\d{2}:\d{2}$/'],
+            'scheduled_at' => ['nullable', 'date'],
+            'timezone_offset_minutes' => ['nullable', 'integer', 'min:-720', 'max:840'],
             'month_key' => ['nullable', 'regex:/^\d{4}-\d{2}$/'],
             'session_category' => ['nullable', 'string', 'in:regular,extra_free,extra_paid'],
             'extra_price_dzd' => ['nullable', 'numeric', 'min:0'],
@@ -158,8 +160,12 @@ class CohortAttendanceController extends Controller
 
         $timePart = $validated['session_time'] ?? '18:00';
         $datePart = Carbon::parse($validated['session_date'])->format('Y-m-d');
-        $scheduledAt = Carbon::parse("{$datePart} {$timePart}");
-        $monthKey = $scheduledAt->format('Y-m');
+        $scheduledAt = ClassroomSession::parseClientScheduledAt(
+            ! empty($validated['scheduled_at']) ? $validated['scheduled_at'] : "{$datePart} {$timePart}",
+            isset($validated['timezone_offset_minutes']) ? (int) $validated['timezone_offset_minutes'] : null
+        );
+        $localAlgiers = $scheduledAt->copy()->timezone('Africa/Algiers');
+        $monthKey = $validated['month_key'] ?? $localAlgiers->format('Y-m');
 
         $category = $validated['session_category'] ?? ClassroomSession::CATEGORY_REGULAR;
         $sessionNumber = ((int) $cohort->sessions()
@@ -199,7 +205,7 @@ class CohortAttendanceController extends Controller
             'session_number' => $sessionNumber,
             'session_category' => $category,
             'extra_price_dzd' => $extraPrice,
-            'session_date' => $scheduledAt->toDateString(),
+            'session_date' => $localAlgiers->toDateString(),
             'scheduled_at' => $scheduledAt,
         ]);
 
@@ -210,7 +216,7 @@ class CohortAttendanceController extends Controller
             ClassroomSession::CATEGORY_EXTRA_PAID => "حصة إضافية مدفوعة ({$extraPrice} دج)",
             default => "الحصة رقم {$sessionNumber}",
         };
-        $formattedDate = $scheduledAt->format('Y-m-d H:i');
+        $formattedDate = $localAlgiers->format('Y-m-d H:i');
 
         AppNotification::create([
             'user_id' => $teacher->id,
@@ -262,7 +268,7 @@ class CohortAttendanceController extends Controller
                 'label' => $attendanceSession->label,
                 'session_date' => $attendanceSession->session_date?->format('Y-m-d'),
                 'scheduled_at' => $scheduledAt->toIso8601String(),
-                'time_formatted' => $scheduledAt->format('H:i'),
+                'time_formatted' => $localAlgiers->format('H:i'),
                 'month_key' => $attendanceSession->month_key,
                 'session_number' => $sessionNumber,
                 'session_category' => $category,

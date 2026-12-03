@@ -394,12 +394,21 @@ class _AttendanceExcelSheetModalState extends State<AttendanceExcelSheetModal> {
                           final timeStr =
                               '${pickedTime.hour.toString().padLeft(2, '0')}:${pickedTime.minute.toString().padLeft(2, '0')}';
 
+                          final localScheduled = DateTime(
+                            pickedDate.year,
+                            pickedDate.month,
+                            pickedDate.day,
+                            pickedTime.hour,
+                            pickedTime.minute,
+                          );
                           await _apiClient.post(
                             '/teacher/cohorts/${widget.cohortId}/attendance/sessions',
                             body: {
                               'label': labelCtrl.text.trim(),
                               'session_date': dateStr,
                               'session_time': timeStr,
+                              'scheduled_at': localScheduled.toUtc().toIso8601String(),
+                              'timezone_offset_minutes': localScheduled.timeZoneOffset.inMinutes,
                               'session_category': selectedCategory,
                               if (selectedCategory == 'extra_paid')
                                 'extra_price_dzd': double.tryParse(extraPriceCtrl.text.trim()) ?? 0.0,

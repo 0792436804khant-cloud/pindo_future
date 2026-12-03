@@ -90,6 +90,78 @@ class ClassroomSession extends Model
     }
 
     /**
+     * Parse client-provided scheduled_at into UTC Carbon consistently.
+     * Explicit timezones (Z / +HH:MM) convert directly to UTC; naive timestamps
+     * apply the client's timezone_offset_minutes (e.g. +60 for Algeria UTC+1)
+     * or fall back to Africa/Algiers rather than silently assuming UTC.
+     */
+    public static function parseClientScheduledAt(
+        ?string $rawScheduledAt,
+        ?int $timezoneOffsetMinutes = null,
+        string $defaultTimezone = 'Africa/Algiers'
+    ): Carbon {
+        $raw = trim((string) $rawScheduledAt);
+        if ($raw === '') {
+            return now()->utc();
+        }
+
+        if (preg_match('/(Z|[+-]\d{2}:?\d{2}|GMT|UTC)$/i', $raw)) {
+            return Carbon::parse($raw)->utc();
+        }
+
+        if ($timezoneOffsetMinutes !== null) {
+            return Carbon::parse($raw, 'UTC')->subMinutes($timezoneOffsetMinutes)->utc();
+        }
+
+        return Carbon::parse($raw, $defaultTimezone)->utc();
+    }
+
+    /**
+     * Prioritize sessions consistently: live -> currently open broadcast window -> earliest upcoming.
+     */
+    public static function sortUpcomingCollection(\Illuminate\Support\Collection $sessions, ?Carbon $referenceNow = null): \Illuminate\Support\Collection
+    {
+        $now = $referenceNow ?? now();
+
+        return $sessions
+            ->filter(fn (self $s) => $s->isStillUpcomingOrLive($now))
+            ->sortBy(function (self $s) use ($now) {
+                if ($s->isEffectivelyLive($now)) {
+                    $tier = 0;
+                } elseif ($s->isWithinBroadcastWindow($now)) {
+                    $tier = 1;
+                } else {
+                    $tier = 2;
+                }
+
+                $ts = $s->scheduled_at?->getTimestamp() ?? PHP_INT_MAX;
+
+                return sprintf('%d_%012d_%08d', $tier, $ts, $s->id);
+            })
+            ->values();
+    }
+
+    /**
+     * Invalidate teacher and all enrolled student dashboard caches linked to this session.
+     */
+    public function invalidateRelatedCaches(): void
+    {
+        $cache = app(\App\Services\CacheManagerService::class);
+        $cache->invalidateTeacher((int) $this->user_id);
+
+        if ($this->cohort_id) {
+            $studentIds = CohortMember::where('cohort_id', $this->cohort_id)
+                ->where('status', 'active')
+                ->pluck('student_id')
+                ->unique();
+
+            foreach ($studentIds as $studentId) {
+                $cache->invalidateStudent((int) $studentId);
+            }
+        }
+    }
+
+    /**
      * Teacher / Host relationship.
      */
     public function teacher(): BelongsTo

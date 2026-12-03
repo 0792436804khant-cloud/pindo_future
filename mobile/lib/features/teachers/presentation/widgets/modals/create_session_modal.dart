@@ -4,12 +4,14 @@ import 'package:pindo_future_mobile/features/teachers/data/models/teacher_dashbo
 class CreateSessionModal extends StatefulWidget {
   final List<TeacherCohortItem> cohorts;
   final DateTime? initialDate;
+  final TeacherScheduleItem? initialSession;
   final Future<void> Function(Map<String, dynamic> payload)? onSave;
 
   const CreateSessionModal({
     super.key,
     required this.cohorts,
     this.initialDate,
+    this.initialSession,
     this.onSave,
   });
 
@@ -17,6 +19,7 @@ class CreateSessionModal extends StatefulWidget {
     BuildContext context, {
     required List<TeacherCohortItem> cohorts,
     DateTime? initialDate,
+    TeacherScheduleItem? initialSession,
     Future<void> Function(Map<String, dynamic> payload)? onSave,
   }) {
     return showModalBottomSheet(
@@ -26,6 +29,7 @@ class CreateSessionModal extends StatefulWidget {
       builder: (_) => CreateSessionModal(
         cohorts: cohorts,
         initialDate: initialDate,
+        initialSession: initialSession,
         onSave: onSave,
       ),
     );
@@ -58,10 +62,33 @@ class _CreateSessionModalState extends State<CreateSessionModal> {
   @override
   void initState() {
     super.initState();
+    final edit = widget.initialSession;
     _selectedCohortId = widget.cohorts.isNotEmpty ? widget.cohorts.first.id : 0;
-    _selectedDate = widget.initialDate ?? DateTime.now();
-    if (widget.cohorts.isNotEmpty && widget.cohorts.first.extraSessionPriceDzd > 0) {
-      _extraPriceController.text = widget.cohorts.first.extraSessionPriceDzd.toStringAsFixed(0);
+
+    if (edit != null) {
+      _titleController.text = edit.title;
+      _durationController.text = edit.durationMinutes.toString();
+      if (edit.cohortId != null && widget.cohorts.any((c) => c.id == edit.cohortId)) {
+        _selectedCohortId = edit.cohortId!;
+      }
+      final localDt = edit.scheduledAt?.toLocal() ?? widget.initialDate ?? DateTime.now();
+      _selectedDate = DateTime(localDt.year, localDt.month, localDt.day);
+      _selectedTime = TimeOfDay(hour: localDt.hour, minute: localDt.minute);
+      _sessionCategory = edit.sessionCategory;
+      if (edit.sessionNumber != null) {
+        _sessionNumberController.text = edit.sessionNumber.toString();
+      }
+      if (edit.extraPriceDzd > 0) {
+        _extraPriceController.text = edit.extraPriceDzd.toStringAsFixed(0);
+      }
+      _allowChat = edit.allowChat;
+      _recordSession = edit.recordSession;
+      _muteOnEntry = edit.muteOnEntry;
+    } else {
+      _selectedDate = widget.initialDate ?? DateTime.now();
+      if (widget.cohorts.isNotEmpty && widget.cohorts.first.extraSessionPriceDzd > 0) {
+        _extraPriceController.text = widget.cohorts.first.extraSessionPriceDzd.toStringAsFixed(0);
+      }
     }
   }
 
@@ -104,7 +131,8 @@ class _CreateSessionModalState extends State<CreateSessionModal> {
     final payload = {
       'cohort_id': _selectedCohortId,
       'title': _titleController.text.trim(),
-      'scheduled_at': scheduledDateTime.toIso8601String(),
+      'scheduled_at': scheduledDateTime.toUtc().toIso8601String(),
+      'timezone_offset_minutes': scheduledDateTime.timeZoneOffset.inMinutes,
       'duration_minutes': int.tryParse(_durationController.text) ?? 120,
       'allow_chat': _allowChat,
       'record_session': _recordSession,
@@ -121,12 +149,17 @@ class _CreateSessionModalState extends State<CreateSessionModal> {
       await widget.onSave!(payload);
 
       if (mounted) {
+        final isEditing = widget.initialSession != null;
         setState(() => _isSubmitting = false);
         Navigator.of(context).pop();
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('تمت جدولة الحصة بنجاح وإرسال إشعار للطلاب المشتركين.'),
-            backgroundColor: Color(0xFF10B981),
+          SnackBar(
+            content: Text(
+              isEditing
+                  ? 'تم تحديث تفاصيل وموعد الحصة وإشعار التلاميذ بنجاح.'
+                  : 'تمت جدولة الحصة بنجاح وإرسال إشعار للطلاب المشتركين.',
+            ),
+            backgroundColor: const Color(0xFF10B981),
           ),
         );
       }
@@ -135,7 +168,7 @@ class _CreateSessionModalState extends State<CreateSessionModal> {
         setState(() => _isSubmitting = false);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('تعذر برمجة الحصة: ${e.toString().replaceFirst("Exception: ", "")}'),
+            content: Text('تعذر حفظ الحصة: ${e.toString().replaceFirst("Exception: ", "")}'),
             backgroundColor: const Color(0xFFEF4444),
           ),
         );
@@ -177,13 +210,13 @@ class _CreateSessionModalState extends State<CreateSessionModal> {
                 ),
               ),
               const SizedBox(height: 16),
-              const Row(
+              Row(
                 children: [
-                  Icon(Icons.video_call_rounded, color: _brightCyan, size: 24),
-                  SizedBox(width: 8),
+                  const Icon(Icons.video_call_rounded, color: _brightCyan, size: 24),
+                  const SizedBox(width: 8),
                   Text(
-                    'برمجة حصة مباشرة جديدة',
-                    style: TextStyle(
+                    widget.initialSession != null ? 'تعديل تفاصيل وموعد الحصة' : 'برمجة حصة مباشرة جديدة',
+                    style: const TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.bold,
                       color: Colors.white,
@@ -346,7 +379,7 @@ class _CreateSessionModalState extends State<CreateSessionModal> {
                             final d = await showDatePicker(
                               context: context,
                               initialDate: _selectedDate,
-                              firstDate: DateTime.now(),
+                              firstDate: DateTime.now().subtract(const Duration(days: 1)),
                               lastDate: DateTime.now().add(const Duration(days: 90)),
                             );
                             if (d != null) setState(() => _selectedDate = d);
@@ -460,7 +493,10 @@ class _CreateSessionModalState extends State<CreateSessionModal> {
                   ),
                   child: _isSubmitting
                       ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                      : const Text('جدولة الحصة وإرسال التنبيه', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                      : Text(
+                          widget.initialSession != null ? 'حفظ التعديلات وإشعار التلاميذ' : 'جدولة الحصة وإرسال التنبيه',
+                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                        ),
                 ),
               ),
             ],

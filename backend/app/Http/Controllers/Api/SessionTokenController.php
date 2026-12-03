@@ -46,7 +46,7 @@ class SessionTokenController extends Controller
 
         $window = $session->getBroadcastWindow();
         if ($window['state'] === 'too_early') {
-            $scheduledStr = $window['scheduled_at']->format('Y-m-d H:i');
+            $scheduledStr = $window['scheduled_at']->copy()->timezone('Africa/Algiers')->format('Y-m-d H:i');
 
             return response()->json([
                 'status' => 'error',

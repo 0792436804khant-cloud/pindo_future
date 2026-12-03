@@ -11,6 +11,9 @@ class TeacherHomeTab extends StatelessWidget {
   final ValueChanged<int> onNavigateToTab;
   final Future<void> Function(Map<String, dynamic> payload)? onCreateCohort;
   final Future<void> Function(Map<String, dynamic> payload)? onCreateSession;
+  final Future<void> Function(String sessionId, Map<String, dynamic> payload)? onUpdateSession;
+  final Future<void> Function(String sessionId, String title)? onDeleteSession;
+  final void Function(TeacherScheduleItem item)? onStartScheduledSession;
   final List<String> allowedTeachingYears;
   final List<String> allowedTeachingSubjects;
 
@@ -21,6 +24,9 @@ class TeacherHomeTab extends StatelessWidget {
     required this.onNavigateToTab,
     this.onCreateCohort,
     this.onCreateSession,
+    this.onUpdateSession,
+    this.onDeleteSession,
+    this.onStartScheduledSession,
     this.allowedTeachingYears = const [],
     this.allowedTeachingSubjects = const [],
   });
@@ -279,6 +285,52 @@ class TeacherHomeTab extends StatelessWidget {
                     '${session.enrolledStudents} مسجل',
                     style: const TextStyle(color: Colors.white70, fontSize: 12),
                   ),
+                  if (onUpdateSession != null) ...[
+                    const SizedBox(width: 8),
+                    IconButton(
+                      tooltip: 'تعديل تفاصيل وموعد الحصة',
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+                      icon: const Icon(Icons.edit_outlined, color: _brightCyan, size: 18),
+                      onPressed: () {
+                        final dt = SessionWindowHelper.parseScheduledAt(session.scheduledAt);
+                        final hh = dt != null ? dt.hour.toString().padLeft(2, '0') : '00';
+                        final mm = dt != null ? dt.minute.toString().padLeft(2, '0') : '00';
+                        CreateSessionModal.show(
+                          context,
+                          cohorts: dashboard.cohorts,
+                          initialSession: TeacherScheduleItem(
+                            id: session.id,
+                            sessionId: session.sessionId,
+                            cohortId: session.cohortId,
+                            title: session.title,
+                            description: session.description,
+                            cohortName: session.cohortName,
+                            subject: session.subject,
+                            scheduledAt: dt,
+                            timeFormatted: '$hh:$mm',
+                            durationMinutes: session.durationMinutes,
+                            status: session.status,
+                            allowChat: session.allowChat,
+                            recordSession: session.recordSession,
+                            muteOnEntry: session.muteOnEntry,
+                            sessionNumber: session.sessionNumber,
+                            sessionCategory: session.sessionCategory,
+                            extraPriceDzd: session.extraPriceDzd,
+                          ),
+                          onSave: (payload) => onUpdateSession!(session.sessionId, payload),
+                        );
+                      },
+                    ),
+                  ],
+                  if (onDeleteSession != null)
+                    IconButton(
+                      tooltip: 'حذف الحصة',
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+                      icon: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent, size: 18),
+                      onPressed: () => _confirmHeroDelete(context, session),
+                    ),
                 ],
               ),
             ],
@@ -313,9 +365,8 @@ class TeacherHomeTab extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 16),
-          SizedBox(
-            width: double.infinity,
-            height: 44,
+          ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: double.infinity, minHeight: 46),
             child: ElevatedButton.icon(
               onPressed: canLaunch ? onStartLiveSession : null,
               icon: Icon(
@@ -331,6 +382,7 @@ class TeacherHomeTab extends StatelessWidget {
                         ? 'انتهى وقت الحصة'
                         : (isLive ? 'انضم إلى البث المباشر فوراً' : 'ابدأ البث المباشر الآن'),
                 style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
+                textAlign: TextAlign.center,
               ),
               style: ElevatedButton.styleFrom(
                 backgroundColor: !canLaunch
@@ -339,6 +391,7 @@ class TeacherHomeTab extends StatelessWidget {
                 foregroundColor: Colors.white,
                 disabledBackgroundColor: Colors.white.withValues(alpha: 0.08),
                 disabledForegroundColor: Colors.white54,
+                padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                 elevation: canLaunch ? 4 : 0,
               ),
@@ -662,7 +715,28 @@ class TeacherHomeTab extends StatelessWidget {
                         ],
                       ),
                     ),
-                    const Icon(Icons.arrow_forward_ios_rounded, color: Colors.white30, size: 14),
+                    if (onUpdateSession != null)
+                      IconButton(
+                        tooltip: 'تعديل الحصة',
+                        icon: const Icon(Icons.edit_outlined, color: _brightCyan, size: 17),
+                        onPressed: () => CreateSessionModal.show(
+                          context,
+                          cohorts: dashboard.cohorts,
+                          initialSession: item,
+                          onSave: (payload) => onUpdateSession!(item.sessionId, payload),
+                        ),
+                      ),
+                    if (onDeleteSession != null)
+                      IconButton(
+                        tooltip: 'حذف الحصة',
+                        icon: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent, size: 17),
+                        onPressed: () async {
+                          final ok = await _showDeleteConfirmDialog(context, item.title);
+                          if (ok == true) {
+                            await onDeleteSession!(item.sessionId, item.title);
+                          }
+                        },
+                      ),
                   ],
                 ),
               );
@@ -704,6 +778,42 @@ class TeacherHomeTab extends StatelessWidget {
                 ),
               ],
             ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _confirmHeroDelete(BuildContext context, TeacherUpcomingSession session) async {
+    final ok = await _showDeleteConfirmDialog(context, session.title);
+    if (ok == true && onDeleteSession != null) {
+      await onDeleteSession!(session.sessionId, session.title);
+    }
+  }
+
+  Future<bool?> _showDeleteConfirmDialog(BuildContext context, String title) {
+    return showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF0F172A),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: const BorderSide(color: Colors.white12),
+        ),
+        title: const Text('تأكيد حذف الحصة', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+        content: Text(
+          'هل تريد حذف الحصة «$title» من البرنامج وإشعار التلاميذ بإلغائها؟',
+          style: const TextStyle(color: Colors.white70, fontSize: 13),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('تراجع', style: TextStyle(color: Colors.white60)),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent, foregroundColor: Colors.white),
+            child: const Text('حذف الحصة', style: TextStyle(fontWeight: FontWeight.bold)),
           ),
         ],
       ),

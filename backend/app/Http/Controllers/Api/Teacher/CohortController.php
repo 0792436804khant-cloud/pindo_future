@@ -294,6 +294,7 @@ class CohortController extends Controller
             'title' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string'],
             'scheduled_at' => ['nullable', 'date'],
+            'timezone_offset_minutes' => ['nullable', 'integer', 'min:-720', 'max:840'],
             'settings' => ['nullable', 'array'],
             'duration_minutes' => ['nullable', 'integer', 'min:15', 'max:360'],
             'allow_chat' => ['nullable', 'boolean'],
@@ -305,8 +306,11 @@ class CohortController extends Controller
         ]);
 
         $scheduledAt = ! empty($validated['scheduled_at'])
-            ? Carbon::parse($validated['scheduled_at'])
-            : now();
+            ? ClassroomSession::parseClientScheduledAt(
+                $validated['scheduled_at'],
+                isset($validated['timezone_offset_minutes']) ? (int) $validated['timezone_offset_minutes'] : null
+            )
+            : now()->utc();
 
         $sessionCategory = $validated['session_category'] ?? ClassroomSession::CATEGORY_REGULAR;
         $sessionNumber = $validated['session_number']
@@ -356,7 +360,7 @@ class CohortController extends Controller
             ClassroomSession::CATEGORY_EXTRA_PAID => "حصة إضافية مدفوعة ({$extraPrice} دج)",
             default => "الحصة رقم {$sessionNumber}",
         };
-        $formattedDate = $scheduledAt->format('Y-m-d H:i');
+        $formattedDate = $scheduledAt->copy()->timezone('Africa/Algiers')->format('Y-m-d H:i');
 
         AppNotification::create([
             'user_id' => $teacher->id,

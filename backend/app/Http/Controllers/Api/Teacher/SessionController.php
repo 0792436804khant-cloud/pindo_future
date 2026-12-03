@@ -5,9 +5,16 @@ namespace App\Http\Controllers\Api\Teacher;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Teacher\CreateSessionRequest;
 use App\Http\Resources\ClassroomSessionResource;
+use App\Models\AppNotification;
 use App\Models\ClassroomSession;
+use App\Models\CohortAttendanceSession;
+use App\Models\CohortMember;
+use App\Models\CourseLesson;
+use App\Services\CacheManagerService;
+use App\Services\CohortSessionSyncService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class SessionController extends Controller
 {
@@ -42,6 +49,13 @@ class SessionController extends Controller
         $validated = $request->validated();
         $teacher = $request->user();
 
+        $scheduledAt = ! empty($validated['scheduled_at'])
+            ? ClassroomSession::parseClientScheduledAt(
+                $validated['scheduled_at'],
+                isset($validated['timezone_offset_minutes']) ? (int) $validated['timezone_offset_minutes'] : null
+            )
+            : now()->utc();
+
         $session = $teacher->classroomSessions()->create([
             'title' => $validated['title'],
             'description' => $validated['description'] ?? null,
@@ -52,7 +66,7 @@ class SessionController extends Controller
                 'mute_on_entry' => true,
                 'recording_enabled' => false,
             ],
-            'scheduled_at' => $validated['scheduled_at'] ?? now(),
+            'scheduled_at' => $scheduledAt,
         ]);
 
         return response()->json([
@@ -84,14 +98,24 @@ class SessionController extends Controller
         ]);
     }
 
+    private function findOwnedSession($teacher, string $sessionId): ?ClassroomSession
+    {
+        return $teacher->classroomSessions()
+            ->where(function ($query) use ($sessionId) {
+                $query->where('session_id', $sessionId);
+                if (ctype_digit($sessionId)) {
+                    $query->orWhere('id', (int) $sessionId);
+                }
+            })
+            ->first();
+    }
+
     /**
      * Transition session to active (live).
      */
     public function start(Request $request, string $sessionId): JsonResponse
     {
-        $session = $request->user()->classroomSessions()
-            ->bySessionId($sessionId)
-            ->first();
+        $session = $this->findOwnedSession($request->user(), $sessionId);
 
         if (! $session) {
             return response()->json([
@@ -110,7 +134,7 @@ class SessionController extends Controller
         $window = $session->getBroadcastWindow();
         if ($window['state'] === 'too_early') {
             $opensAt = $window['opens_at'];
-            $scheduledStr = $window['scheduled_at']->format('Y-m-d H:i');
+            $scheduledStr = $window['scheduled_at']->copy()->timezone('Africa/Algiers')->format('Y-m-d H:i');
 
             return response()->json([
                 'status' => 'error',
@@ -125,12 +149,12 @@ class SessionController extends Controller
             return response()->json([
                 'status' => 'error',
                 'window_state' => 'expired',
-                'message' => 'انتهت الفترة الزمنية المحددة لهذه الحصة في البرنامج. يرجى برمجة حصة جديدة.',
+                'message' => 'انتهت الفترة الزمنية المحددة لهذه الحصة في البرنامج. يرجى تعديل موعدها أو برمجة حصة جديدة.',
             ], 422);
         }
 
         $session->start();
-        \Illuminate\Support\Facades\Cache::forget("teacher:dashboard:{$request->user()->id}");
+        $session->invalidateRelatedCaches();
 
         // Dispatch asynchronous broadcast job to background queue workers
         \App\Jobs\BroadcastLiveSessionJob::dispatch($session);
@@ -143,13 +167,224 @@ class SessionController extends Controller
     }
 
     /**
+     * Update an existing scheduled/active classroom session (time, title, duration, cohort, audio/recording settings).
+     */
+    public function update(Request $request, string $sessionId, CacheManagerService $cache, CohortSessionSyncService $syncService): JsonResponse
+    {
+        $teacher = $request->user();
+        $session = $this->findOwnedSession($teacher, $sessionId);
+
+        if (! $session) {
+            return response()->json([
+                'status' => 'error',
+                'message' => "Session '{$sessionId}' not found.",
+            ], 404);
+        }
+
+        if ($session->isEnded()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'لا يمكن تعديل حصة منتهية.',
+            ], 422);
+        }
+
+        $validated = $request->validate([
+            'title' => ['sometimes', 'required', 'string', 'max:255'],
+            'description' => ['nullable', 'string', 'max:2000'],
+            'cohort_id' => ['sometimes', 'nullable', 'integer'],
+            'scheduled_at' => ['sometimes', 'required', 'date'],
+            'timezone_offset_minutes' => ['nullable', 'integer', 'min:-720', 'max:840'],
+            'duration_minutes' => ['sometimes', 'integer', 'min:15', 'max:360'],
+            'allow_chat' => ['sometimes', 'boolean'],
+            'record_session' => ['sometimes', 'boolean'],
+            'mute_on_entry' => ['sometimes', 'boolean'],
+            'session_number' => ['nullable', 'integer', 'min:1', 'max:500'],
+            'session_category' => ['sometimes', 'string', 'in:regular,extra_free,extra_paid'],
+            'extra_price_dzd' => ['nullable', 'numeric', 'min:0'],
+        ]);
+
+        $oldCohort = $session->cohort;
+        $targetCohort = $oldCohort;
+
+        if (array_key_exists('cohort_id', $validated) && $validated['cohort_id'] !== null) {
+            $targetCohort = $teacher->cohorts()->find($validated['cohort_id']);
+            if (! $targetCohort) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'الفوج المحدد غير موجود أو لا يتبع حسابك.',
+                ], 422);
+            }
+        }
+
+        $tzOffset = isset($validated['timezone_offset_minutes'])
+            ? (int) $validated['timezone_offset_minutes']
+            : null;
+        $scheduledAt = array_key_exists('scheduled_at', $validated)
+            ? ClassroomSession::parseClientScheduledAt($validated['scheduled_at'], $tzOffset)
+            : ($session->scheduled_at ?? now()->utc());
+
+        $currentSettings = is_array($session->settings) ? $session->settings : [];
+        $updatedSettings = array_merge($currentSettings, [
+            'allow_chat' => $validated['allow_chat'] ?? ($currentSettings['allow_chat'] ?? true),
+            'mute_on_entry' => $validated['mute_on_entry'] ?? ($currentSettings['mute_on_entry'] ?? true),
+            'recording_enabled' => $validated['record_session'] ?? ($currentSettings['recording_enabled'] ?? false),
+            'duration_minutes' => isset($validated['duration_minutes'])
+                ? (int) $validated['duration_minutes']
+                : ($currentSettings['duration_minutes'] ?? 120),
+        ]);
+
+        $newCategory = $validated['session_category'] ?? ($session->session_category ?? ClassroomSession::CATEGORY_REGULAR);
+        $newExtraPrice = $session->extra_price_dzd ?? 0.0;
+        if ($newCategory === ClassroomSession::CATEGORY_EXTRA_PAID) {
+            $newExtraPrice = array_key_exists('extra_price_dzd', $validated)
+                ? (float) ($validated['extra_price_dzd'] ?? 0)
+                : (float) ($newExtraPrice ?: ($targetCohort?->extra_session_price_dzd ?? 0));
+        } elseif (array_key_exists('session_category', $validated)) {
+            $newExtraPrice = 0.0;
+        }
+
+        DB::transaction(function () use ($session, $validated, $targetCohort, $scheduledAt, $updatedSettings, $newCategory, $newExtraPrice) {
+            $session->update([
+                'title' => $validated['title'] ?? $session->title,
+                'description' => array_key_exists('description', $validated) ? $validated['description'] : $session->description,
+                'cohort_id' => $targetCohort?->id ?? $session->cohort_id,
+                'max_participants' => $targetCohort?->max_students ?? $session->max_participants,
+                'scheduled_at' => $scheduledAt,
+                'settings' => $updatedSettings,
+                'session_number' => array_key_exists('session_number', $validated) && $validated['session_number'] !== null
+                    ? (int) $validated['session_number']
+                    : $session->session_number,
+                'session_category' => $newCategory,
+                'extra_price_dzd' => $newExtraPrice,
+            ]);
+
+            // Reset premature active status if teacher rescheduled the session to the future
+            $session->normalizePrematureActiveState();
+
+            $localAlgiers = $scheduledAt->copy()->timezone('Africa/Algiers');
+            CohortAttendanceSession::where('classroom_session_id', $session->id)->update([
+                'cohort_id' => $targetCohort?->id ?? $session->cohort_id,
+                'label' => $session->title,
+                'session_date' => $localAlgiers->toDateString(),
+                'scheduled_at' => $scheduledAt,
+                'month_key' => $localAlgiers->format('Y-m'),
+                'session_number' => $session->session_number,
+                'session_category' => $newCategory,
+                'extra_price_dzd' => $newExtraPrice,
+            ]);
+        });
+
+        $session->refresh();
+
+        if ($oldCohort && (! $targetCohort || $oldCohort->id !== $targetCohort->id)) {
+            $syncService->syncCohortSessions($oldCohort);
+            foreach ($oldCohort->members()->where('status', 'active')->pluck('student_id') as $oldStudentId) {
+                $cache->invalidateStudent((int) $oldStudentId);
+            }
+        }
+
+        if ($targetCohort) {
+            $syncService->syncCohortSessions($targetCohort);
+            $localFormatted = $scheduledAt->copy()->timezone('Africa/Algiers')->format('Y-m-d H:i');
+            $studentIds = $targetCohort->members()->where('status', 'active')->pluck('student_id')->unique();
+            foreach ($studentIds as $studentId) {
+                AppNotification::create([
+                    'user_id' => $studentId,
+                    'type' => 'session',
+                    'title' => "تحديث موعد الحصة: {$targetCohort->name}",
+                    'body' => "قام الأستاذ {$teacher->name} بتحديث تفاصيل حصة \"{$session->title}\" لتصبح بتاريخ {$localFormatted}.",
+                    'data' => [
+                        'session_id' => $session->session_id,
+                        'cohort_id' => $targetCohort->id,
+                        'scheduled_at' => $scheduledAt->toIso8601String(),
+                    ],
+                ]);
+            }
+        }
+
+        $session->invalidateRelatedCaches();
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'تم تحديث تفاصيل وموعد الحصة بنجاح',
+            'data' => $session->fresh(),
+            'session' => new ClassroomSessionResource($session->fresh()->load('teacher')),
+        ]);
+    }
+
+    /**
+     * Delete a scheduled or unrecorded classroom session completely.
+     */
+    public function destroy(Request $request, string $sessionId, CacheManagerService $cache, CohortSessionSyncService $syncService): JsonResponse
+    {
+        $teacher = $request->user();
+        $session = $this->findOwnedSession($teacher, $sessionId);
+
+        if (! $session) {
+            return response()->json([
+                'status' => 'error',
+                'message' => "Session '{$sessionId}' not found.",
+            ], 404);
+        }
+
+        if ($session->recordings()->exists()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'لا يمكن حذف حصة تحتوي على تسجيل محفوظ في المكتبة، يمكنك تعديل بياناتها فقط.',
+            ], 422);
+        }
+
+        $cohort = $session->cohort;
+        $sessionTitle = $session->title;
+        $sessionUuid = $session->session_id;
+        $wasEnded = $session->isEnded();
+        $studentIds = $cohort
+            ? $cohort->members()->where('status', 'active')->pluck('student_id')->unique()
+            : collect();
+
+        DB::transaction(function () use ($session) {
+            CohortAttendanceSession::where('classroom_session_id', $session->id)->delete();
+            CourseLesson::where('classroom_session_id', $session->id)->update(['classroom_session_id' => null]);
+            $session->attendances()->delete();
+            $session->messages()->delete();
+            $session->delete();
+        });
+
+        if ($cohort) {
+            $syncService->syncCohortSessions($cohort);
+            if (! $wasEnded) {
+                foreach ($studentIds as $studentId) {
+                    AppNotification::create([
+                        'user_id' => $studentId,
+                        'type' => 'session',
+                        'title' => "إلغاء حصة: {$cohort->name}",
+                        'body' => "قام الأستاذ {$teacher->name} بإلغاء وحذف الحصة المجدولة \"{$sessionTitle}\".",
+                        'data' => [
+                            'session_id' => $sessionUuid,
+                            'cohort_id' => $cohort->id,
+                        ],
+                    ]);
+                }
+            }
+        }
+
+        $cache->invalidateTeacher((int) $teacher->id);
+        foreach ($studentIds as $studentId) {
+            $cache->invalidateStudent((int) $studentId);
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'تم حذف الحصة من البرنامج وسجل الحضور بنجاح',
+        ]);
+    }
+
+    /**
      * End an active classroom session.
      */
     public function end(Request $request, string $sessionId): JsonResponse
     {
-        $session = $request->user()->classroomSessions()
-            ->bySessionId($sessionId)
-            ->first();
+        $session = $this->findOwnedSession($request->user(), $sessionId);
 
         if (! $session) {
             return response()->json([
@@ -167,7 +402,7 @@ class SessionController extends Controller
         }
 
         $session->end();
-        \Illuminate\Support\Facades\Cache::forget("teacher:dashboard:{$request->user()->id}");
+        $session->invalidateRelatedCaches();
 
         return response()->json([
             'status' => 'success',

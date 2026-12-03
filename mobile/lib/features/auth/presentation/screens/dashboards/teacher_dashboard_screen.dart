@@ -216,6 +216,54 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
     }
   }
 
+  Future<void> _updateSession(String sessionId, Map<String, dynamic> payload) async {
+    final apiClient = ApiClient();
+    final authLocal = AuthLocalDataSourceImpl();
+    final token = _currentUser.token ?? await authLocal.getToken();
+
+    await apiClient.put(
+      '/teacher/sessions/$sessionId',
+      body: payload,
+      token: token,
+    );
+
+    await _fetchDashboardData();
+  }
+
+  Future<void> _deleteSession(String sessionId, String title) async {
+    final apiClient = ApiClient();
+    final authLocal = AuthLocalDataSourceImpl();
+    final token = _currentUser.token ?? await authLocal.getToken();
+
+    try {
+      await apiClient.delete('/teacher/sessions/$sessionId', token: token);
+      if (mounted) {
+        setState(() {
+          final updatedSchedule = _dashboard.todaySchedule
+              .where((s) => s.sessionId != sessionId)
+              .toList();
+          _dashboard = _dashboard.copyWith(todaySchedule: updatedSchedule);
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('تم حذف الحصة «$title» من البرنامج بنجاح.'),
+            backgroundColor: const Color(0xFF0F172A),
+          ),
+        );
+      }
+      await _fetchDashboardData();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('تعذر حذف الحصة: ${e.toString().replaceFirst("Exception: ", "")}'),
+            backgroundColor: Colors.redAccent,
+          ),
+        );
+      }
+    }
+  }
+
   void _onTabSelected(int index) {
     setState(() => _currentTabIndex = index);
   }
@@ -615,6 +663,14 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                 onNavigateToTab: _onTabSelected,
                 onCreateCohort: _createCohort,
                 onCreateSession: _createSession,
+                onUpdateSession: _updateSession,
+                onDeleteSession: _deleteSession,
+                onStartScheduledSession: (item) => _launchLiveSession(
+                  sessionId: item.sessionId,
+                  roomTitle: item.title,
+                  scheduledAt: item.scheduledAt,
+                  durationMinutes: item.durationMinutes,
+                ),
                 allowedTeachingYears: _dashboard.teacherProfile.teachingYears.isNotEmpty
                     ? _dashboard.teacherProfile.teachingYears
                     : _currentUser.teachingYears,
@@ -649,6 +705,8 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                   durationMinutes: item.durationMinutes,
                 ),
                 onCreateSession: _createSession,
+                onUpdateSession: _updateSession,
+                onDeleteSession: (item) => _deleteSession(item.sessionId, item.title),
               ),
 
               // 3. المداخيل (Finance & Payouts)

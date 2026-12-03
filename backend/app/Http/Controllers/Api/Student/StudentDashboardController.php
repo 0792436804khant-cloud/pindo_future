@@ -62,14 +62,14 @@ class StudentDashboardController extends Controller
 
                 // 2. Non-expired Upcoming or Active Classroom Sessions in Student's Enrolled Cohorts
                 $upcomingCohortSessions = !empty($cohortIds)
-                    ? ClassroomSession::with(['teacher:id,name', 'cohort:id,name,stream,subject'])
-                        ->whereIn('cohort_id', $cohortIds)
-                        ->whereIn('status', [ClassroomSession::STATUS_ACTIVE, ClassroomSession::STATUS_SCHEDULED])
-                        ->orderByRaw("CASE WHEN status = 'active' THEN 1 ELSE 2 END")
-                        ->orderBy('scheduled_at', 'asc')
-                        ->get()
-                        ->filter(fn (ClassroomSession $s) => $s->isStillUpcomingOrLive($now))
-                        ->values()
+                    ? ClassroomSession::sortUpcomingCollection(
+                        ClassroomSession::with(['teacher:id,name', 'cohort:id,name,stream,subject'])
+                            ->whereIn('cohort_id', $cohortIds)
+                            ->whereIn('status', [ClassroomSession::STATUS_ACTIVE, ClassroomSession::STATUS_SCHEDULED])
+                            ->orderBy('scheduled_at', 'asc')
+                            ->get(),
+                        $now
+                    )
                     : collect();
 
                 $nextSession = $upcomingCohortSessions->first();
@@ -113,11 +113,11 @@ class StudentDashboardController extends Controller
 
                 $nextSessionData = $nextSession ? $formatSessionPayload($nextSession) : null;
 
-                // 3. Upcoming Schedule (Today + Next 30 Days across enrolled cohorts, excluding expired/ended)
-                $scheduleStart = Carbon::today()->startOfDay();
-                $scheduleEnd = Carbon::today()->addDays(30)->endOfDay();
+                // 3. Upcoming Schedule (active window + next 31 days across enrolled cohorts, excluding expired/ended)
+                $scheduleStart = $now->copy()->subHours(12);
+                $scheduleEnd = $now->copy()->addDays(31)->endOfDay();
                 $todaySchedule = $upcomingCohortSessions
-                    ->filter(fn (ClassroomSession $s) => $s->scheduled_at && $s->scheduled_at->between($scheduleStart, $scheduleEnd))
+                    ->filter(fn (ClassroomSession $s) => ! $s->scheduled_at || $s->scheduled_at->between($scheduleStart, $scheduleEnd))
                     ->sortBy('scheduled_at')
                     ->values()
                     ->map(function (ClassroomSession $s) use ($now) {
@@ -126,12 +126,13 @@ class StudentDashboardController extends Controller
                             'cohort_id' => $s->cohort_id,
                             'cohort_name' => $s->cohort?->name ?? 'فوج عام',
                             'scheduled_at' => $s->scheduled_at?->toIso8601String(),
-                            'time' => $s->scheduled_at?->format('H:i') ?? '00:00',
+                            'time' => $s->scheduled_at?->copy()->timezone('Africa/Algiers')->format('H:i') ?? '00:00',
                             'duration_minutes' => $s->getDurationMinutes(),
                             'subject' => $s->cohort?->subject ?? 'مادة تعليمية',
                             'teacher' => $s->teacher?->name ?? 'الأستاذ',
                             'topic' => $s->title,
                             'status' => $s->isEffectivelyLive($now) ? 'live' : 'scheduled',
+                            'is_live' => $s->isEffectivelyLive($now),
                         ];
                     })->toArray();
 
@@ -141,7 +142,10 @@ class StudentDashboardController extends Controller
                         $cohort = $m->cohort;
                         $quota = (int) ($m->sessions_quota ?? $cohort->included_sessions_count ?? 8);
                         $attended = (int) ($m->sessions_attended ?? 0);
-                        $cohortNext = $upcomingCohortSessions->firstWhere('cohort_id', $cohort->id);
+                        $cohortSessionsList = $upcomingCohortSessions
+                            ->where('cohort_id', $cohort->id)
+                            ->values();
+                        $cohortNext = $cohortSessionsList->first();
 
                         return [
                             'cohort_id' => $cohort->id,
@@ -155,6 +159,10 @@ class StudentDashboardController extends Controller
                             'live_access' => (bool) ($m->live_access ?? true),
                             'library_access' => ($m->library_access ?? true) && (! $m->ends_at || ! $m->ends_at->isPast()),
                             'next_session' => $cohortNext ? $formatSessionPayload($cohortNext) : null,
+                            'upcoming_sessions' => $cohortSessionsList
+                                ->map(fn (ClassroomSession $s) => $formatSessionPayload($s))
+                                ->values()
+                                ->toArray(),
                         ];
                     })->values()->toArray();
 

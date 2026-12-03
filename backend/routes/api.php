@@ -72,6 +72,9 @@ Route::middleware(['auth:sanctum', 'teacher'])->prefix('teacher')->group(functio
     Route::get('/sessions', [SessionController::class, 'index'])->name('api.v1.teacher.sessions.index');
     Route::post('/sessions', [SessionController::class, 'store'])->name('api.v1.teacher.sessions.store');
     Route::get('/sessions/{sessionId}', [SessionController::class, 'show'])->name('api.v1.teacher.sessions.show');
+    Route::put('/sessions/{sessionId}', [SessionController::class, 'update'])->name('api.v1.teacher.sessions.update');
+    Route::patch('/sessions/{sessionId}', [SessionController::class, 'update'])->name('api.v1.teacher.sessions.patch');
+    Route::delete('/sessions/{sessionId}', [SessionController::class, 'destroy'])->name('api.v1.teacher.sessions.destroy');
     Route::post('/sessions/{sessionId}/start', [SessionController::class, 'start'])->name('api.v1.teacher.sessions.start');
     Route::post('/sessions/{sessionId}/end', [SessionController::class, 'end'])->name('api.v1.teacher.sessions.end');
 

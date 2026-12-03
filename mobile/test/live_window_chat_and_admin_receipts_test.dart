@@ -303,4 +303,186 @@ void main() {
     expect(find.text('انتهت الحصة'), findsNothing);
     expect(find.text('انتهى وقت الحصة'), findsNothing);
   });
+
+  test('TeacherScheduleItem derives local HH:mm time from UTC scheduled_at rather than trusting stale timeFormatted', () {
+    const utcRaw = '2026-12-03T19:30:00.000Z';
+    final expectedLocal = DateTime.parse(utcRaw).toLocal();
+    final expectedHhMm =
+        '${expectedLocal.hour.toString().padLeft(2, '0')}:${expectedLocal.minute.toString().padLeft(2, '0')}';
+
+    final item = TeacherScheduleItem.fromJson({
+      'id': 10,
+      'session_id': 'SES_TZ_TEST',
+      'title': 'اختبار التوقيت',
+      'cohort_name': 'فوج 1',
+      'subject': 'Physics',
+      'scheduled_at': utcRaw,
+      'time_formatted': '19:30',
+      'duration_minutes': 120,
+      'status': 'scheduled',
+    });
+
+    expect(item.timeFormatted, expectedHhMm);
+  });
+
+  testWidgets('TeacherScheduleTab exposes edit and delete actions on session cards', (tester) async {
+    final futureDt = DateTime.now().add(const Duration(hours: 2));
+    final schedule = [
+      TeacherScheduleItem(
+        id: 22,
+        sessionId: 'SES_EDIT_22',
+        cohortId: 1,
+        title: 'حصة مراجعة الفيزياء',
+        cohortName: 'فوج 1',
+        subject: 'Physics',
+        scheduledAt: futureDt,
+        timeFormatted: '20:35',
+        durationMinutes: 120,
+        status: 'scheduled',
+      ),
+    ];
+
+    String? deletedSessionId;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TeacherScheduleTab(
+            schedule: schedule,
+            cohorts: const [
+              TeacherCohortItem(
+                id: 1,
+                cohortCode: 'COH_001',
+                name: 'فوج 1',
+                subject: 'Physics',
+                academicLevel: 'ثالثة ثانوي',
+                enrolledCount: 5,
+                maxStudents: 30,
+                monthlyPrice: 2500,
+                isActive: true,
+                hasLibrary: true,
+              ),
+            ],
+            onStartLiveSession: () {},
+            onUpdateSession: (_, __) async {},
+            onDeleteSession: (item) async => deletedSessionId = item.sessionId,
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byIcon(Icons.edit_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.delete_outline_rounded), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.delete_outline_rounded));
+    await tester.pumpAndSettle();
+
+    expect(find.text('تأكيد حذف الحصة'), findsOneWidget);
+    await tester.tap(find.text('حذف الحصة'));
+    await tester.pumpAndSettle();
+
+    expect(deletedSessionId, 'SES_EDIT_22');
+  });
+
+  testWidgets('StudentMyClassesTab renders multiple upcoming sessions within the same cohort', (tester) async {
+    final s1Iso = DateTime.now().add(const Duration(minutes: 30)).toUtc().toIso8601String();
+    final s2Iso = DateTime.now().add(const Duration(minutes: 35)).toUtc().toIso8601String();
+
+    final parsedStudent = StudentDashboardData.fromJson({
+      'student': {'id': 1, 'name': 'تلميذ', 'email': 's@pindo.com', 'role': 'student'},
+      'next_session': {
+        'id': 1,
+        'session_id': 'SES_FIRST',
+        'cohort_id': 1,
+        'title': 'tv2',
+        'subject': 'Physics',
+        'teacher_name': 'mehdi zennir',
+        'cohort_name': 'فوج 1',
+        'scheduled_at': s1Iso,
+        'duration_minutes': 120,
+        'status': 'scheduled',
+        'is_live': false,
+        'minutes_remaining': 30,
+        'has_remaining_sessions': true,
+      },
+      'enrolled_cohorts': [
+        {
+          'cohort_id': 1,
+          'cohort_name': 'فوج 1',
+          'subject': 'Physics',
+          'teacher_name': 'mehdi zennir',
+          'sessions_quota': 16,
+          'sessions_attended': 0,
+          'remaining_sessions': 16,
+          'has_remaining_sessions': true,
+          'live_access': true,
+          'library_access': true,
+          'next_session': {
+            'id': 1,
+            'session_id': 'SES_FIRST',
+            'cohort_id': 1,
+            'title': 'tv2',
+            'subject': 'Physics',
+            'teacher_name': 'mehdi zennir',
+            'cohort_name': 'فوج 1',
+            'scheduled_at': s1Iso,
+            'duration_minutes': 120,
+            'status': 'scheduled',
+            'is_live': false,
+            'minutes_remaining': 30,
+            'has_remaining_sessions': true,
+          },
+          'upcoming_sessions': [
+            {
+              'id': 1,
+              'session_id': 'SES_FIRST',
+              'cohort_id': 1,
+              'title': 'tv2',
+              'subject': 'Physics',
+              'teacher_name': 'mehdi zennir',
+              'cohort_name': 'فوج 1',
+              'scheduled_at': s1Iso,
+              'duration_minutes': 120,
+              'status': 'scheduled',
+              'is_live': false,
+              'minutes_remaining': 30,
+              'has_remaining_sessions': true,
+            },
+            {
+              'id': 2,
+              'session_id': 'SES_SECOND',
+              'cohort_id': 1,
+              'title': 'tv3_8_35',
+              'subject': 'Physics',
+              'teacher_name': 'mehdi zennir',
+              'cohort_name': 'فوج 1',
+              'scheduled_at': s2Iso,
+              'duration_minutes': 120,
+              'status': 'scheduled',
+              'is_live': false,
+              'minutes_remaining': 35,
+              'has_remaining_sessions': true,
+            },
+          ],
+        },
+      ],
+      'today_schedule': const [],
+      'subscriptions': {'active_cohorts_count': 1, 'remaining_sessions': 16, 'library_access': true},
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StudentMyClassesTab(
+            dashboardData: parsedStudent,
+            onJoinLiveClassroom: (_) {},
+            onOpenCohortsExplorer: () {},
+          ),
+        ),
+      ),
+    );
+
+    expect(find.textContaining('tv3_8_35'), findsOneWidget);
+    expect(find.text('حصص أخرى مجدولة في هذا الفوج:'), findsOneWidget);
+  });
 }

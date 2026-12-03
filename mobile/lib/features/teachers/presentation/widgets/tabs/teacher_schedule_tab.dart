@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:pindo_future_mobile/core/utils/session_window_helper.dart';
 import 'package:pindo_future_mobile/features/teachers/data/models/teacher_dashboard_model.dart';
@@ -9,6 +10,8 @@ class TeacherScheduleTab extends StatefulWidget {
   final VoidCallback onStartLiveSession;
   final void Function(TeacherScheduleItem item)? onStartScheduledSession;
   final Future<void> Function(Map<String, dynamic> payload)? onCreateSession;
+  final Future<void> Function(String sessionId, Map<String, dynamic> payload)? onUpdateSession;
+  final Future<void> Function(TeacherScheduleItem item)? onDeleteSession;
 
   const TeacherScheduleTab({
     super.key,
@@ -17,6 +20,8 @@ class TeacherScheduleTab extends StatefulWidget {
     required this.onStartLiveSession,
     this.onStartScheduledSession,
     this.onCreateSession,
+    this.onUpdateSession,
+    this.onDeleteSession,
   });
 
   @override
@@ -26,6 +31,21 @@ class TeacherScheduleTab extends StatefulWidget {
 class _TeacherScheduleTabState extends State<TeacherScheduleTab> {
   /// Null means "All upcoming days"; non-null filters to that calendar date.
   DateTime? _selectedDate;
+  Timer? _windowRefreshTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _windowRefreshTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _windowRefreshTimer?.cancel();
+    super.dispose();
+  }
 
   static const Color _brightCyan = Color(0xFF00E5FF);
   static const Color _electricPurple = Color(0xFF7C4DFF);
@@ -460,6 +480,31 @@ class _TeacherScheduleTabState extends State<TeacherScheduleTab> {
                   ),
                 ),
               ),
+              if (widget.onUpdateSession != null && item.status != 'ended') ...[
+                const SizedBox(width: 6),
+                IconButton(
+                  tooltip: 'تعديل الحصة وموعدها',
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                  icon: const Icon(Icons.edit_outlined, color: _brightCyan, size: 18),
+                  onPressed: () => CreateSessionModal.show(
+                    context,
+                    cohorts: widget.cohorts,
+                    initialSession: item,
+                    onSave: (payload) => widget.onUpdateSession!(item.sessionId, payload),
+                  ),
+                ),
+              ],
+              if (widget.onDeleteSession != null) ...[
+                const SizedBox(width: 2),
+                IconButton(
+                  tooltip: 'حذف الحصة',
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                  icon: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent, size: 18),
+                  onPressed: () => _confirmDeleteSession(context, item),
+                ),
+              ],
             ],
           ),
           const SizedBox(height: 12),
@@ -504,7 +549,7 @@ class _TeacherScheduleTabState extends State<TeacherScheduleTab> {
                 foregroundColor: isLive ? const Color(0xFF0A0F1E) : Colors.white,
                 disabledBackgroundColor: Colors.white.withValues(alpha: 0.08),
                 disabledForegroundColor: Colors.white54,
-                padding: const EdgeInsets.symmetric(vertical: 12),
+                padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
             ),
@@ -512,5 +557,37 @@ class _TeacherScheduleTabState extends State<TeacherScheduleTab> {
         ],
       ),
     );
+  }
+
+  Future<void> _confirmDeleteSession(BuildContext context, TeacherScheduleItem item) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF0F172A),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: const BorderSide(color: Colors.white12),
+        ),
+        title: const Text('تأكيد حذف الحصة', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+        content: Text(
+          'هل تريد حذف الحصة «${item.title}» من البرنامج وإشعار التلاميذ بإلغائها؟',
+          style: const TextStyle(color: Colors.white70, fontSize: 13),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('تراجع', style: TextStyle(color: Colors.white60)),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent, foregroundColor: Colors.white),
+            child: const Text('حذف الحصة', style: TextStyle(fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && widget.onDeleteSession != null) {
+      await widget.onDeleteSession!(item);
+    }
   }
 }

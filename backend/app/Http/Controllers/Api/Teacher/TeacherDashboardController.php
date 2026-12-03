@@ -97,22 +97,27 @@ class TeacherDashboardController extends Controller
         // 5. Educational Library Recordings
         $libraryRecordingsCount = SessionRecording::whereIn('cohort_id', $cohortIds)->count();
 
-        // 6. Next Upcoming or Currently Live Session (excluding expired windows)
-        $upcomingSession = ClassroomSession::where('user_id', $teacher->id)
-            ->whereIn('status', [ClassroomSession::STATUS_ACTIVE, ClassroomSession::STATUS_SCHEDULED])
-            ->with('cohort')
-            ->orderByRaw("CASE WHEN status = 'active' THEN 1 ELSE 2 END")
-            ->orderBy('scheduled_at', 'asc')
-            ->get()
-            ->first(fn (ClassroomSession $s) => $s->isStillUpcomingOrLive($now));
+        // 6. Next Upcoming or Currently Live Session (active/open first, then earliest chronologically)
+        $orderedUpcoming = ClassroomSession::sortUpcomingCollection(
+            ClassroomSession::where('user_id', $teacher->id)
+                ->whereIn('status', [ClassroomSession::STATUS_ACTIVE, ClassroomSession::STATUS_SCHEDULED])
+                ->with('cohort')
+                ->orderBy('scheduled_at', 'asc')
+                ->get(),
+            $now
+        );
+
+        $upcomingSession = $orderedUpcoming->first();
 
         $upcomingSessionData = null;
         if ($upcomingSession) {
             $effectivelyLive = $upcomingSession->isEffectivelyLive($now);
+            $settings = is_array($upcomingSession->settings) ? $upcomingSession->settings : [];
             $upcomingSessionData = [
                 'id' => $upcomingSession->id,
                 'session_id' => $upcomingSession->session_id,
                 'title' => $upcomingSession->title,
+                'description' => $upcomingSession->description,
                 'cohort_id' => $upcomingSession->cohort_id,
                 'cohort_name' => $upcomingSession->cohort?->name ?? 'فوج عام',
                 'subject' => $upcomingSession->cohort?->subject ?? 'مادة دراسية',
@@ -122,33 +127,40 @@ class TeacherDashboardController extends Controller
                 'is_live' => $effectivelyLive,
                 'max_participants' => $upcomingSession->max_participants,
                 'enrolled_students' => $upcomingSession->cohort?->enrolled_count ?? 0,
+                'allow_chat' => (bool) ($settings['allow_chat'] ?? true),
+                'record_session' => (bool) ($settings['recording_enabled'] ?? false),
+                'mute_on_entry' => (bool) ($settings['mute_on_entry'] ?? true),
+                'session_number' => $upcomingSession->session_number,
+                'session_category' => $upcomingSession->session_category ?? 'regular',
+                'extra_price_dzd' => (float) ($upcomingSession->extra_price_dzd ?? 0.0),
             ];
         }
 
-        // 7. Upcoming Schedule (Today + Next 30 Days, excluding ended/expired sessions)
-        $scheduleStart = Carbon::today()->startOfDay();
-        $scheduleEnd = Carbon::today()->addDays(30)->endOfDay();
+        // 7. Upcoming Schedule (chronologically ordered across active window + next 31 days)
+        $scheduleStart = $now->copy()->subHours(12);
+        $scheduleEnd = $now->copy()->addDays(31)->endOfDay();
 
-        $todaySessions = ClassroomSession::where('user_id', $teacher->id)
-            ->whereIn('status', [ClassroomSession::STATUS_ACTIVE, ClassroomSession::STATUS_SCHEDULED])
-            ->whereBetween('scheduled_at', [$scheduleStart, $scheduleEnd])
-            ->with('cohort')
-            ->orderBy('scheduled_at', 'asc')
-            ->get()
-            ->filter(fn (ClassroomSession $s) => $s->isStillUpcomingOrLive($now))
+        $todaySessions = $orderedUpcoming
+            ->filter(fn (ClassroomSession $s) => ! $s->scheduled_at || $s->scheduled_at->between($scheduleStart, $scheduleEnd))
+            ->sortBy('scheduled_at')
             ->values()
             ->map(function ($s) use ($now) {
+                $settings = is_array($s->settings) ? $s->settings : [];
                 return [
                     'id' => $s->id,
                     'session_id' => $s->session_id,
                     'cohort_id' => $s->cohort_id,
                     'title' => $s->title,
+                    'description' => $s->description,
                     'cohort_name' => $s->cohort?->name ?? 'فوج عام',
                     'subject' => $s->cohort?->subject ?? 'مادة تعليمية',
                     'scheduled_at' => $s->scheduled_at?->toIso8601String(),
-                    'time_formatted' => $s->scheduled_at?->format('H:i') ?? '00:00',
+                    'time_formatted' => $s->scheduled_at?->copy()->timezone('Africa/Algiers')->format('H:i') ?? '00:00',
                     'duration_minutes' => $s->getDurationMinutes(),
                     'status' => $s->isEffectivelyLive($now) ? ClassroomSession::STATUS_ACTIVE : ClassroomSession::STATUS_SCHEDULED,
+                    'allow_chat' => (bool) ($settings['allow_chat'] ?? true),
+                    'record_session' => (bool) ($settings['recording_enabled'] ?? false),
+                    'mute_on_entry' => (bool) ($settings['mute_on_entry'] ?? true),
                     'session_number' => $s->session_number,
                     'session_category' => $s->session_category ?? 'regular',
                     'extra_price_dzd' => (float) ($s->extra_price_dzd ?? 0.0),
