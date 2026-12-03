@@ -101,13 +101,13 @@ class UploadSpeedTestResult {
 /// Measures actual teacher upload throughput against `/api/v1/sessions/network-probe`
 /// using an incompressible ASCII payload before LiveKit Room initialization.
 class LiveUploadSpeedTestService {
-  final http.Client _client;
+  final http.Client? _externalClient;
   final String _baseUrl;
 
   LiveUploadSpeedTestService({
     http.Client? client,
     String? baseUrl,
-  })  : _client = client ?? http.Client(),
+  })  : _externalClient = client,
         _baseUrl = baseUrl ?? ApiConstants.defaultBaseUrl;
 
   Future<UploadSpeedTestResult> measureUpload({
@@ -116,6 +116,8 @@ class LiveUploadSpeedTestService {
     double min1080Mbps = 6.0,
     int payloadBytes = 384 * 1024, // 384 KB JSON-safe ASCII probe
   }) async {
+    final client = _externalClient ?? http.Client();
+    final ownsClient = _externalClient == null;
     try {
       final uri = Uri.parse('$_baseUrl/sessions/network-probe');
       // Generate pseudo-varied buffer so TLS/gzip does not compress it to near zero
@@ -134,7 +136,7 @@ class LiveUploadSpeedTestService {
       };
 
       final sw = Stopwatch()..start();
-      final response = await _client
+      final response = await client
           .post(uri, headers: headers, body: encodedBody)
           .timeout(const Duration(seconds: 6));
       sw.stop();
@@ -167,6 +169,10 @@ class LiveUploadSpeedTestService {
         min4kMbps: min4kMbps,
         min1080Mbps: min1080Mbps,
       );
+    } finally {
+      if (ownsClient) {
+        client.close();
+      }
     }
   }
 }

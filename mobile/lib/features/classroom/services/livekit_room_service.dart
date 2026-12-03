@@ -296,6 +296,23 @@ class LiveKitRoomService extends ChangeNotifier {
     );
   }
 
+  VideoPublishOptions _buildVideoPublishOptions([LiveStreamQualityPreset? preset]) {
+    final p = preset ?? _qualityPreset;
+    return VideoPublishOptions(
+      simulcast: true,
+      videoCodec: _codecSelection.primaryCodec,
+      backupVideoCodec: BackupVideoCodec(
+        enabled: true,
+        codec: _codecSelection.backupCodec,
+        simulcast: true,
+      ),
+      videoEncoding: p.cameraParameters.encoding,
+      screenShareEncoding: p.screenShareParameters.encoding,
+      videoSimulcastLayers: p.cameraSimulcastLayers,
+      screenShareSimulcastLayers: p.screenShareSimulcastLayers,
+    );
+  }
+
   /// Run teacher pre-live upload probe (>= 15 Mbps needed for 4K; auto-falls back below 15 Mbps).
   Future<UploadSpeedTestResult> runPreLiveUploadCheck({
     String? authToken,
@@ -358,19 +375,7 @@ class LiveKitRoomService extends ChangeNotifier {
         ),
         defaultCameraCaptureOptions: _buildCameraOptions(),
         defaultScreenShareCaptureOptions: _buildScreenShareOptions(),
-        defaultVideoPublishOptions: VideoPublishOptions(
-          simulcast: true,
-          videoCodec: _codecSelection.primaryCodec,
-          backupVideoCodec: BackupVideoCodec(
-            enabled: true,
-            codec: _codecSelection.backupCodec,
-            simulcast: true,
-          ),
-          videoEncoding: _qualityPreset.cameraParameters.encoding,
-          screenShareEncoding: _qualityPreset.screenShareParameters.encoding,
-          videoSimulcastLayers: _qualityPreset.cameraSimulcastLayers,
-          screenShareSimulcastLayers: _qualityPreset.screenShareSimulcastLayers,
-        ),
+        defaultVideoPublishOptions: _buildVideoPublishOptions(),
       );
 
       _room = Room(roomOptions: roomOptions);
@@ -630,30 +635,49 @@ class LiveKitRoomService extends ChangeNotifier {
     }
   }
 
-  /// Switch streaming quality preset live (Smart 4K / Full 4K / FHD / HD / Eco)
+  /// Switch streaming quality preset live (Smart 4K / Full 4K / FHD / HD / Eco).
+  /// Updates Room default publish options AND republishes active camera track so new
+  /// resolution, bitrate, and simulcast layers actually take effect on the RTP stream.
   Future<void> setQualityPreset(LiveStreamQualityPreset preset) async {
     _qualityPreset = preset;
     notifyListeners();
 
-    if (_room == null || !canPublish) return;
-    try {
-      if (_isCameraEnabled) {
-        await _room!.localParticipant?.setCameraEnabled(false);
-        await _room!.localParticipant?.setCameraEnabled(
-          true,
-          cameraCaptureOptions: _buildCameraOptions(preset),
-        );
+    final room = _room;
+    if (room == null || !canPublish) return;
+    final publishOpts = _buildVideoPublishOptions(preset);
+    final local = room.localParticipant;
+    if (local == null) return;
+
+    if (_isCameraEnabled) {
+      try {
+        final camPub = local.getTrackPublicationBySource(TrackSource.camera);
+        if (camPub != null) {
+          await local.removePublishedTrack(camPub.sid);
+        }
+        final freshCam = await LocalVideoTrack.createCameraTrack(_buildCameraOptions(preset));
+        await local.publishVideoTrack(freshCam, publishOptions: publishOpts);
+      } catch (e) {
+        debugPrint('Quality preset camera republish warning: $e');
       }
-      if (_isScreenShareEnabled) {
-        await _room!.localParticipant?.setScreenShareEnabled(false);
-        await _room!.localParticipant?.setScreenShareEnabled(
-          true,
-          captureScreenAudio: true,
-          screenShareCaptureOptions: _buildScreenShareOptions(preset),
-        );
+    }
+
+    if (_isScreenShareEnabled) {
+      try {
+        final sharePub = local.getTrackPublicationBySource(TrackSource.screenShareVideo);
+        final track = sharePub?.track;
+        final targetEnc = preset.screenShareParameters.encoding;
+        if (track is LocalVideoTrack && track.sender != null && targetEnc != null) {
+          final params = track.sender!.parameters;
+          final encodings = params.encodings;
+          if (encodings != null && encodings.isNotEmpty) {
+            encodings.first.maxBitrate = targetEnc.maxBitrate;
+            encodings.first.maxFramerate = targetEnc.maxFramerate;
+            await track.sender!.setParameters(params);
+          }
+        }
+      } catch (e) {
+        debugPrint('Quality preset screenShare encoding update warning: $e');
       }
-    } catch (e) {
-      debugPrint('Quality preset track update warning: $e');
     }
   }
 
