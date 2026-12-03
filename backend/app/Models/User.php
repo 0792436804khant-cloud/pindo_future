@@ -95,6 +95,60 @@ class User extends Authenticatable
     }
 
     /**
+     * Resolve a student user by numeric ID, email, student_id, guardian_link_code,
+     * displayed passport code (PINDO-FAM-XXXX / STU_XXXX_YYYY), or guardian linking_code.
+     */
+    public static function resolveStudentByIdentifier(?string $identifier): ?self
+    {
+        $identifier = trim((string) $identifier);
+        if ($identifier === '') {
+            return null;
+        }
+
+        $lower = mb_strtolower($identifier, 'UTF-8');
+
+        $student = static::where('role', Role::STUDENT)
+            ->where(function ($query) use ($identifier, $lower) {
+                if (ctype_digit($identifier)) {
+                    $query->orWhere('id', (int) $identifier);
+                }
+
+                $query->orWhereRaw('LOWER(student_id) = ?', [$lower])
+                    ->orWhereRaw('LOWER(guardian_link_code) = ?', [$lower])
+                    ->orWhereRaw('LOWER(email) = ?', [$lower]);
+            })
+            ->first();
+
+        if ($student) {
+            return $student;
+        }
+
+        $student = static::where('role', Role::STUDENT)
+            ->whereHas('guardians', function ($q) use ($lower) {
+                $q->whereRaw('LOWER(linking_code) = ?', [$lower]);
+            })
+            ->first();
+
+        if ($student) {
+            return $student;
+        }
+
+        if (
+            preg_match('/^PINDO-FAM-0*(\d+)$/i', $identifier, $matches) ||
+            preg_match('/^STU_0*(\d+)_\d{4}$/i', $identifier, $matches)
+        ) {
+            $derivedId = (int) $matches[1];
+            if ($derivedId > 0) {
+                return static::where('role', Role::STUDENT)
+                    ->where('id', $derivedId)
+                    ->first();
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Roles relationship.
      */
     public function roles(): BelongsToMany

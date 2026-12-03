@@ -48,6 +48,7 @@ class ApiClient {
         message: 'Failed to decode API JSON response: ${e.message}',
       );
     } catch (e) {
+      if (e is ServerException || e is NetworkException) rethrow;
       throw NetworkException(
         message: 'Network error connecting to $uri ($e)',
       );
@@ -84,6 +85,7 @@ class ApiClient {
         message: 'Failed to decode API JSON response: ${e.message}',
       );
     } catch (e) {
+      if (e is ServerException || e is NetworkException) rethrow;
       throw NetworkException(
         message: 'Network error connecting to $uri ($e)',
       );

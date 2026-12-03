@@ -276,4 +276,66 @@ class AuthTest extends TestCase
             ]);
         }
     }
+
+    /**
+     * Test parent registration resolves PINDO-FAM-XXXX, PINDO-STU-..., STU_... and email case-insensitively.
+     */
+    public function test_parent_registration_accepts_family_linking_codes_and_student_codes(): void
+    {
+        $student = User::create([
+            'name' => 'Student Linking Target',
+            'email' => 'Target.Student@pindofuture.com',
+            'password' => \Illuminate\Support\Facades\Hash::make('SecurePass123!'),
+            'role' => 'student',
+            'status' => 'active',
+        ]);
+
+        $familyCode = 'PINDO-FAM-' . str_pad((string) $student->id, 4, '0', STR_PAD_LEFT);
+        $legacyPassportCode = 'STU_' . str_pad((string) $student->id, 4, '0', STR_PAD_LEFT) . '_2026';
+
+        $codes = [
+            ['label' => 'family_upper', 'code' => $familyCode],
+            ['label' => 'family_lower', 'code' => strtolower($familyCode)],
+            ['label' => 'legacy_passport', 'code' => $legacyPassportCode],
+            ['label' => 'guardian_link_code', 'code' => strtolower($student->guardian_link_code)],
+            ['label' => 'student_id', 'code' => strtolower($student->student_id)],
+            ['label' => 'email_upper', 'code' => 'TARGET.STUDENT@PINDOFUTURE.COM'],
+        ];
+
+        foreach ($codes as $idx => $entry) {
+            $parentEmail = "parent.{$entry['label']}.{$idx}@pindofuture.com";
+            $response = $this->postJson('/api/v1/auth/register', [
+                'name' => 'Parent ' . $entry['label'],
+                'email' => $parentEmail,
+                'phone' => '078134592' . $idx,
+                'password' => 'SecurePass123!',
+                'password_confirmation' => 'SecurePass123!',
+                'role' => 'parent',
+                'student_id' => $entry['code'],
+            ]);
+
+            $response->assertStatus(201)
+                ->assertJsonPath('status', 'success')
+                ->assertJsonPath('user.role', 'parent');
+
+            $parent = User::where('email', $parentEmail)->firstOrFail();
+            $this->assertDatabaseHas('parent_student', [
+                'parent_id' => $parent->id,
+                'student_id' => $student->id,
+                'status' => 'active',
+            ]);
+        }
+
+        $invalidResponse = $this->postJson('/api/v1/auth/register', [
+            'name' => 'Invalid Parent',
+            'email' => 'parent.invalid@pindofuture.com',
+            'password' => 'SecurePass123!',
+            'password_confirmation' => 'SecurePass123!',
+            'role' => 'parent',
+            'student_id' => 'PINDO-FAM-999999',
+        ]);
+
+        $invalidResponse->assertStatus(422)
+            ->assertJsonValidationErrors(['student_id']);
+    }
 }

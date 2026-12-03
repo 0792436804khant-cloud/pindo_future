@@ -238,6 +238,9 @@ class StudentDashboardController extends Controller
                         'name' => $user->name,
                         'email' => $user->email,
                         'role' => $user->role ?? 'student',
+                        'student_id' => $user->student_id ?: ('STU_' . str_pad((string) $user->id, 4, '0', STR_PAD_LEFT) . '_2026'),
+                        'guardian_link_code' => $user->guardian_link_code ?: ('PINDO-FAM-' . str_pad((string) $user->id, 4, '0', STR_PAD_LEFT)),
+                        'family_code' => 'PINDO-FAM-' . str_pad((string) $user->id, 4, '0', STR_PAD_LEFT),
                     ],
                     'next_session' => $nextSessionData,
                     'subscriptions' => [

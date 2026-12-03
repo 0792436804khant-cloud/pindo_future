@@ -1140,8 +1140,8 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
           if (_registerRole == UserRole.parent) ...[
             _buildGlassField(
               controller: _registerStudentIdController,
-              label: "Child's Student ID (Mandatory for Guardian Account)",
-              hint: 'e.g. STU_ADA_2026, Student Email or ID',
+              label: "Child's Student ID / Family Code (Mandatory)",
+              hint: 'e.g. PINDO-FAM-0002, PINDO-STU-..., STU_... or Student Email',
               icon: Icons.family_restroom,
               validator: (v) {
                 if (v == null || v.trim().isEmpty) {

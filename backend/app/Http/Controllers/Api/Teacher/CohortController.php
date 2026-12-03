@@ -225,13 +225,7 @@ class CohortController extends Controller
         ]);
 
         $identifier = trim($validated['student_identifier']);
-        $student = User::where('role', 'student')
-            ->where(function ($q) use ($identifier) {
-                $q->where('email', $identifier)
-                  ->orWhere('student_id', $identifier)
-                  ->orWhere('guardian_link_code', $identifier);
-            })
-            ->first();
+        $student = User::resolveStudentByIdentifier($identifier);
 
         if (! $student) {
             return response()->json([

@@ -23,35 +23,26 @@ class ParentOversightController extends Controller
     public function linkChild(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'student_email' => 'required_without:linking_code|nullable|email',
+            'student_email' => 'required_without:linking_code|nullable|string|max:100',
             'linking_code' => 'required_without:student_email|nullable|string|max:50',
             'relationship' => 'nullable|string|max:50',
         ]);
 
         $parent = $request->user();
 
-        // 1. Find target student securely
-        $studentQuery = User::where('role', Role::STUDENT);
+        // 1. Find target student securely across email, linking codes, and family codes
+        $identifier = trim((string) (($validated['linking_code'] ?? '') !== ''
+            ? $validated['linking_code']
+            : ($validated['student_email'] ?? '')));
 
-        if (!empty($validated['student_email'])) {
-            $studentQuery->where('email', strtolower(trim($validated['student_email'])));
-        } elseif (!empty($validated['linking_code'])) {
-            $code = trim($validated['linking_code']);
-            $studentQuery->where(function ($q) use ($code) {
-                $q->where('student_id', $code)
-                  ->orWhere('guardian_link_code', $code)
-                  ->orWhereHas('guardians', function ($gq) use ($code) {
-                      $gq->where('linking_code', $code);
-                  });
-            });
-        } else {
+        if ($identifier === '') {
             return response()->json([
                 'status' => 'error',
                 'message' => 'Please provide a valid student email address or student linking code.',
             ], 422);
         }
 
-        $student = $studentQuery->first();
+        $student = User::resolveStudentByIdentifier($identifier);
 
         if (!$student) {
             return response()->json([

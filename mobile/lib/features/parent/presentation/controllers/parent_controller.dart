@@ -339,31 +339,16 @@ class ParentController extends ChangeNotifier {
       _successMessage = 'تم ربط التلميذ بحساب ولي الأمر بنجاح!';
       await loadChildren();
       return true;
-    } catch (_) {
-      // Local fallback link handling
-      final newId = _children.length + 10;
-      final studentName = effectiveEmail.contains('amine') || (effectiveCode?.contains('9042') ?? false)
-          ? 'أحمد أمين قادري'
-          : (effectiveEmail.isNotEmpty ? effectiveEmail.split('@').first : (effectiveCode ?? 'تلميذ جديد'));
-      final newChild = ChildOverviewEntity(
-        id: newId,
-        name: studentName,
-        email: effectiveEmail.isNotEmpty ? effectiveEmail : 'student$newId@pindofuture.com',
-        relationship: relationship.isNotEmpty ? relationship : 'الابن',
-        linkedAt: DateTime.now().toIso8601String(),
-        enrolledCoursesCount: 2,
-        completedCoursesCount: 0,
-        averageProgress: 60.0,
-        totalWatchSeconds: 18000,
-        totalWatchMinutes: 300.0,
-        sessionsAttendedCount: 5,
-        notesCount: 1,
-      );
-      _children = [..._children, newChild];
-      _selectedChild = newChild;
-      _loadFallbackChildDetails(1);
-      _successMessage = 'تم ربط التلميذ ($studentName) بنجاح!';
-      return true;
+    } catch (e) {
+      final raw = e.toString()
+          .replaceFirst('ServerException: ', '')
+          .replaceFirst('NetworkException: ', '')
+          .replaceFirst('Exception: ', '')
+          .trim();
+      _errorMessage = raw.isNotEmpty
+          ? raw
+          : 'تعذر ربط حساب التلميذ. يرجى التحقق من رمز العائلة أو البريد الإلكتروني.';
+      return false;
     } finally {
       _isActionLoading = false;
       notifyListeners();

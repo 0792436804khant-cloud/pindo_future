@@ -33,23 +33,7 @@ class AuthController extends Controller
                 ]);
             }
 
-            $student = User::where('role', Role::STUDENT)
-                ->where(function ($query) use ($studentIdentifier) {
-                    if (is_numeric($studentIdentifier)) {
-                        $query->orWhere('id', (int) $studentIdentifier);
-                    }
-                    $query->orWhere('student_id', $studentIdentifier)
-                          ->orWhere('email', $studentIdentifier);
-                })
-                ->first();
-
-            if (! $student) {
-                $student = User::where('role', Role::STUDENT)
-                    ->whereHas('guardians', function ($q) use ($studentIdentifier) {
-                        $q->where('linking_code', $studentIdentifier);
-                    })
-                    ->first();
-            }
+            $student = User::resolveStudentByIdentifier($studentIdentifier);
 
             if (! $student) {
                 throw ValidationException::withMessages([

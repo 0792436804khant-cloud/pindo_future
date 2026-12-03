@@ -242,12 +242,18 @@ class StudentProfile {
   final String name;
   final String email;
   final String role;
+  final String? studentId;
+  final String? guardianLinkCode;
+  final String? familyCode;
 
   const StudentProfile({
     required this.id,
     required this.name,
     required this.email,
     required this.role,
+    this.studentId,
+    this.guardianLinkCode,
+    this.familyCode,
   });
 
   factory StudentProfile.fromJson(Map<String, dynamic> json) {
@@ -256,6 +262,9 @@ class StudentProfile {
       name: json['name'] as String? ?? 'Student',
       email: json['email'] as String? ?? '',
       role: json['role'] as String? ?? 'student',
+      studentId: json['student_id'] as String?,
+      guardianLinkCode: json['guardian_link_code'] as String?,
+      familyCode: json['family_code'] as String?,
     );
   }
 }

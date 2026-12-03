@@ -44,6 +44,9 @@ class MockParentRepository implements ParentRepository {
     ),
   ];
   bool shouldThrow = false;
+  bool shouldThrowOnLink = false;
+  String? lastLinkedEmail;
+  String? lastLinkingCode;
 
   @override
   Future<List<ChildOverviewEntity>> getChildren(String token) async {
@@ -58,6 +61,11 @@ class MockParentRepository implements ParentRepository {
     String? linkingCode,
     String? relationship,
   }) async {
+    lastLinkedEmail = email;
+    lastLinkingCode = linkingCode;
+    if (shouldThrowOnLink) {
+      throw Exception('The specified linking code was not found.');
+    }
     final child = ChildOverviewEntity(
       id: 99,
       name: linkingCode ?? 'طالب جديد',
@@ -317,6 +325,64 @@ void main() {
       // Verify official platform RIP and formatted RIP are displayed
       expect(find.text(PlatformPaymentConfig.formattedRip), findsOneWidget);
       expect(find.text(PlatformPaymentConfig.accountHolderName), findsOneWidget);
+    });
+
+    test('Linking child surfaces real repository error instead of creating fake local child', () async {
+      final failRepo = MockParentRepository();
+      final failCtrl = ParentController(repository: failRepo, authToken: 'test_token');
+      await failCtrl.loadChildren();
+      final initialCount = failCtrl.children.length;
+
+      failRepo.shouldThrowOnLink = true;
+      final ok = await failCtrl.linkChild(linkingCode: 'PINDO-FAM-9999', relationship: 'ولي الأمر');
+
+      expect(ok, isFalse);
+      expect(failCtrl.children.length, initialCount);
+      expect(failCtrl.errorMessage, contains('not found'));
+      expect(failCtrl.successMessage, isNull);
+    });
+
+    testWidgets('Link child dialog sends linkingCode for PINDO-FAM-0002 rather than email', (tester) async {
+      tester.binding.window.physicalSizeTestValue = const Size(1200, 1600);
+      tester.binding.window.devicePixelRatioTestValue = 1.0;
+      addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
+
+      final repo = MockParentRepository();
+      final ctrl = ParentController(repository: repo, authToken: 'test_token');
+      await ctrl.loadChildren();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Directionality(
+            textDirection: TextDirection.rtl,
+            child: ParentDashboardScreen(
+              user: testParentUser,
+              authController: FakeAuthController(),
+              parentController: ctrl,
+            ),
+          ),
+        ),
+      );
+
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+
+      final addBtn = find.text('ربط ابن جديد');
+      await tester.ensureVisible(addBtn);
+      await tester.tap(addBtn);
+      await tester.pumpAndSettle();
+
+      final codeField = find.byType(TextFormField).first;
+      await tester.enterText(codeField, 'PINDO-FAM-0002');
+      await tester.pump();
+
+      final submitBtn = find.text('ربط الحساب الآن');
+      await tester.tap(submitBtn);
+      await tester.pumpAndSettle();
+
+      expect(repo.lastLinkedEmail, isNull);
+      expect(repo.lastLinkingCode, 'PINDO-FAM-0002');
+      expect(ctrl.successMessage, contains('بنجاح'));
     });
   });
 }

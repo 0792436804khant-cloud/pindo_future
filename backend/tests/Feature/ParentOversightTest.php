@@ -84,6 +84,47 @@ class ParentOversightTest extends TestCase
         ]);
     }
 
+    public function test_parent_can_link_student_child_via_family_and_guardian_codes(): void
+    {
+        $familyCode = 'PINDO-FAM-' . str_pad((string) $this->student->id, 4, '0', STR_PAD_LEFT);
+
+        $response = $this->actingAs($this->parent, 'sanctum')
+            ->postJson('/api/v1/parent/link-child', [
+                'linking_code' => $familyCode,
+                'relationship' => 'ولي الأمر',
+            ]);
+
+        $response->assertStatus(201)
+            ->assertJsonPath('status', 'success')
+            ->assertJsonPath('child.id', $this->student->id);
+
+        // Also ensure student_email field gracefully accepts a family code from older clients
+        $secondStudent = User::create([
+            'name' => 'Second Child',
+            'email' => 'second.child@pindofuture.com',
+            'password' => \Illuminate\Support\Facades\Hash::make('password123'),
+            'role' => Role::STUDENT,
+            'status' => 'active',
+        ]);
+
+        $response2 = $this->actingAs($this->parent, 'sanctum')
+            ->postJson('/api/v1/parent/link-child', [
+                'student_email' => strtolower($secondStudent->guardian_link_code),
+                'relationship' => 'الأم',
+            ]);
+
+        $response2->assertStatus(201)
+            ->assertJsonPath('child.id', $secondStudent->id);
+
+        $missingResponse = $this->actingAs($this->parent, 'sanctum')
+            ->postJson('/api/v1/parent/link-child', [
+                'linking_code' => 'PINDO-FAM-999999',
+                'relationship' => 'Father',
+            ]);
+
+        $missingResponse->assertStatus(404);
+    }
+
     public function test_parent_can_fetch_children_overview(): void
     {
         ParentStudent::create([

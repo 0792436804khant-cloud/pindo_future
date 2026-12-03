@@ -1535,14 +1535,15 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
         backgroundColor: Colors.transparent,
         insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 440),
+          constraints: const BoxConstraints(maxWidth: 480),
           child: GlassmorphicContainer(
             borderRadius: BorderRadius.circular(24),
             borderColor: _brightCyan.withValues(alpha: 0.35),
             padding: const EdgeInsets.all(24),
-            child: Form(
-              key: formKey,
-              child: Column(
+            child: SingleChildScrollView(
+              child: Form(
+                key: formKey,
+                child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -1605,8 +1606,14 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
                     validator: (val) {
                       if (val == null || val.trim().isEmpty) return 'يرجى إدخال رمز العائلة أو البريد الإلكتروني';
                       final text = val.trim();
-                      if (!text.contains('@') && !text.toUpperCase().startsWith('PINDO-FAM-')) {
-                        return 'أدخل رمز عائلة صحيح (PINDO-FAM-XXXX) أو بريد إلكتروني';
+                      final upper = text.toUpperCase();
+                      final isEmail = text.contains('@');
+                      final isCode = upper.startsWith('PINDO-FAM-') ||
+                          upper.startsWith('PINDO-STU-') ||
+                          upper.startsWith('STU_') ||
+                          RegExp(r'^\d+$').hasMatch(text);
+                      if (!isEmail && !isCode) {
+                        return 'أدخل رمز عائلة صحيح (PINDO-FAM-XXXX أو PINDO-STU-...) أو بريد إلكتروني';
                       }
                       return null;
                     },
@@ -1638,19 +1645,20 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
                     ),
                   ),
                   const SizedBox(height: 22),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: FuturisticCapsuleButton(
+                  SizedBox(
+                    width: double.infinity,
+                    child: Wrap(
+                      spacing: 12,
+                      runSpacing: 10,
+                      alignment: WrapAlignment.end,
+                      children: [
+                        FuturisticCapsuleButton(
                           text: 'إلغاء',
                           isPrimary: false,
                           height: 42,
                           onPressed: () => Navigator.of(ctx).pop(),
                         ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: FuturisticCapsuleButton(
+                        FuturisticCapsuleButton(
                           text: 'ربط الحساب الآن',
                           icon: Icons.link_rounded,
                           height: 42,
@@ -1659,15 +1667,17 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
                           onPressed: () async {
                             if (formKey.currentState?.validate() ?? false) {
                               Navigator.of(ctx).pop();
+                              final input = emailController.text.trim();
                               await ctrl.linkChild(
-                                email: emailController.text.trim(),
+                                email: input.contains('@') ? input : null,
+                                linkingCode: input.contains('@') ? null : input,
                                 relationship: relationshipController.text.trim(),
                               );
                             }
                           },
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ],
               ),
@@ -1675,8 +1685,9 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
           ),
         ),
       ),
-    );
-  }
+    ),
+  );
+}
 
   // ==========================================
   // Dialog: Send Note / Inquiry
