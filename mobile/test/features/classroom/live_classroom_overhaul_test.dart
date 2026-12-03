@@ -246,5 +246,12 @@ void main() {
       expect(service.studentPlaybackQuality, StudentPlaybackQuality.autoAbr);
       service.dispose();
     });
+
+    test('Default video codec prioritizes universal H.264 with VP8 backup across Web/iOS/Android', () {
+      final defaultCodec = resolveOptimalVideoCodecs();
+      expect(defaultCodec.primaryCodec, 'h264');
+      expect(defaultCodec.backupCodec, 'vp8');
+      expect(defaultCodec.hardwareAccelerated, isTrue);
+    });
   });
 }

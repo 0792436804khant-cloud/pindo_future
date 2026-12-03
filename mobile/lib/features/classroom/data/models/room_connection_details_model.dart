@@ -29,7 +29,7 @@ class RoomConnectionDetailsModel extends RoomConnectionDetails {
       preferredCodecs: (policyRaw['preferred_codecs'] as List<dynamic>?)
               ?.map((e) => e.toString().toLowerCase())
               .toList() ??
-          const ['h265', 'av1', 'vp9', 'h264', 'vp8'],
+          const ['h264', 'vp8', 'vp9', 'av1', 'h265'],
       hardwareAcceleration: policyRaw['hardware_acceleration'] != false,
       minUploadMbpsFor4k: (policyRaw['min_upload_mbps_for_4k'] as num?)?.toDouble() ?? 15.0,
       minUploadMbpsFor1080: (policyRaw['min_upload_mbps_for_1080'] as num?)?.toDouble() ?? 6.0,

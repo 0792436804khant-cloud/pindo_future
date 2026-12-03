@@ -254,7 +254,7 @@ class SessionTokenController extends Controller
             ],
             'streaming_policy' => [
                 'provider' => config('streaming.provider', 'livekit'),
-                'preferred_codecs' => config('streaming.codec_priority', ['h265', 'av1', 'vp9', 'h264', 'vp8']),
+                'preferred_codecs' => config('streaming.codec_priority', ['h264', 'vp8', 'vp9', 'av1', 'h265']),
                 'hardware_acceleration' => true,
                 'min_upload_mbps_for_4k' => (float) config('streaming.thresholds.min_upload_mbps_for_4k', 15.0),
                 'min_upload_mbps_for_1080' => (float) config('streaming.thresholds.min_upload_mbps_for_1080', 6.0),

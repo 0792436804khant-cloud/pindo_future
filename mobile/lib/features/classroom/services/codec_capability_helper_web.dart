@@ -5,7 +5,7 @@ import 'codec_capability_helper.dart';
 /// Inspects browser WebRTC RTCRtpSender capabilities to select the best
 /// supported modern codec (H.265 / AV1 / VP9) while preserving H.264 fallback.
 CodecSelectionResult resolveOptimalVideoCodecs({
-  List<String> preferredOrder = const ['h265', 'av1', 'vp9', 'h264', 'vp8'],
+  List<String> preferredOrder = const ['h264', 'vp8', 'vp9', 'av1', 'h265'],
 }) {
   final supported = <String>[];
   try {

@@ -78,11 +78,24 @@
         try {
           video.disablePictureInPicture = true;
           video.disableRemotePlayback = true;
+          video.autoplay = true;
+          video.playsInline = true;
           video.setAttribute('controlsList', 'nodownload noplaybackrate');
           video.setAttribute('disablePictureInPicture', 'true');
           video.setAttribute('x-webkit-airplay', 'deny');
           video.setAttribute('playsinline', 'true');
           video.oncontextmenu = function(e) { e.preventDefault(); return false; };
+          if (video.paused && video.srcObject) {
+            video.play().catch(function() {});
+          }
+          if (!video.__pindoPlayHooked) {
+            video.__pindoPlayHooked = true;
+            video.addEventListener('loadedmetadata', function() {
+              if (video.paused && video.srcObject) {
+                video.play().catch(function() {});
+              }
+            });
+          }
         } catch (_) {}
       }
 

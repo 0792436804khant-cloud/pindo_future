@@ -18,7 +18,7 @@ class StreamingPolicy {
 
   const StreamingPolicy({
     this.provider = 'livekit',
-    this.preferredCodecs = const ['h265', 'av1', 'vp9', 'h264', 'vp8'],
+    this.preferredCodecs = const ['h264', 'vp8', 'vp9', 'av1', 'h265'],
     this.hardwareAcceleration = true,
     this.minUploadMbpsFor4k = 15.0,
     this.minUploadMbpsFor1080 = 6.0,

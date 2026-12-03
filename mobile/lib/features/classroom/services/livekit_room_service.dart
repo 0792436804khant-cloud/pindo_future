@@ -247,15 +247,21 @@ class LiveKitRoomService extends ChangeNotifier {
   VideoTrack? cameraTrackFor(Participant? participant) {
     if (participant == null) return null;
     final camPub = participant.videoTrackPublications
-        .where((p) => p.source == TrackSource.camera)
+        .where((p) => p.source == TrackSource.camera && p.track != null)
         .firstOrNull;
-    return camPub?.track as VideoTrack?;
+    if (camPub?.track is VideoTrack) {
+      return camPub!.track as VideoTrack;
+    }
+    final anyNonShare = participant.videoTrackPublications
+        .where((p) => p.source != TrackSource.screenShareVideo && p.track != null)
+        .firstOrNull;
+    return anyNonShare?.track as VideoTrack?;
   }
 
   VideoTrack? screenShareTrackFor(Participant? participant) {
     if (participant == null) return null;
     final sharePub = participant.videoTrackPublications
-        .where((p) => p.source == TrackSource.screenShareVideo)
+        .where((p) => p.source == TrackSource.screenShareVideo && p.track != null)
         .firstOrNull;
     return sharePub?.track as VideoTrack?;
   }
@@ -360,12 +366,12 @@ class LiveKitRoomService extends ChangeNotifier {
         }
       }
 
-      // 2. Configure Room with Smart 4K ABR Simulcast ladder + hardware HEVC/AV1/VP9 + H264 backup.
-      // Leaving degradationPreference null lets LiveKit enforce maintainFramerate on camera
-      // and maintainResolution on screenShareVideo automatically.
+      // 2. Configure Room with H.264/VP8 universal simulcast ABR ladder + Smart Split.
+      // dynacast is kept false so remote students receive live teacher video frames
+      // immediately upon joining without SFU layer pause stalls.
       final roomOptions = RoomOptions(
         adaptiveStream: true,
-        dynacast: true,
+        dynacast: false,
         fastPublish: true,
         defaultAudioCaptureOptions: _buildAudioOptions(),
         defaultAudioPublishOptions: const AudioPublishOptions(
@@ -389,6 +395,19 @@ class LiveKitRoomService extends ChangeNotifier {
         connectOptions: const ConnectOptions(autoSubscribe: true),
         fastConnectOptions: FastConnectOptions(),
       );
+
+      // Ensure any already-published remote video tracks (if teacher started before student joined)
+      // are immediately enabled and stage mode reflects active screen sharing.
+      for (final remote in remoteParticipants) {
+        for (final pub in remote.videoTrackPublications) {
+          try {
+            await pub.enable();
+          } catch (_) {}
+          if (pub.source == TrackSource.screenShareVideo && pub.track != null) {
+            _currentStageMode = ClassroomStageMode.screenShare;
+          }
+        }
+      }
 
       // Trigger browser WebAudio context unlock immediately if allowed
       if (kIsWeb) {
@@ -495,6 +514,32 @@ class LiveKitRoomService extends ChangeNotifier {
         } else if (event.publication.source == TrackSource.microphone) {
           _isMicrophoneEnabled = false;
         }
+        notifyListeners();
+      })
+      ..on<TrackPublishedEvent>((event) {
+        if (event.publication.source == TrackSource.screenShareVideo) {
+          _currentStageMode = ClassroomStageMode.screenShare;
+        }
+        notifyListeners();
+      })
+      ..on<TrackUnpublishedEvent>((event) {
+        if (event.publication.source == TrackSource.screenShareVideo &&
+            activeScreenSharePublication == null &&
+            _currentStageMode == ClassroomStageMode.screenShare) {
+          _currentStageMode = ClassroomStageMode.camera;
+        }
+        notifyListeners();
+      })
+      ..on<TrackMutedEvent>((event) {
+        notifyListeners();
+      })
+      ..on<TrackUnmutedEvent>((event) {
+        if (event.publication.source == TrackSource.screenShareVideo) {
+          _currentStageMode = ClassroomStageMode.screenShare;
+        }
+        notifyListeners();
+      })
+      ..on<TrackStreamStateUpdatedEvent>((event) {
         notifyListeners();
       })
       ..on<TrackSubscribedEvent>((event) {
@@ -698,9 +743,9 @@ class LiveKitRoomService extends ChangeNotifier {
     StudentPlaybackQuality quality,
   ) async {
     try {
+      await pub.enable();
       switch (quality) {
         case StudentPlaybackQuality.autoAbr:
-          await pub.setVideoQuality(VideoQuality.HIGH);
           break;
         case StudentPlaybackQuality.ultra4k:
           await pub.setVideoDimensions(LiveStreamQualityPreset.h2160_169);

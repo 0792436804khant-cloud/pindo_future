@@ -26,7 +26,9 @@ return [
     | Smart 4K Educational Streaming & ABR Policy
     |--------------------------------------------------------------------------
     */
-    'codec_priority' => ['h265', 'av1', 'vp9', 'h264', 'vp8'],
+    // Prioritize H.264 / VP8 first so every browser & mobile device decodes remote
+    // teacher video reliably (avoids H.265/AV1 black-screen decode gaps across mixed Web/iOS clients).
+    'codec_priority' => ['h264', 'vp8', 'vp9', 'av1', 'h265'],
 
     'thresholds' => [
         'min_upload_mbps_for_4k' => (float) env('STREAM_MIN_UPLOAD_4K_MBPS', 15.0),

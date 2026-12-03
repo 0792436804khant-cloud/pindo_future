@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:livekit_client/livekit_client.dart';
 
@@ -26,10 +27,12 @@ class VideoTrackCard extends StatelessWidget {
     final displayName = customLabel ?? (participant.name.isNotEmpty ? participant.name : participant.identity);
     final hasActiveVideo = videoTrack != null && !videoTrack!.muted;
 
+    final disableClip = fullBleed || (kIsWeb && hasActiveVideo);
+
     return Container(
       decoration: BoxDecoration(
         color: fullBleed ? Colors.black : const Color(0xFF0F172A),
-        borderRadius: fullBleed ? BorderRadius.zero : BorderRadius.circular(isMainStage ? 14 : 12),
+        borderRadius: disableClip ? BorderRadius.zero : BorderRadius.circular(isMainStage ? 14 : 12),
         border: fullBleed
             ? null
             : Border.all(
@@ -37,17 +40,16 @@ class VideoTrackCard extends StatelessWidget {
                 width: participant.isSpeaking ? 2.0 : 1.0,
               ),
       ),
-      clipBehavior: fullBleed ? Clip.none : Clip.antiAlias,
+      clipBehavior: disableClip ? Clip.none : Clip.antiAlias,
       child: Stack(
         children: [
-          // 1. Video Stream or Placeholder Avatar
+          // 1. Video Stream or Placeholder Avatar (keyed by track SID for Safari/Chrome Web re-attach)
           if (hasActiveVideo)
             Positioned.fill(
-              child: RepaintBoundary(
-                child: VideoTrackRenderer(
-                  videoTrack!,
-                  fit: fit,
-                ),
+              child: VideoTrackRenderer(
+                videoTrack!,
+                key: ValueKey('vtr_${participant.sid}_${videoTrack!.sid}'),
+                fit: fit,
               ),
             )
           else

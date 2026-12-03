@@ -1086,7 +1086,12 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
     final Participant? stageParticipant = isTeacher
         ? localParticipant
         : _resolveInstructorParticipant(controller);
-    final VideoTrack? stageVideoTrack = controller.cameraTrackFor(stageParticipant);
+    final screenSharePub = controller.activeScreenSharePublication;
+    final screenShareTrack = screenSharePub?.track as VideoTrack?;
+    final VideoTrack? cameraTrack = controller.cameraTrackFor(stageParticipant);
+    final VideoTrack? stageVideoTrack = (cameraTrack != null && !cameraTrack.muted)
+        ? cameraTrack
+        : (screenShareTrack != null && !screenShareTrack.muted ? screenShareTrack : cameraTrack);
     final VideoViewFit activeCameraFit =
         _isVideoFillCover ? VideoViewFit.cover : VideoViewFit.contain;
 
@@ -1143,7 +1148,7 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
         children: [
           Positioned.fill(
             child: ClipRRect(
-              borderRadius: _isFullScreen ? BorderRadius.zero : BorderRadius.circular(14),
+              borderRadius: (_isFullScreen || kIsWeb) ? BorderRadius.zero : BorderRadius.circular(14),
               child: screenShareTrack != null
                   ? (isLocalPresenter && !_showSelfScreenPreview
                       ? Container(
