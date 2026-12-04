@@ -95,7 +95,7 @@ class TeacherDashboardController extends Controller
             ->sum('net_amount');
 
         // 5. Educational Library Recordings
-        $libraryRecordingsCount = SessionRecording::whereIn('cohort_id', $cohortIds)->count();
+        $libraryRecordingsCount = SessionRecording::where('teacher_id', $teacher->id)->count();
 
         // 6. Next Upcoming or Currently Live Session (active/open first, then earliest chronologically)
         $orderedUpcoming = ClassroomSession::sortUpcomingCollection(

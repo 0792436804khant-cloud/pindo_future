@@ -471,7 +471,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
     );
 
     if (!mounted) return;
-    Navigator.of(context).push(
+    await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => LiveClassroomScreen(
           sessionId: targetSessionId,
@@ -480,6 +480,9 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
         ),
       ),
     );
+    if (mounted) {
+      await _fetchDashboardData();
+    }
   }
 
   @override
@@ -661,6 +664,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                 dashboard: _dashboard,
                 onStartLiveSession: () => _launchLiveSession(),
                 onNavigateToTab: _onTabSelected,
+                onRefresh: _fetchDashboardData,
                 onCreateCohort: _createCohort,
                 onCreateSession: _createSession,
                 onUpdateSession: _updateSession,

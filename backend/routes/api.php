@@ -101,10 +101,14 @@ Route::middleware(['auth:sanctum', 'teacher'])->prefix('teacher')->group(functio
     Route::get('/recordings/{id}/stream', [\App\Http\Controllers\Api\Teacher\LibraryController::class, 'streamTeacherRecording'])->name('api.v1.teacher.recordings.stream');
     Route::get('/cohorts/{id}/recordings', [\App\Http\Controllers\Api\Teacher\LibraryController::class, 'getRecordings'])->name('api.v1.teacher.cohorts.recordings.index');
     Route::post('/cohorts/{id}/recordings', [\App\Http\Controllers\Api\Teacher\LibraryController::class, 'publishRecording'])->name('api.v1.teacher.cohorts.recordings.store');
+    Route::put('/recordings/{id}', [\App\Http\Controllers\Api\Teacher\LibraryController::class, 'updateRecording'])->name('api.v1.teacher.recordings.update');
+    Route::patch('/recordings/{id}', [\App\Http\Controllers\Api\Teacher\LibraryController::class, 'updateRecording'])->name('api.v1.teacher.recordings.patch');
     Route::delete('/recordings/{id}', [\App\Http\Controllers\Api\Teacher\LibraryController::class, 'deleteRecording'])->name('api.v1.teacher.recordings.destroy');
     Route::get('/cohorts/{id}/materials', [\App\Http\Controllers\Api\Teacher\LibraryController::class, 'getMaterials'])->name('api.v1.teacher.cohorts.materials.index');
     Route::post('/cohorts/{id}/materials', [\App\Http\Controllers\Api\Teacher\LibraryController::class, 'storeMaterial'])->name('api.v1.teacher.cohorts.materials.store');
     Route::post('/cohorts/{id}/materials/upload', [\App\Http\Controllers\Api\Teacher\LibraryController::class, 'uploadMaterial'])->name('api.v1.teacher.cohorts.materials.upload');
+    Route::put('/materials/{id}', [\App\Http\Controllers\Api\Teacher\LibraryController::class, 'updateMaterial'])->name('api.v1.teacher.materials.update');
+    Route::patch('/materials/{id}', [\App\Http\Controllers\Api\Teacher\LibraryController::class, 'updateMaterial'])->name('api.v1.teacher.materials.patch');
     Route::delete('/materials/{id}', [\App\Http\Controllers\Api\Teacher\LibraryController::class, 'deleteMaterial'])->name('api.v1.teacher.materials.destroy');
 
     // Teacher Accreditation & Verification Badge

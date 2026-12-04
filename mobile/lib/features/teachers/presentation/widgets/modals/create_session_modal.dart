@@ -456,13 +456,37 @@ class _CreateSessionModalState extends State<CreateSessionModal> {
               ),
               const SizedBox(height: 16),
 
-              // خيارات الغرفة التفاعلية
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                activeColor: _brightCyan,
-                title: const Text('تسجيل الحصة تلقائياً وحفظها في المكتبة', style: TextStyle(color: Colors.white, fontSize: 13)),
-                value: _recordSession,
-                onChanged: (val) => setState(() => _recordSession = val),
+              // خيارات الغرفة التفاعلية والتسجيل للمكتبة
+              Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                decoration: BoxDecoration(
+                  color: _recordSession
+                      ? _brightCyan.withValues(alpha: 0.08)
+                      : Colors.white.withValues(alpha: 0.04),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: _recordSession
+                        ? _brightCyan.withValues(alpha: 0.45)
+                        : Colors.white12,
+                  ),
+                ),
+                child: SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  activeColor: _brightCyan,
+                  title: const Text(
+                    'تسجيل البث تلقائياً ونشره في المكتبة للتلاميذ',
+                    style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
+                  ),
+                  subtitle: Text(
+                    _recordSession
+                        ? 'نعم: يُسجَّل الدرس تلقائياً من داخل التطبيق بنفس جودة البث، وعند الإغلاق تختار وضعه في مكتبتك أو حفظه في هاتفك.'
+                        : 'لا: بث مباشر تفاعلي فقط بدون تسجيل تلقائي.',
+                    style: const TextStyle(color: Colors.white60, fontSize: 11),
+                  ),
+                  value: _recordSession,
+                  onChanged: (val) => setState(() => _recordSession = val),
+                ),
               ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,

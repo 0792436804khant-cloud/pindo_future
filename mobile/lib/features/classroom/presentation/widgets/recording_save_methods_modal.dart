@@ -14,6 +14,11 @@ class RecordingSaveMethodsModal extends StatefulWidget {
   final dynamic activeAudioTrack;
   final LiveSessionRecorder recorder;
   final bool isRecording;
+  final int? targetVideoBitsPerSecond;
+  final int? targetWidth;
+  final int? targetHeight;
+  final int? targetFps;
+  final String qualityLabel;
   final VoidCallback onRecordingStateChanged;
 
   const RecordingSaveMethodsModal({
@@ -25,6 +30,11 @@ class RecordingSaveMethodsModal extends StatefulWidget {
     this.activeAudioTrack,
     required this.recorder,
     required this.isRecording,
+    this.targetVideoBitsPerSecond,
+    this.targetWidth,
+    this.targetHeight,
+    this.targetFps,
+    this.qualityLabel = 'HD 720p',
     required this.onRecordingStateChanged,
   });
 
@@ -37,6 +47,11 @@ class RecordingSaveMethodsModal extends StatefulWidget {
     dynamic activeAudioTrack,
     required LiveSessionRecorder recorder,
     required bool isRecording,
+    int? targetVideoBitsPerSecond,
+    int? targetWidth,
+    int? targetHeight,
+    int? targetFps,
+    String qualityLabel = 'HD 720p',
     required VoidCallback onRecordingStateChanged,
   }) {
     return showModalBottomSheet(
@@ -51,6 +66,11 @@ class RecordingSaveMethodsModal extends StatefulWidget {
         activeAudioTrack: activeAudioTrack,
         recorder: recorder,
         isRecording: isRecording,
+        targetVideoBitsPerSecond: targetVideoBitsPerSecond,
+        targetWidth: targetWidth,
+        targetHeight: targetHeight,
+        targetFps: targetFps,
+        qualityLabel: qualityLabel,
         onRecordingStateChanged: onRecordingStateChanged,
       ),
     );
@@ -137,14 +157,21 @@ class _RecordingSaveMethodsModalState extends State<RecordingSaveMethodsModal> {
         includeMicAudio: true,
         activeVideoTrack: widget.activeVideoTrack,
         activeAudioTrack: widget.activeAudioTrack,
+        targetVideoBitsPerSecond: widget.targetVideoBitsPerSecond,
+        targetWidth: widget.targetWidth,
+        targetHeight: widget.targetHeight,
+        targetFps: widget.targetFps,
+        qualityLabel: widget.qualityLabel,
       );
       widget.onRecordingStateChanged();
       if (mounted) {
         Navigator.of(context).pop();
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('بدأ التسجيل المباشر بجودة عالية (REC 🔴) — سيتم حفظه في المكتبة عند الإيقاف أو الخروج.'),
-            backgroundColor: Color(0xFFEF4444),
+          SnackBar(
+            content: Text(
+              'بدأ التسجيل المباشر بجودة ${widget.qualityLabel} (REC 🔴) — سيتم تخييرك بين المكتبة أو الحفظ المحلي عند الإيقاف.',
+            ),
+            backgroundColor: const Color(0xFFEF4444),
           ),
         );
       }
@@ -504,7 +531,13 @@ class _RecordingSaveMethodsModalState extends State<RecordingSaveMethodsModal> {
                         const SizedBox(width: 8),
                         Expanded(
                           child: OutlinedButton.icon(
-                            onPressed: () => widget.recorder.triggerLocalDownload(_pendingCapturedResult!),
+                            onPressed: () async {
+                              final savedMsg =
+                                  await widget.recorder.triggerLocalDownload(_pendingCapturedResult!);
+                              if (mounted && savedMsg != null) {
+                                setState(() => _statusMessage = savedMsg);
+                              }
+                            },
                             icon: const Icon(Icons.download_rounded, size: 18, color: _brightCyan),
                             label: const Text('تنزيل على جهازي', style: TextStyle(color: _brightCyan, fontWeight: FontWeight.bold, fontSize: 12)),
                             style: OutlinedButton.styleFrom(

@@ -3,12 +3,14 @@ import 'package:pindo_future_mobile/core/utils/session_window_helper.dart';
 import 'package:pindo_future_mobile/features/teachers/data/models/teacher_dashboard_model.dart';
 import '../modals/create_cohort_modal.dart';
 import '../modals/create_session_modal.dart';
+import '../modals/teacher_cohort_library_modal.dart';
 import 'package:pindo_future_mobile/features/chat/presentation/widgets/cohort_chat_room_modal.dart';
 
 class TeacherHomeTab extends StatelessWidget {
   final TeacherDashboardModel dashboard;
   final VoidCallback onStartLiveSession;
   final ValueChanged<int> onNavigateToTab;
+  final VoidCallback? onRefresh;
   final Future<void> Function(Map<String, dynamic> payload)? onCreateCohort;
   final Future<void> Function(Map<String, dynamic> payload)? onCreateSession;
   final Future<void> Function(String sessionId, Map<String, dynamic> payload)? onUpdateSession;
@@ -22,6 +24,7 @@ class TeacherHomeTab extends StatelessWidget {
     required this.dashboard,
     required this.onStartLiveSession,
     required this.onNavigateToTab,
+    this.onRefresh,
     this.onCreateCohort,
     this.onCreateSession,
     this.onUpdateSession,
@@ -460,7 +463,19 @@ class TeacherHomeTab extends StatelessWidget {
             ),
           ),
         ),
-        const SizedBox(width: 10),
+        const SizedBox(width: 8),
+        Expanded(
+          child: _buildActionTile(
+            title: 'مكتبتي',
+            icon: Icons.video_library_rounded,
+            color: const Color(0xFFEC4899),
+            onTap: () async {
+              await TeacherCohortLibraryModal.show(context);
+              onRefresh?.call();
+            },
+          ),
+        ),
+        const SizedBox(width: 8),
         Expanded(
           child: _buildActionTile(
             title: 'المداخيل',
@@ -495,7 +510,10 @@ class TeacherHomeTab extends StatelessWidget {
             const SizedBox(height: 5),
             Text(
               title,
-              style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.bold),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: TextStyle(color: color, fontSize: 11.5, fontWeight: FontWeight.bold),
             ),
           ],
         ),

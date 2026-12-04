@@ -44,7 +44,11 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
   bool _isVideoFillCover = false;
   bool _isLandscapePreferred = false;
   bool _isWebManualRotated = false;
-  bool _autoRecordAttempted = false;
+  bool _autoRecordSucceeded = false;
+  bool _autoRecordGiveUp = false;
+  bool _isStartingAutoRecord = false;
+  DateTime? _joinedAtForRec;
+  Timer? _autoRecordRetryTimer;
   final LiveSessionRecorder _recorder = LiveSessionRecorder();
   Timer? _recTicker;
   Timer? _chromeHideTimer;
@@ -52,6 +56,7 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
   @override
   void initState() {
     super.initState();
+    widget.controller.addListener(_onClassroomStateChanged);
     // Enforce clean vertical portrait orientation immediately on entry for mobile apps
     if (!kIsWeb) {
       SystemChrome.setPreferredOrientations([
@@ -61,6 +66,7 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final joined = await widget.controller.joinClassroom(sessionId: widget.sessionId);
       if (joined && mounted) {
+        _joinedAtForRec = DateTime.now();
         final warn = widget.controller.uploadWarningMessage;
         final upMbps = widget.controller.measuredUploadMbps;
         if (warn != null && widget.controller.canPublish) {
@@ -84,9 +90,64 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
             ),
           );
         }
-        _maybeStartAutoRecording();
+        _scheduleAutoRecordRetries();
       }
     });
+  }
+
+  void _onClassroomStateChanged() {
+    if (!mounted) return;
+    final controller = widget.controller;
+    if (!controller.canPublish || !controller.isConnected) return;
+
+    if (_recorder.isRecording) {
+      final (videoTrack, _) = _resolveTeacherMediaTracks(controller);
+      if (videoTrack != null) {
+        _recorder.updateVideoTrack(videoTrack);
+      }
+      return;
+    }
+
+    if (!_autoRecordSucceeded &&
+        !_autoRecordGiveUp &&
+        controller.connectionDetails?.recordingEnabled == true) {
+      _maybeStartAutoRecording();
+    }
+  }
+
+  void _scheduleAutoRecordRetries() {
+    _autoRecordRetryTimer?.cancel();
+    _maybeStartAutoRecording();
+    if (widget.controller.connectionDetails?.recordingEnabled != true) return;
+    _autoRecordRetryTimer = Timer.periodic(const Duration(milliseconds: 1200), (timer) {
+      if (!mounted || _autoRecordSucceeded || _autoRecordGiveUp || _recorder.isRecording) {
+        timer.cancel();
+        return;
+      }
+      final startedAt = _joinedAtForRec;
+      if (startedAt != null && DateTime.now().difference(startedAt).inSeconds > 25) {
+        _autoRecordGiveUp = true;
+        timer.cancel();
+        return;
+      }
+      _maybeStartAutoRecording();
+    });
+  }
+
+  ({int width, int height, int fps, int bps, String label}) _recordingProfileFor(
+    ClassroomController controller, {
+    required bool isScreenActive,
+  }) {
+    final preset = controller.qualityPreset;
+    final params = isScreenActive ? preset.screenShareParameters : preset.cameraParameters;
+    final rawBps = params.encoding?.maxBitrate ?? 2500000;
+    return (
+      width: params.dimensions.width,
+      height: params.dimensions.height,
+      fps: params.encoding?.maxFramerate ?? 30,
+      bps: rawBps.clamp(750000, 12000000),
+      label: preset.shortBadge,
+    );
   }
 
   (dynamic, dynamic) _resolveTeacherMediaTracks(ClassroomController controller) {
@@ -105,15 +166,23 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
 
   Future<void> _maybeStartAutoRecording() async {
     final controller = widget.controller;
-    if (_autoRecordAttempted || !controller.canPublish || !controller.isConnected) return;
+    if (_autoRecordSucceeded ||
+        _autoRecordGiveUp ||
+        _isStartingAutoRecord ||
+        !controller.canPublish ||
+        !controller.isConnected) {
+      return;
+    }
     if (controller.connectionDetails?.recordingEnabled != true || _recorder.isRecording) return;
 
-    _autoRecordAttempted = true;
-    await Future<void>.delayed(const Duration(milliseconds: 900));
-    if (!mounted || !controller.isConnected || _recorder.isRecording) return;
-
     final (videoTrack, audioTrack) = _resolveTeacherMediaTracks(controller);
+    // Tracks on real devices/browsers may still be initializing — wait for the next notification/retry tick.
     if (videoTrack == null && audioTrack == null) return;
+
+    _isStartingAutoRecord = true;
+    final local = controller.localParticipant;
+    final isScreenActive = local != null && controller.screenShareTrackFor(local) != null;
+    final profile = _recordingProfileFor(controller, isScreenActive: isScreenActive);
 
     try {
       await _recorder.start(
@@ -121,32 +190,47 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
         includeMicAudio: true,
         activeVideoTrack: videoTrack,
         activeAudioTrack: audioTrack,
+        targetVideoBitsPerSecond: profile.bps,
+        targetWidth: profile.width,
+        targetHeight: profile.height,
+        targetFps: profile.fps,
+        qualityLabel: profile.label,
       );
+      _autoRecordSucceeded = true;
+      _autoRecordRetryTimer?.cancel();
       _syncRecTicker();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('🔴 بدأ التسجيل التلقائي للحصة — سيتم حفظه في مكتبة الفوج تلقائياً عند الانتهاء.'),
-            backgroundColor: Color(0xFFEF4444),
-            duration: Duration(seconds: 4),
+          SnackBar(
+            content: Text(
+              '🔴 بدأ التسجيل التلقائي بجودة ${profile.label} — عند إغلاق البث ستُخيَّر بين نقله للمكتبة أو حفظه في جهازك.',
+            ),
+            backgroundColor: const Color(0xFFEF4444),
+            duration: const Duration(seconds: 5),
           ),
         );
       }
     } catch (e) {
+      _autoRecordGiveUp = true;
+      _autoRecordRetryTimer?.cancel();
       debugPrint('Auto recording could not start cleanly: $e');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('ملاحظة: تعذر بدء التسجيل التلقائي على هذا المتصفح، يمكنك التسجيل يدوياً من زر التسجيل أو رفع الملف لاحقاً.'),
+            content: Text('ملاحظة: تعذر بدء التسجيل التلقائي تلقائياً، يمكنك تشغيله يدوياً من زر التسجيل.'),
             backgroundColor: Color(0xFFF59E0B),
           ),
         );
       }
+    } finally {
+      _isStartingAutoRecord = false;
     }
   }
 
   @override
   void dispose() {
+    widget.controller.removeListener(_onClassroomStateChanged);
+    _autoRecordRetryTimer?.cancel();
     _recTicker?.cancel();
     _chromeHideTimer?.cancel();
     _recorder.dispose();
@@ -249,6 +333,9 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
 
   void _openRecordingModal(ClassroomController controller) {
     final (videoTrack, audioTrack) = _resolveTeacherMediaTracks(controller);
+    final local = controller.localParticipant;
+    final isScreenActive = local != null && controller.screenShareTrackFor(local) != null;
+    final profile = _recordingProfileFor(controller, isScreenActive: isScreenActive);
     RecordingSaveMethodsModal.show(
       context,
       sessionId: widget.sessionId,
@@ -258,6 +345,11 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
       activeAudioTrack: audioTrack,
       recorder: _recorder,
       isRecording: _recorder.isRecording,
+      targetVideoBitsPerSecond: profile.bps,
+      targetWidth: profile.width,
+      targetHeight: profile.height,
+      targetFps: profile.fps,
+      qualityLabel: profile.label,
       onRecordingStateChanged: _syncRecTicker,
     );
   }
@@ -277,7 +369,7 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
                 SizedBox(width: 16),
                 Expanded(
                   child: Text(
-                    'جارٍ رفع وحفظ تسجيل الحصة تلقائياً في مكتبة الفوج...',
+                    'جارٍ إيقاف التسجيل وتجهيز الفيديو...',
                     style: TextStyle(color: Colors.white, fontSize: 13),
                   ),
                 ),
@@ -287,57 +379,353 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
         );
       }
 
+      LiveRecordingResult? result;
       try {
-        final result = await _recorder.stop(sessionId: widget.sessionId);
-        if (result != null && result.bytes.isNotEmpty) {
-          final token = await AuthLocalDataSourceImpl().getToken();
-          if (token != null && token.isNotEmpty) {
-            final fields = <String, String>{
-              'title': widget.roomTitle ?? 'تسجيل الحصة المباشرة',
-              'duration_seconds': result.durationSeconds.toString(),
-              'save_mode': 'live_capture',
-              'is_published': '1',
-            };
-            final cohortId = controller.connectionDetails?.cohortId;
-            if (cohortId != null) {
-              fields['cohort_id'] = cohortId.toString();
-            }
-            await ApiClient().postMultipartBytes(
-              '/teacher/sessions/${widget.sessionId}/recordings/upload',
-              fileField: 'video_file',
-              bytes: result.bytes,
-              filename: result.filename,
-              fields: fields,
-              token: token,
-            );
-            if (mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('✅ تم حفظ تسجيل الحصة في مكتبة الفوج وإتاحته للتلاميذ.'),
-                  backgroundColor: Color(0xFF10B981),
-                ),
-              );
-            }
-          }
-        }
+        result = await _recorder.stop(sessionId: widget.sessionId);
+        _syncRecTicker();
       } catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('تعذر رفع التسجيل تلقائياً: $e'),
-              backgroundColor: const Color(0xFFEF4444),
-            ),
-          );
-        }
+        debugPrint('Error stopping live recording: $e');
       } finally {
         if (mounted && Navigator.of(context).canPop()) {
-          Navigator.of(context).pop(); // Close progress dialog
+          Navigator.of(context).pop(); // Close stopping loader
         }
+      }
+
+      if (result != null && result.bytes.isNotEmpty && mounted) {
+        await _showPostRecordingPublishChoiceDialog(result, controller);
+        return;
+      } else if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('ملاحظة: لم يتم التقاط بيانات فيديو كافية أثناء الجلسة.'),
+            backgroundColor: Color(0xFFF59E0B),
+          ),
+        );
       }
     }
 
     await controller.leaveClassroom();
     if (mounted) Navigator.of(context).pop();
+  }
+
+  Future<void> _showPostRecordingPublishChoiceDialog(
+    LiveRecordingResult result,
+    ClassroomController controller,
+  ) async {
+    final titleCtrl = TextEditingController(
+      text: widget.roomTitle?.trim().isNotEmpty == true
+          ? widget.roomTitle!.trim()
+          : 'تسجيل الحصة المباشرة',
+    );
+    int? selectedCohortId = controller.connectionDetails?.cohortId;
+    List<Map<String, dynamic>> cohorts = [];
+    bool cohortsLoaded = false;
+    bool isBusy = false;
+    String? feedbackMsg;
+    bool feedbackIsError = false;
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogCtx) {
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            if (!cohortsLoaded) {
+              cohortsLoaded = true;
+              AuthLocalDataSourceImpl().getToken().then((token) async {
+                if (token == null || token.isEmpty) return;
+                try {
+                  final res = await ApiClient().get('/teacher/cohorts', token: token);
+                  final list = (res['data'] as List<dynamic>? ?? [])
+                      .whereType<Map<String, dynamic>>()
+                      .toList();
+                  if (ctx.mounted && list.isNotEmpty) {
+                    setDialogState(() {
+                      cohorts = list;
+                      if (selectedCohortId == null ||
+                          !cohorts.any((c) => (c['id'] as num?)?.toInt() == selectedCohortId)) {
+                        selectedCohortId = (cohorts.first['id'] as num?)?.toInt();
+                      }
+                    });
+                  }
+                } catch (_) {}
+              });
+            }
+
+            final sizeMb = (result.sizeBytes / (1024 * 1024)).toStringAsFixed(2);
+            final durMins = (result.durationSeconds ~/ 60).toString().padLeft(2, '0');
+            final durSecs = (result.durationSeconds % 60).toString().padLeft(2, '0');
+
+            return AlertDialog(
+              backgroundColor: const Color(0xFF0F172A),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+                side: const BorderSide(color: Color(0xFF00E5FF), width: 1.1),
+              ),
+              title: const Row(
+                children: [
+                  Icon(Icons.notifications_active_rounded, color: Color(0xFF00E5FF), size: 24),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'هل أنت موافق على وضع هذا اللايف في مكتبتك الآن؟',
+                      style: TextStyle(color: Colors.white, fontSize: 15.5, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ],
+              ),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.06),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: Colors.white12),
+                      ),
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: [
+                          _recMetaBadge('الجودة: ${result.qualityLabel}', const Color(0xFF00E5FF)),
+                          _recMetaBadge('المدة: $durMins:$durSecs', const Color(0xFF10B981)),
+                          _recMetaBadge('الحجم: $sizeMb MB', const Color(0xFF7C4DFF)),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    const Text(
+                      '• عند الضغط على (نعم): يُرفع التسجيل بنفس الجودة ويُنشر تلقائياً في مكتبتك للتلاميذ المشتركين مع إمكانية تعديله لاحقاً.\n• عند الضغط على (لا): يتم تحميله وحفظه في هاتفك/جهازك الخاص فقط.',
+                      style: TextStyle(color: Colors.white70, fontSize: 12, height: 1.5),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: titleCtrl,
+                      enabled: !isBusy,
+                      style: const TextStyle(color: Colors.white, fontSize: 13),
+                      decoration: InputDecoration(
+                        labelText: 'عنوان التسجيل في المكتبة',
+                        labelStyle: const TextStyle(color: Colors.white60, fontSize: 12),
+                        filled: true,
+                        fillColor: Colors.white.withValues(alpha: 0.06),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide.none,
+                        ),
+                      ),
+                    ),
+                    if (cohorts.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.06),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: Colors.white12),
+                        ),
+                        child: DropdownButtonHideUnderline(
+                          child: DropdownButton<int>(
+                            value: selectedCohortId,
+                            isExpanded: true,
+                            dropdownColor: const Color(0xFF0F172A),
+                            style: const TextStyle(color: Colors.white, fontSize: 12.5),
+                            items: cohorts
+                                .map(
+                                  (c) => DropdownMenuItem<int>(
+                                    value: (c['id'] as num).toInt(),
+                                    child: Text('الفوج: ${c['name']}'),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: isBusy ? null : (v) => setDialogState(() => selectedCohortId = v),
+                          ),
+                        ),
+                      ),
+                    ],
+                    if (feedbackMsg != null) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: (feedbackIsError ? Colors.redAccent : const Color(0xFF10B981))
+                              .withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: feedbackIsError ? Colors.redAccent : const Color(0xFF10B981),
+                          ),
+                        ),
+                        child: Text(
+                          feedbackMsg!,
+                          style: const TextStyle(color: Colors.white, fontSize: 12),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              actionsPadding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+              actions: [
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ElevatedButton.icon(
+                      onPressed: isBusy
+                          ? null
+                          : () async {
+                              setDialogState(() {
+                                isBusy = true;
+                                feedbackIsError = false;
+                                feedbackMsg = 'جارٍ نقل ورفع الحصة إلى مكتبتك (${result.qualityLabel})...';
+                              });
+                              try {
+                                final token = await AuthLocalDataSourceImpl().getToken();
+                                if (token == null || token.isEmpty) {
+                                  throw Exception('انتهت جلسة الدخول، يرجى إعادة تسجيل الدخول.');
+                                }
+                                final cleanTitle = titleCtrl.text.trim().isNotEmpty
+                                    ? titleCtrl.text.trim()
+                                    : (widget.roomTitle ?? 'تسجيل الحصة المباشرة');
+                                final fields = <String, String>{
+                                  'title': cleanTitle,
+                                  'description': 'بث مباشر مسجل بجودة ${result.qualityLabel}',
+                                  'duration_seconds': result.durationSeconds.toString(),
+                                  'save_mode': 'live_capture',
+                                  'is_published': '1',
+                                };
+                                if (selectedCohortId != null) {
+                                  fields['cohort_id'] = selectedCohortId.toString();
+                                }
+                                await ApiClient().postMultipartBytes(
+                                  '/teacher/sessions/${widget.sessionId}/recordings/upload',
+                                  fileField: 'video_file',
+                                  bytes: result.bytes,
+                                  filename: result.filename,
+                                  fields: fields,
+                                  token: token,
+                                );
+                                if (ctx.mounted) Navigator.of(ctx).pop();
+                                if (mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        '✅ تم وضع البث في مكتبتك بنجاح بنفس الجودة (${result.qualityLabel}) وإشعار التلاميذ.',
+                                      ),
+                                      backgroundColor: const Color(0xFF10B981),
+                                    ),
+                                  );
+                                }
+                                await controller.leaveClassroom();
+                                if (mounted) Navigator.of(context).pop();
+                              } catch (e) {
+                                if (ctx.mounted) {
+                                  setDialogState(() {
+                                    isBusy = false;
+                                    feedbackIsError = true;
+                                    feedbackMsg =
+                                        'تعذر الرفع للسحابة الآن: ${e.toString().replaceFirst("Exception: ", "")} — يمكنك حفظ النسخة على جهازك أدناه لكي لا تضيع.';
+                                  });
+                                }
+                              }
+                            },
+                      icon: isBusy
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black),
+                            )
+                          : const Icon(Icons.cloud_upload_rounded, size: 19),
+                      label: Text(
+                        isBusy
+                            ? 'جارٍ النقل للمكتبة...'
+                            : 'نعم — انقله وانشره في مكتبتي الآن (${result.qualityLabel})',
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF10B981),
+                        foregroundColor: Colors.black,
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      onPressed: isBusy
+                          ? null
+                          : () async {
+                              setDialogState(() {
+                                isBusy = true;
+                                feedbackIsError = false;
+                                feedbackMsg = 'جارٍ حفظ التسجيل على جهازك...';
+                              });
+                              final savedMsg = await _recorder.triggerLocalDownload(result);
+                              if (ctx.mounted) Navigator.of(ctx).pop();
+                              if (mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      savedMsg ?? '📱 تم تحميل التسجيل وحفظه على جهازك بنجاح.',
+                                    ),
+                                    backgroundColor: const Color(0xFF0EA5E9),
+                                  ),
+                                );
+                              }
+                              await controller.leaveClassroom();
+                              if (mounted) Navigator.of(context).pop();
+                            },
+                      icon: const Icon(Icons.download_rounded, size: 19, color: Color(0xFF00E5FF)),
+                      label: const Text(
+                        'لا — احفظه في هاتفي / جهازي فقط',
+                        style: TextStyle(color: Color(0xFF00E5FF), fontWeight: FontWeight.bold, fontSize: 12.5),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        side: const BorderSide(color: Color(0xFF00E5FF)),
+                        padding: const EdgeInsets.symmetric(vertical: 11),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    TextButton(
+                      onPressed: isBusy
+                          ? null
+                          : () async {
+                              Navigator.of(ctx).pop();
+                              await controller.leaveClassroom();
+                              if (mounted) Navigator.of(context).pop();
+                            },
+                      child: const Text(
+                        'خروج بدون حفظ التسجيل',
+                        style: TextStyle(color: Colors.white54, fontSize: 11.5),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    titleCtrl.dispose();
+  }
+
+  Widget _recMetaBadge(String text, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: color.withValues(alpha: 0.45)),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.bold),
+      ),
+    );
   }
 
   void _confirmLeave() {
@@ -346,10 +734,10 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: const Color(0xFF0F172A),
-        title: const Text('مغادرة الحصة المباشرة؟', style: TextStyle(color: Colors.white)),
+        title: const Text('غلق الحصة المباشرة؟', style: TextStyle(color: Colors.white)),
         content: Text(
           isRecordingNow
-              ? 'التسجيل يعمل حالياً — عند المغادرة سيتم إيقاف التسجيل وحفظه تلقائياً في مكتبة الفوج للتلاميذ.'
+              ? 'سيتم إيقاف التسجيل التلقائي (${_recorder.activeQualityLabel}) وعرض إشعار لاختيار نقله إلى مكتبتك أو حفظه في جهازك.'
               : 'هل أنت متأكد من أنك تريد الخروج من غرفة البث المباشر؟',
           style: const TextStyle(color: Colors.white70),
         ),
@@ -365,7 +753,7 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
               await _finalizeRecordingAndLeave();
             },
             child: Text(
-              isRecordingNow ? 'إنهاء وحفظ في المكتبة' : 'مغادرة',
+              isRecordingNow ? 'غلق البث وإيقاف التسجيل' : 'مغادرة',
               style: const TextStyle(color: Colors.white),
             ),
           ),
@@ -378,7 +766,14 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
   Widget build(BuildContext context) {
     final controller = widget.controller;
 
-    return AntiPiracyShield(
+    return PopScope(
+      canPop: !(controller.canPublish && controller.isConnected && _recorder.isRecording),
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) {
+          _confirmLeave();
+        }
+      },
+      child: AntiPiracyShield(
       studentName: controller.connectionDetails?.watermarkText ?? 'طالب موثق',
       studentId: controller.connectionDetails?.identity ?? 'STU_2026',
       studentEmail: 'student@pindofuture.com',
@@ -606,6 +1001,7 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
 
           return roomContent;
         },
+      ),
       ),
     );
   }

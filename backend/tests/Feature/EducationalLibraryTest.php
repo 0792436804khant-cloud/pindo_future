@@ -350,4 +350,99 @@ class EducationalLibraryTest extends TestCase
         $matQuery = parse_url($matUrl, PHP_URL_PATH) . '?' . parse_url($matUrl, PHP_URL_QUERY);
         $this->get($matQuery)->assertStatus(200);
     }
+
+    public function test_teacher_can_edit_recording_and_material_publish_state_and_manual_lib_upload_is_ended_session(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('public');
+
+        CohortMember::create([
+            'cohort_id' => $this->cohort->id,
+            'student_id' => $this->student->id,
+            'status' => 'active',
+            'live_access' => true,
+            'library_access' => true,
+            'joined_at' => now(),
+        ]);
+
+        // Manual upload via LIB_* key as draft (is_published = 0)
+        $videoFile = \Illuminate\Http\UploadedFile::fake()->create('manual_lesson.webm', 64, 'video/webm');
+        $manualKey = "LIB_{$this->cohort->id}_999999";
+
+        $uploadRes = $this->actingAs($this->teacher)
+            ->post("/api/v1/teacher/sessions/{$manualKey}/recordings/upload", [
+                'video_file' => $videoFile,
+                'title' => 'تسجيل أولي غير منشور',
+                'cohort_id' => $this->cohort->id,
+                'save_mode' => 'uploaded_file',
+                'is_published' => 0,
+            ]);
+
+        $uploadRes->assertStatus(201);
+        $recordingId = $uploadRes->json('recording.id');
+
+        // Synthetic LIB_* session MUST NOT appear as active live session
+        $syntheticSession = ClassroomSession::where('session_id', $manualKey)->firstOrFail();
+        $this->assertEquals(ClassroomSession::STATUS_ENDED, $syntheticSession->status);
+
+        // Another teacher cannot update this recording
+        $this->actingAs($this->teacher2)
+            ->putJson("/api/v1/teacher/recordings/{$recordingId}", [
+                'title' => 'تعديل غير مصرح',
+            ])
+            ->assertStatus(404);
+
+        // Draft recording is NOT listed in student library yet
+        $this->actingAs($this->student)
+            ->getJson("/api/v1/student/cohorts/{$this->cohort->id}/library")
+            ->assertStatus(200)
+            ->assertJsonCount(0, 'recordings');
+
+        // Teacher edits title, description, and publishes recording
+        $updateRes = $this->actingAs($this->teacher)
+            ->putJson("/api/v1/teacher/recordings/{$recordingId}", [
+                'title' => 'درس الفيزياء النووية الكامل (معدّل)',
+                'description' => 'نسخة منقحة بجودة 4K',
+                'is_published' => true,
+            ]);
+
+        $updateRes->assertStatus(200)
+            ->assertJsonPath('recording.title', 'درس الفيزياء النووية الكامل (معدّل)')
+            ->assertJsonPath('recording.is_published', true);
+
+        // Now student sees updated recording immediately in cohort library & dashboard
+        $this->actingAs($this->student)
+            ->getJson("/api/v1/student/cohorts/{$this->cohort->id}/library")
+            ->assertStatus(200)
+            ->assertJsonCount(1, 'recordings')
+            ->assertJsonPath('recordings.0.title', 'درس الفيزياء النووية الكامل (معدّل)');
+
+        // Teacher uploads and edits a material
+        $pdfFile = \Illuminate\Http\UploadedFile::fake()->createWithContent('notes.pdf', '%PDF-1.4 notes');
+        $matUpload = $this->actingAs($this->teacher)
+            ->post("/api/v1/teacher/cohorts/{$this->cohort->id}/materials/upload", [
+                'file' => $pdfFile,
+                'title' => 'ملخص مؤقت',
+                'file_type' => 'summary',
+            ])
+            ->assertStatus(201);
+        $matId = $matUpload->json('material.id');
+
+        $this->actingAs($this->teacher)
+            ->patchJson("/api/v1/teacher/materials/{$matId}", [
+                'title' => 'سلسلة تمارين محلولة',
+                'file_type' => 'exercise',
+                'is_published' => false,
+            ])
+            ->assertStatus(200)
+            ->assertJsonPath('material.title', 'سلسلة تمارين محلولة')
+            ->assertJsonPath('material.file_type', 'exercise')
+            ->assertJsonPath('material.is_published', false);
+
+        // Combined allTeacherRecordings returns both recordings and materials
+        $this->actingAs($this->teacher)
+            ->getJson('/api/v1/teacher/recordings')
+            ->assertStatus(200)
+            ->assertJsonCount(1, 'recordings')
+            ->assertJsonCount(1, 'materials');
+    }
 }

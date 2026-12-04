@@ -14,9 +14,15 @@ class LiveSessionRecorder {
   Completer<LiveRecordingResult?>? _stopCompleter;
   String _activeMimeType = 'video/mp4';
   String _pendingSessionId = 'session';
+  String _activeQualityLabel = 'HD 720p';
+  int _activeVideoBps = 2500000;
+  web.MediaStream? _combinedStream;
+  web.MediaStreamTrack? _currentStreamVideoTrack;
+  String? _lastAttachedSourceTrackId;
 
   bool get isSupported => true;
   bool get isRecording => _recorder != null && _recorder!.state == 'recording';
+  String get activeQualityLabel => _activeQualityLabel;
 
   int get elapsedSeconds =>
       _startedAt == null ? 0 : DateTime.now().difference(_startedAt!).inSeconds;
@@ -73,21 +79,34 @@ class LiveSessionRecorder {
     bool includeMicAudio = true,
     dynamic activeVideoTrack,
     dynamic activeAudioTrack,
+    int? targetVideoBitsPerSecond,
+    int? targetWidth,
+    int? targetHeight,
+    int? targetFps,
+    String qualityLabel = 'HD 720p',
   }) async {
     if (isRecording) return;
     _cleanupStreams();
     _chunks.clear();
 
+    final effectiveWidth = (targetWidth ?? 1280).clamp(640, 3840);
+    final effectiveHeight = (targetHeight ?? 720).clamp(360, 2160);
+    final effectiveFps = (targetFps ?? 30).clamp(10, 30);
+    final effectiveBps = (targetVideoBitsPerSecond ?? 2500000).clamp(600000, 14000000);
+    _activeQualityLabel = qualityLabel;
+    _activeVideoBps = effectiveBps;
+
     final mediaDevices = web.window.navigator.mediaDevices;
     final web.MediaStream combinedStream = web.MediaStream();
+    _combinedStream = combinedStream;
 
     // 1. Desktop Screen Capture if requested & supported
     if (preferScreenCapture && _canUseDisplayCapture()) {
       try {
         final videoConstraints = <String, Object>{
-          'width': {'ideal': 1280},
-          'height': {'ideal': 720},
-          'frameRate': {'ideal': 30, 'max': 30},
+          'width': {'ideal': effectiveWidth},
+          'height': {'ideal': effectiveHeight},
+          'frameRate': {'ideal': effectiveFps, 'max': effectiveFps},
         }.jsify();
 
         final displayOptions = web.DisplayMediaStreamOptions(
@@ -108,19 +127,22 @@ class LiveSessionRecorder {
     if (combinedStream.getVideoTracks().toDart.isEmpty) {
       final clonedVideo = _cloneJsTrack(activeVideoTrack);
       if (clonedVideo != null) {
+        _currentStreamVideoTrack = clonedVideo;
+        _lastAttachedSourceTrackId = _extractJsTrackId(activeVideoTrack);
         combinedStream.addTrack(clonedVideo);
       } else {
         try {
           final camConstraints = <String, Object>{
-            'width': {'ideal': 1280},
-            'height': {'ideal': 720},
-            'frameRate': {'ideal': 30},
+            'width': {'ideal': effectiveWidth},
+            'height': {'ideal': effectiveHeight},
+            'frameRate': {'ideal': effectiveFps},
           }.jsify();
           final camStream = await mediaDevices
               .getUserMedia(web.MediaStreamConstraints(video: camConstraints ?? true.toJS))
               .toDart;
           _ownedStreams.add(camStream);
           for (final track in camStream.getVideoTracks().toDart) {
+            _currentStreamVideoTrack = track;
             combinedStream.addTrack(track);
           }
         } catch (_) {}
@@ -146,18 +168,12 @@ class LiveSessionRecorder {
     }
 
     if (combinedStream.getTracks().toDart.isEmpty) {
+      _cleanupStreams();
       throw UnsupportedError('تعذر العثور على مصدر كاميرا أو صوت نشط للتسجيل.');
     }
 
     _activeMimeType = _pickBestMimeType();
-    final recorder = web.MediaRecorder(
-      combinedStream,
-      web.MediaRecorderOptions(
-        mimeType: _activeMimeType,
-        videoBitsPerSecond: 2200000,
-        audioBitsPerSecond: 128000,
-      ),
-    );
+    final recorder = _createMediaRecorder(combinedStream, _activeMimeType, effectiveBps);
 
     recorder.addEventListener(
       'dataavailable',
@@ -180,6 +196,64 @@ class LiveSessionRecorder {
     recorder.start(1000);
   }
 
+  String? _extractJsTrackId(dynamic livekitTrack) {
+    if (livekitTrack == null) return null;
+    try {
+      final rawJs = (livekitTrack.mediaStreamTrack as dynamic).jsTrack as web.MediaStreamTrack?;
+      return rawJs?.id;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  web.MediaRecorder _createMediaRecorder(
+    web.MediaStream stream,
+    String mimeType,
+    int videoBitsPerSecond,
+  ) {
+    try {
+      return web.MediaRecorder(
+        stream,
+        web.MediaRecorderOptions(
+          mimeType: mimeType,
+          videoBitsPerSecond: videoBitsPerSecond,
+          audioBitsPerSecond: 128000,
+        ),
+      );
+    } catch (_) {
+      try {
+        return web.MediaRecorder(
+          stream,
+          web.MediaRecorderOptions(mimeType: mimeType),
+        );
+      } catch (_) {
+        return web.MediaRecorder(stream);
+      }
+    }
+  }
+
+  /// Dynamically switch the live recorded video track (e.g. Camera <-> Screen Share) without stopping REC.
+  void updateVideoTrack(dynamic livekitVideoTrack) {
+    final stream = _combinedStream;
+    if (!isRecording || stream == null || livekitVideoTrack == null) return;
+    final nextId = _extractJsTrackId(livekitVideoTrack);
+    if (nextId != null && nextId == _lastAttachedSourceTrackId) return;
+
+    final cloned = _cloneJsTrack(livekitVideoTrack);
+    if (cloned == null) return;
+
+    try {
+      final prev = _currentStreamVideoTrack;
+      if (prev != null) {
+        stream.removeTrack(prev);
+        prev.stop();
+      }
+      stream.addTrack(cloned);
+      _currentStreamVideoTrack = cloned;
+      _lastAttachedSourceTrackId = nextId;
+    } catch (_) {}
+  }
+
   Future<void> _finalizeStop() async {
     try {
       if (_chunks.isEmpty) {
@@ -200,6 +274,8 @@ class LiveSessionRecorder {
             mimeType: baseMime,
             filename: '${_pendingSessionId}_$stamp.$ext',
             durationSeconds: elapsedSeconds,
+            qualityLabel: _activeQualityLabel,
+            videoBitsPerSecond: _activeVideoBps,
           ),
         );
       }
@@ -222,10 +298,18 @@ class LiveSessionRecorder {
     _pendingSessionId = sessionId;
     _stopCompleter = Completer<LiveRecordingResult?>();
     recorder.stop();
-    return _stopCompleter!.future;
+    return _stopCompleter!.future.timeout(
+      const Duration(seconds: 8),
+      onTimeout: () {
+        _cleanupStreams();
+        _recorder = null;
+        _startedAt = null;
+        return null;
+      },
+    );
   }
 
-  void triggerLocalDownload(LiveRecordingResult result) {
+  Future<String?> triggerLocalDownload(LiveRecordingResult result) async {
     final blob = web.Blob(
       [result.bytes.toJS].toJS,
       web.BlobPropertyBag(type: result.mimeType),
@@ -239,9 +323,13 @@ class LiveSessionRecorder {
     anchor.click();
     anchor.remove();
     web.URL.revokeObjectURL(url);
+    return 'تم تحميل وحفظ الفيديو (${result.filename}) على جهازك بنجاح.';
   }
 
   void _cleanupStreams() {
+    _currentStreamVideoTrack = null;
+    _lastAttachedSourceTrackId = null;
+    _combinedStream = null;
     for (final track in _clonedTracks) {
       try {
         track.stop();
