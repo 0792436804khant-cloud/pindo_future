@@ -2,6 +2,9 @@
 
 namespace App\Providers;
 
+use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
 
@@ -25,5 +28,22 @@ class AppServiceProvider extends ServiceProvider
         if ($this->app->environment('production') || request()->header('x-forwarded-proto') === 'https') {
             URL::forceScheme('https');
         }
+
+        // High-concurrency per-user rate limiting so 300+ students behind a shared school/CGNAT IP
+        // can join at 18:00 simultaneously without hitting IP-level 429 blocks.
+        RateLimiter::for('classroom-join', function (Request $request) {
+            $user = $request->user('sanctum') ?? $request->user();
+
+            return $user
+                ? Limit::perMinute(30)->by('join:u:' . $user->id)
+                : Limit::perMinute(1500)->by('join:ip:' . $request->ip());
+        });
+
+        // Anti-spam protection against chat flood bots (200 msg/sec abuse) while allowing normal discussion.
+        RateLimiter::for('chat-flood', function (Request $request) {
+            $user = $request->user('sanctum') ?? $request->user();
+
+            return Limit::perMinute(40)->by('chat:' . ($user?->id ?: $request->ip()));
+        });
     }
 }

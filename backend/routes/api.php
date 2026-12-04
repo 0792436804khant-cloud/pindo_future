@@ -51,11 +51,11 @@ Route::middleware('auth:sanctum')->prefix('compliance')->group(function () {
 
 // Phase 2: Classroom Sessions & LiveKit WebRTC SFU Tokens
 Route::post('/sessions/network-probe', [\App\Http\Controllers\Api\SessionTokenController::class, 'networkProbe'])
-    ->middleware(['auth:sanctum', 'throttle:60,1'])
+    ->middleware(['auth:sanctum', 'throttle:classroom-join'])
     ->name('api.v1.sessions.network_probe');
 Route::get('/sessions/{sessionId}', [ClassroomSessionController::class, 'lookup'])->name('api.v1.sessions.lookup');
 Route::post('/sessions/{sessionId}/token', [\App\Http\Controllers\Api\SessionTokenController::class, 'generate'])
-    ->middleware('throttle:60,1')
+    ->middleware('throttle:classroom-join')
     ->name('api.v1.sessions.token.generate');
 Route::post('/sessions/{sessionId}/token/verify', [\App\Http\Controllers\Api\SessionTokenController::class, 'verify'])->name('api.v1.sessions.token.verify');
 
@@ -135,7 +135,9 @@ Route::middleware(['auth:sanctum', 'teacher'])->prefix('teacher')->group(functio
 // Phase 4: Real-time In-Classroom Interactions (Chat & Attendance)
 Route::middleware('auth:sanctum')->prefix('sessions/{sessionId}')->group(function () {
     Route::get('/messages', [\App\Http\Controllers\Api\ClassroomInteractionController::class, 'getMessages'])->name('api.v1.sessions.messages.index');
-    Route::post('/messages', [\App\Http\Controllers\Api\ClassroomInteractionController::class, 'sendMessage'])->name('api.v1.sessions.messages.store');
+    Route::post('/messages', [\App\Http\Controllers\Api\ClassroomInteractionController::class, 'sendMessage'])
+        ->middleware('throttle:chat-flood')
+        ->name('api.v1.sessions.messages.store');
     Route::post('/attendance/join', [\App\Http\Controllers\Api\ClassroomInteractionController::class, 'recordJoin'])->name('api.v1.sessions.attendance.join');
     Route::post('/attendance/leave', [\App\Http\Controllers\Api\ClassroomInteractionController::class, 'recordLeave'])->name('api.v1.sessions.attendance.leave');
 });
@@ -169,7 +171,9 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/cohorts/chats', [\App\Http\Controllers\Api\CohortChatController::class, 'rooms'])->name('api.v1.cohorts.chats.rooms');
     Route::prefix('cohorts/{cohortIdentifier}/chat')->group(function () {
         Route::get('/messages', [\App\Http\Controllers\Api\CohortChatController::class, 'index'])->name('api.v1.cohorts.chat.index');
-        Route::post('/messages', [\App\Http\Controllers\Api\CohortChatController::class, 'store'])->name('api.v1.cohorts.chat.store');
+        Route::post('/messages', [\App\Http\Controllers\Api\CohortChatController::class, 'store'])
+            ->middleware('throttle:chat-flood')
+            ->name('api.v1.cohorts.chat.store');
         Route::post('/messages/{messageId}/read', [\App\Http\Controllers\Api\CohortChatController::class, 'markRead'])->name('api.v1.cohorts.chat.read');
         Route::post('/messages/{messageId}/react', [\App\Http\Controllers\Api\CohortChatController::class, 'toggleReaction'])->name('api.v1.cohorts.chat.react');
         Route::post('/messages/{messageId}/pin', [\App\Http\Controllers\Api\CohortChatController::class, 'togglePin'])->name('api.v1.cohorts.chat.pin');
@@ -240,6 +244,7 @@ Route::prefix('sessions/{sessionId}/whiteboard')->group(function () {
 // Admin Control Panel (Protected: auth:sanctum + admin)
 Route::middleware(['auth:sanctum', 'admin'])->prefix('admin')->group(function () {
     Route::get('/dashboard', [\App\Http\Controllers\Api\Admin\AdminDashboardController::class, 'index'])->name('api.v1.admin.dashboard');
+    Route::get('/telemetry', [\App\Http\Controllers\Api\Admin\AdminDashboardController::class, 'telemetry'])->name('api.v1.admin.telemetry');
     Route::get('/teachers/verifications', [TeacherVerificationAdminController::class, 'index'])->name('api.v1.admin.teachers.verifications');
     Route::post('/teachers/{id}/verify', [TeacherVerificationAdminController::class, 'approve'])->name('api.v1.admin.teachers.verify');
     Route::post('/teachers/{id}/reject', [TeacherVerificationAdminController::class, 'reject'])->name('api.v1.admin.teachers.reject');

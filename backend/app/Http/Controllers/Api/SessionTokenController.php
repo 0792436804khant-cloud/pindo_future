@@ -177,23 +177,29 @@ class SessionTokenController extends Controller
                 }
             }
 
-            // If joining using available session credit and hasn't consumed credit for this session yet
+            // Atomically deduct single session credit during 18:00 join storms without race-condition double charges
             if ($creditBalance > 0) {
-                $alreadyCharged = \App\Models\CreditLedger::where('student_id', $user->id)
-                    ->where('classroom_session_id', $session->id)
-                    ->where('type', 'usage')
-                    ->exists();
+                \Illuminate\Support\Facades\DB::transaction(function () use ($user, $session) {
+                    $alreadyCharged = \App\Models\CreditLedger::where('student_id', $user->id)
+                        ->where('classroom_session_id', $session->id)
+                        ->where('type', 'usage')
+                        ->lockForUpdate()
+                        ->exists();
 
-                if (! $alreadyCharged) {
-                    \App\Models\CreditLedger::create([
-                        'student_id' => $user->id,
-                        'classroom_session_id' => $session->id,
-                        'type' => 'usage',
-                        'credits_amount' => -1,
-                        'balance_after' => $creditBalance - 1,
-                        'notes' => "Attended cohort session: {$session->title}",
-                    ]);
-                }
+                    if (! $alreadyCharged) {
+                        $freshBalance = \App\Models\CreditLedger::getStudentBalance($user->id);
+                        if ($freshBalance > 0) {
+                            \App\Models\CreditLedger::create([
+                                'student_id' => $user->id,
+                                'classroom_session_id' => $session->id,
+                                'type' => 'usage',
+                                'credits_amount' => -1,
+                                'balance_after' => $freshBalance - 1,
+                                'notes' => "Attended cohort session: {$session->title}",
+                            ]);
+                        }
+                    }
+                });
             }
         }
 

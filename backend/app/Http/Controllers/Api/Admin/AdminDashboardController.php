@@ -374,4 +374,69 @@ class AdminDashboardController extends Controller
             'submitted_at' => $order->created_at?->toIso8601String(),
         ];
     }
+
+    /**
+     * Real-time observability telemetry for load & stress testing (DB latency, cache, queues, RAM, disk).
+     */
+    public function telemetry(): JsonResponse
+    {
+        $dbStart = microtime(true);
+        $dbOk = true;
+        try {
+            DB::select('SELECT 1');
+        } catch (\Throwable) {
+            $dbOk = false;
+        }
+        $dbLatencyMs = round((microtime(true) - $dbStart) * 1000, 2);
+
+        $cacheStart = microtime(true);
+        $cacheOk = true;
+        try {
+            Cache::put('pindo:telemetry_probe', 'ok', 15);
+            $cacheOk = Cache::get('pindo:telemetry_probe') === 'ok';
+        } catch (\Throwable) {
+            $cacheOk = false;
+        }
+        $cacheLatencyMs = round((microtime(true) - $cacheStart) * 1000, 2);
+
+        $jobsPending = \Illuminate\Support\Facades\Schema::hasTable('jobs')
+            ? (int) DB::table('jobs')->count()
+            : 0;
+        $jobsFailed = \Illuminate\Support\Facades\Schema::hasTable('failed_jobs')
+            ? (int) DB::table('failed_jobs')->count()
+            : 0;
+
+        $storageRoot = config('filesystems.disks.public.root', storage_path('app/public'));
+        $diskFreeGb = is_dir($storageRoot) ? round((float) @disk_free_space($storageRoot) / (1024 * 1024 * 1024), 2) : null;
+        $diskTotalGb = is_dir($storageRoot) ? round((float) @disk_total_space($storageRoot) / (1024 * 1024 * 1024), 2) : null;
+
+        return response()->json([
+            'status' => 'success',
+            'timestamp' => now()->toIso8601String(),
+            'database' => [
+                'driver' => config('database.default'),
+                'connected' => $dbOk,
+                'latency_ms' => $dbLatencyMs,
+                'users_count' => User::count(),
+                'cohorts_count' => StudyCohort::count(),
+                'active_sessions_count' => ClassroomSession::where('status', ClassroomSession::STATUS_ACTIVE)->count(),
+            ],
+            'cache' => [
+                'driver' => config('cache.default'),
+                'healthy' => $cacheOk,
+                'latency_ms' => $cacheLatencyMs,
+            ],
+            'queues' => [
+                'connection' => config('queue.default'),
+                'pending_jobs' => $jobsPending,
+                'failed_jobs' => $jobsFailed,
+            ],
+            'runtime' => [
+                'memory_mb' => round(memory_get_usage(true) / (1024 * 1024), 2),
+                'peak_memory_mb' => round(memory_get_peak_usage(true) / (1024 * 1024), 2),
+                'disk_free_gb' => $diskFreeGb,
+                'disk_total_gb' => $diskTotalGb,
+            ],
+        ]);
+    }
 }

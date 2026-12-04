@@ -14,3 +14,5 @@ Homestead.yaml
 Thumbs.db
 /bootstrap/cache/*.php
 !/bootstrap/cache/.gitignore
+/database/*.sqlite
+/storage/app/private/loadtest_manifest.json

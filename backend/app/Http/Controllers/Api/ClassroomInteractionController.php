@@ -8,12 +8,57 @@ use App\Models\ClassroomAttendance;
 use App\Models\ClassroomMessage;
 use App\Models\ClassroomSession;
 use App\Models\CohortMember;
+use App\Models\CreditLedger;
+use App\Models\Enrollment;
+use App\Models\Role;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
 class ClassroomInteractionController extends Controller
 {
+    /**
+     * Protect minor students inside cohort/course sessions: block un-enrolled strangers from reading or posting chat.
+     */
+    private function authorizeSessionParticipant(ClassroomSession $session): void
+    {
+        $user = Auth::user();
+        if (! $user) {
+            abort(401, 'Authentication required.');
+        }
+
+        if ($user->id === $session->user_id || $user->hasRole(Role::ADMIN)) {
+            return;
+        }
+
+        if ($session->cohort_id) {
+            $isMember = CohortMember::where('cohort_id', $session->cohort_id)
+                ->where('student_id', $user->id)
+                ->where('status', 'active')
+                ->exists();
+            $hasCreditUsage = CreditLedger::where('student_id', $user->id)
+                ->where('classroom_session_id', $session->id)
+                ->exists();
+
+            abort_unless(
+                $isMember || $hasCreditUsage,
+                403,
+                'غير مصرح لك بدخول محادثة أو حضور هذه الحصة لعدم وجود اشتراك فعال في الفوج.'
+            );
+            return;
+        }
+
+        $session->loadMissing('lesson.module.course');
+        $course = $session->lesson?->module?->course;
+        if ($course) {
+            $isEnrolled = Enrollment::where('user_id', $user->id)
+                ->where('course_id', $course->id)
+                ->where('status', Enrollment::STATUS_ACTIVE)
+                ->exists();
+            abort_unless($isEnrolled, 403, 'Enrollment required for this session.');
+        }
+    }
+
     /**
      * Retrieve messages for a given session.
      */
@@ -27,6 +72,8 @@ class ClassroomInteractionController extends Controller
                 'message' => 'Classroom session not found.',
             ], 404);
         }
+
+        $this->authorizeSessionParticipant($session);
 
         $messages = ClassroomMessage::with('user:id,name,role,teacher_id')
             ->where('session_id', $sessionId)
@@ -72,6 +119,8 @@ class ClassroomInteractionController extends Controller
                 'message' => 'Classroom session not found.',
             ], 404);
         }
+
+        $this->authorizeSessionParticipant($session);
 
         if ($session->isEnded()) {
             return response()->json([
@@ -120,6 +169,8 @@ class ClassroomInteractionController extends Controller
                 'message' => 'Classroom session not found.',
             ], 404);
         }
+
+        $this->authorizeSessionParticipant($session);
 
         $user = Auth::user();
         $alreadyAttendedSession = ClassroomAttendance::where('session_id', $session->session_id)
@@ -188,6 +239,8 @@ class ClassroomInteractionController extends Controller
                 'message' => 'Classroom session not found.',
             ], 404);
         }
+
+        $this->authorizeSessionParticipant($session);
 
         $user = Auth::user();
 

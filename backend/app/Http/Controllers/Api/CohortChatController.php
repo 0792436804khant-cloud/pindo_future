@@ -36,7 +36,19 @@ class CohortChatController extends Controller
             })->orderByDesc('updated_at')->get();
         }
 
-        $rooms = $cohorts->map(function (StudyCohort $cohort) use ($user) {
+        // Single batch lookup instead of querying ClassroomSession per cohort inside loop
+        $cohortIds = $cohorts->pluck('id')->all();
+        $liveCohortIds = ! empty($cohortIds)
+            ? ClassroomSession::whereIn('cohort_id', $cohortIds)
+                ->where('status', ClassroomSession::STATUS_ACTIVE)
+                ->get()
+                ->filter(fn (ClassroomSession $s) => $s->isEffectivelyLive())
+                ->pluck('cohort_id')
+                ->flip()
+                ->all()
+            : [];
+
+        $rooms = $cohorts->map(function (StudyCohort $cohort) use ($user, $liveCohortIds) {
             $latestMsg = CohortChatMessage::where('cohort_id', $cohort->id)
                 ->with('sender:id,name')
                 ->latest('created_at')
@@ -52,10 +64,7 @@ class CohortChatController extends Controller
             $activeMembersCount = $cohort->members()->where('status', 'active')->count();
             $totalMembersCount = $activeMembersCount + ($cohort->teacher_id ? 1 : 0);
 
-            $isLiveNow = ClassroomSession::where('cohort_id', $cohort->id)
-                ->where('status', ClassroomSession::STATUS_ACTIVE)
-                ->get()
-                ->contains(fn (ClassroomSession $s) => $s->isEffectivelyLive());
+            $isLiveNow = isset($liveCohortIds[$cohort->id]);
 
             $previewText = null;
             if ($latestMsg) {
@@ -105,24 +114,33 @@ class CohortChatController extends Controller
         $user = $request->user();
         $cohort = $this->resolveAuthorizedCohort($cohortIdentifier, $user);
 
-        // Mark all existing messages from other users as delivered & read by this user
+        // Batch mark ONLY unread incoming messages as delivered & read (avoids O(N) SQL queries on months of history)
         $now = now();
-        $otherMessageIds = CohortChatMessage::where('cohort_id', $cohort->id)
+        $unreadIds = CohortChatMessage::where('cohort_id', $cohort->id)
             ->where('sender_id', '!=', $user->id)
+            ->whereDoesntHave('reads', function ($q) use ($user) {
+                $q->where('user_id', $user->id)->whereNotNull('read_at');
+            })
             ->pluck('id');
 
-        foreach ($otherMessageIds as $msgId) {
-            $read = CohortMessageRead::firstOrNew([
-                'message_id' => $msgId,
-                'user_id' => $user->id,
-            ]);
-            if (! $read->delivered_at) {
-                $read->delivered_at = $now;
+        if ($unreadIds->isNotEmpty()) {
+            $timestampStr = $now->toDateTimeString();
+            foreach ($unreadIds->chunk(200) as $chunk) {
+                $rows = $chunk->map(fn ($msgId) => [
+                    'message_id' => $msgId,
+                    'user_id' => $user->id,
+                    'delivered_at' => $timestampStr,
+                    'read_at' => $timestampStr,
+                    'created_at' => $timestampStr,
+                    'updated_at' => $timestampStr,
+                ])->values()->all();
+
+                CohortMessageRead::upsert(
+                    $rows,
+                    ['message_id', 'user_id'],
+                    ['delivered_at', 'read_at', 'updated_at']
+                );
             }
-            if (! $read->read_at) {
-                $read->read_at = $now;
-            }
-            $read->save();
         }
 
         // Load all active cohort members + teacher for receipt comparison
@@ -130,8 +148,11 @@ class CohortChatController extends Controller
 
         $messages = CohortChatMessage::where('cohort_id', $cohort->id)
             ->with(['sender:id,name,role', 'reads.user:id,name,role'])
-            ->orderBy('created_at', 'asc')
+            ->orderByDesc('created_at')
+            ->limit(100)
             ->get()
+            ->reverse()
+            ->values()
             ->map(fn (CohortChatMessage $m) => $this->formatMessage($m, $cohort, $cohortParticipants, $user->id));
 
         return response()->json([
