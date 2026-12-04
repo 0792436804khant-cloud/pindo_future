@@ -446,13 +446,44 @@ class _CreateSessionModalState extends State<CreateSessionModal> {
               ),
               const SizedBox(height: 14),
 
-              // المدة المتوقعة
-              _buildLabel('المدة المتوقعة (بالدقائق)'),
+              // المدة المتوقعة (تدعم حتى 8 ساعات = 480 دقيقة للبثوث المكثفة)
+              _buildLabel('المدة المتوقعة (بالدقائق — حتى 480 د / 8 ساعات)'),
               TextFormField(
                 controller: _durationController,
                 keyboardType: TextInputType.number,
                 style: const TextStyle(color: Colors.white),
-                decoration: _inputDecoration(hint: '120 دقيقة (ساعتان)'),
+                decoration: _inputDecoration(hint: '120 دقيقة (أو 240 لـ 4 ساعات / 300 لـ 5 ساعات)'),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final preset in const [
+                    (90, '90د'),
+                    (120, '2 ساعة'),
+                    (180, '3 ساعات'),
+                    (240, '4 ساعات'),
+                    (300, '5 ساعات'),
+                  ])
+                    ChoiceChip(
+                      label: Text(preset.$2, style: const TextStyle(fontSize: 11)),
+                      selected: int.tryParse(_durationController.text) == preset.$1,
+                      selectedColor: _brightCyan.withValues(alpha: 0.25),
+                      backgroundColor: Colors.white.withValues(alpha: 0.06),
+                      labelStyle: TextStyle(
+                        color: int.tryParse(_durationController.text) == preset.$1
+                            ? _brightCyan
+                            : Colors.white70,
+                        fontWeight: FontWeight.bold,
+                      ),
+                      onSelected: (_) {
+                        setState(() {
+                          _durationController.text = preset.$1.toString();
+                        });
+                      },
+                    ),
+                ],
               ),
               const SizedBox(height: 16),
 

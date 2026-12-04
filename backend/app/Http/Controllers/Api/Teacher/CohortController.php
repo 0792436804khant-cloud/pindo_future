@@ -296,7 +296,7 @@ class CohortController extends Controller
             'scheduled_at' => ['nullable', 'date'],
             'timezone_offset_minutes' => ['nullable', 'integer', 'min:-720', 'max:840'],
             'settings' => ['nullable', 'array'],
-            'duration_minutes' => ['nullable', 'integer', 'min:15', 'max:360'],
+            'duration_minutes' => ['nullable', 'integer', 'min:15', 'max:480'],
             'allow_chat' => ['nullable', 'boolean'],
             'record_session' => ['nullable', 'boolean'],
             'mute_on_entry' => ['nullable', 'boolean'],

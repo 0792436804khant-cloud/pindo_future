@@ -18,7 +18,7 @@ return [
         'url' => env('LIVEKIT_URL', 'wss://livekit.pindofuture.com'),
         'api_key' => env('LIVEKIT_API_KEY', 'devkey_pindo_future'),
         'api_secret' => env('LIVEKIT_API_SECRET', 'secret_pindo_future_webrtc_cluster_key_123'),
-        'token_ttl' => (int) env('LIVEKIT_TOKEN_TTL', 21600), // 6 hours in seconds
+        'token_ttl' => (int) env('LIVEKIT_TOKEN_TTL', 32400), // 9 hours in seconds (supports 4-5+ hour marathon classes)
     ],
 
     /*

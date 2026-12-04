@@ -155,7 +155,7 @@ class CohortAttendanceController extends Controller
             'month_key' => ['nullable', 'regex:/^\d{4}-\d{2}$/'],
             'session_category' => ['nullable', 'string', 'in:regular,extra_free,extra_paid'],
             'extra_price_dzd' => ['nullable', 'numeric', 'min:0'],
-            'duration_minutes' => ['nullable', 'integer', 'min:15', 'max:360'],
+            'duration_minutes' => ['nullable', 'integer', 'min:15', 'max:480'],
         ]);
 
         $timePart = $validated['session_time'] ?? '18:00';

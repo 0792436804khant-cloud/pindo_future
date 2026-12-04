@@ -97,6 +97,9 @@ Route::middleware(['auth:sanctum', 'teacher'])->prefix('teacher')->group(functio
 
     // Phase 3: Protected Educational Media & Recording Library
     Route::get('/recordings', [\App\Http\Controllers\Api\Teacher\LibraryController::class, 'allTeacherRecordings'])->name('api.v1.teacher.recordings.all');
+    Route::post('/recordings/uploads/init', [\App\Http\Controllers\Api\Teacher\LibraryController::class, 'initChunkedUpload'])->name('api.v1.teacher.recordings.uploads.init');
+    Route::post('/recordings/uploads/{uploadId}/chunk', [\App\Http\Controllers\Api\Teacher\LibraryController::class, 'uploadRecordingChunk'])->name('api.v1.teacher.recordings.uploads.chunk');
+    Route::post('/recordings/uploads/{uploadId}/complete', [\App\Http\Controllers\Api\Teacher\LibraryController::class, 'completeChunkedUpload'])->name('api.v1.teacher.recordings.uploads.complete');
     Route::post('/sessions/{sessionId}/recordings/upload', [\App\Http\Controllers\Api\Teacher\LibraryController::class, 'uploadSessionRecording'])->name('api.v1.teacher.sessions.recordings.upload');
     Route::get('/recordings/{id}/stream', [\App\Http\Controllers\Api\Teacher\LibraryController::class, 'streamTeacherRecording'])->name('api.v1.teacher.recordings.stream');
     Route::get('/cohorts/{id}/recordings', [\App\Http\Controllers\Api\Teacher\LibraryController::class, 'getRecordings'])->name('api.v1.teacher.cohorts.recordings.index');

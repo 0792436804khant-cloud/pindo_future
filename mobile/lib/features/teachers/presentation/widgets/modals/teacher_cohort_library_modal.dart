@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import '../../../../../core/network/api_client.dart';
@@ -42,6 +43,8 @@ class _TeacherCohortLibraryModalState extends State<TeacherCohortLibraryModal>
 
   bool _isLoading = true;
   bool _isUploading = false;
+  double _uploadProgress = 0.0;
+  double _libraryTotalGb = 0.0;
   String? _statusMsg;
 
   List<Map<String, dynamic>> _cohorts = [];
@@ -84,6 +87,7 @@ class _TeacherCohortLibraryModalState extends State<TeacherCohortLibraryModal>
 
       List<Map<String, dynamic>> recordingsList = [];
       List<Map<String, dynamic>> materialsList = [];
+      double computedGb = 0.0;
 
       if (_activeCohortFilterId != null) {
         final recRes = await api.get('/teacher/cohorts/$_activeCohortFilterId/recordings', token: token);
@@ -94,6 +98,9 @@ class _TeacherCohortLibraryModalState extends State<TeacherCohortLibraryModal>
         materialsList = (matRes['materials'] as List<dynamic>? ?? [])
             .whereType<Map<String, dynamic>>()
             .toList();
+        final bytes = recordingsList.fold<int>(0, (s, r) => s + ((r['file_size_bytes'] as num?)?.toInt() ?? 0)) +
+            materialsList.fold<int>(0, (s, m) => s + ((m['file_size_bytes'] as num?)?.toInt() ?? 0));
+        computedGb = bytes / (1024 * 1024 * 1024);
       } else {
         final allRes = await api.get('/teacher/recordings', token: token);
         recordingsList = (allRes['recordings'] as List<dynamic>? ?? [])
@@ -102,6 +109,8 @@ class _TeacherCohortLibraryModalState extends State<TeacherCohortLibraryModal>
         materialsList = (allRes['materials'] as List<dynamic>? ?? [])
             .whereType<Map<String, dynamic>>()
             .toList();
+        final info = allRes['storage_info'] as Map<String, dynamic>?;
+        computedGb = (info?['total_size_gb'] as num?)?.toDouble() ?? 0.0;
       }
 
       if (!mounted) return;
@@ -114,6 +123,7 @@ class _TeacherCohortLibraryModalState extends State<TeacherCohortLibraryModal>
         _cohorts = cohortsList;
         _recordings = recordingsList;
         _materials = materialsList;
+        _libraryTotalGb = computedGb;
         _uploadTargetCohortId = targetCohort;
         _isLoading = false;
       });
@@ -132,20 +142,16 @@ class _TeacherCohortLibraryModalState extends State<TeacherCohortLibraryModal>
     try {
       final picked = await FilePicker.platform.pickFiles(
         type: FileType.video,
-        withData: true,
+        withData: false,
+        withReadStream: true,
       );
       if (picked == null || picked.files.isEmpty) return;
 
       final file = picked.files.first;
-      final bytes = file.bytes;
-      if (bytes == null || bytes.isEmpty) {
-        setState(() => _statusMsg = 'تعذر قراءة ملف الفيديو المختار.');
-        return;
-      }
-
       setState(() {
         _isUploading = true;
-        _statusMsg = 'جارٍ رفع الفيديو وحفظه في المكتبة السحابية...';
+        _uploadProgress = 0.0;
+        _statusMsg = 'جارٍ تجهيز الرفع السحابي المتقطع (${(file.size / (1024 * 1024)).toStringAsFixed(1)} MB)...';
       });
 
       final token = await AuthLocalDataSourceImpl().getToken();
@@ -155,29 +161,58 @@ class _TeacherCohortLibraryModalState extends State<TeacherCohortLibraryModal>
           ? _titleController.text.trim()
           : file.name.replaceAll(RegExp(r'\.[^.]+$'), '');
       final sessionKey = 'LIB_${targetCohort ?? 0}_${DateTime.now().millisecondsSinceEpoch}';
+      final mime = file.name.toLowerCase().endsWith('.webm') ? 'video/webm' : 'video/mp4';
 
-      final fields = <String, String>{
-        'title': title,
-        'save_mode': 'uploaded_file',
-        'is_published': '1',
-      };
-      if (targetCohort != null) {
-        fields['cohort_id'] = targetCohort.toString();
+      if (file.readStream != null && file.size > 0) {
+        await ApiClient().uploadChunkedFileStream(
+          sessionId: sessionKey,
+          filename: file.name,
+          mimeType: mime,
+          totalSizeBytes: file.size,
+          stream: file.readStream!,
+          title: title,
+          cohortId: targetCohort,
+          saveMode: 'uploaded_file',
+          isPublished: true,
+          token: token,
+          onProgress: (p, sent, total) {
+            if (!mounted) return;
+            final pct = (p * 100).round();
+            final sentMb = (sent / (1024 * 1024)).toStringAsFixed(1);
+            final totMb = (total / (1024 * 1024)).toStringAsFixed(1);
+            setState(() {
+              _uploadProgress = p;
+              _statusMsg = 'جارٍ رفع الحصة إلى المكتبة: $pct% ($sentMb / $totMb MB)';
+            });
+          },
+        );
+      } else if (file.bytes != null && file.bytes!.isNotEmpty) {
+        final b = file.bytes!;
+        await ApiClient().uploadChunkedRecording(
+          sessionId: sessionKey,
+          filename: file.name,
+          mimeType: mime,
+          totalSizeBytes: b.length,
+          readChunk: (s, e) async => Uint8List.fromList(b.sublist(s, e)),
+          title: title,
+          cohortId: targetCohort,
+          saveMode: 'uploaded_file',
+          isPublished: true,
+          token: token,
+        );
+      } else {
+        setState(() {
+          _isUploading = false;
+          _statusMsg = 'تعذر قراءة ملف الفيديو المختار.';
+        });
+        return;
       }
-
-      await ApiClient().postMultipartBytes(
-        '/teacher/sessions/$sessionKey/recordings/upload',
-        fileField: 'video_file',
-        bytes: bytes,
-        filename: file.name,
-        fields: fields,
-        token: token,
-      );
 
       _titleController.clear();
       if (!mounted) return;
       setState(() {
         _isUploading = false;
+        _uploadProgress = 0.0;
         _statusMsg = '✅ تم رفع التسجيل ونشره في المكتبة وإشعار التلاميذ.';
       });
       await _loadData();
@@ -702,7 +737,40 @@ class _TeacherCohortLibraryModalState extends State<TeacherCohortLibraryModal>
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(color: _brightCyan.withValues(alpha: 0.4)),
               ),
-              child: Text(_statusMsg!, style: const TextStyle(color: Colors.white, fontSize: 12)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(_statusMsg!, style: const TextStyle(color: Colors.white, fontSize: 12)),
+                  if (_isUploading && _uploadProgress > 0) ...[
+                    const SizedBox(height: 6),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(6),
+                      child: LinearProgressIndicator(
+                        value: _uploadProgress,
+                        minHeight: 5,
+                        backgroundColor: Colors.white12,
+                        color: _brightCyan,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          if (!_isLoading)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(
+                children: [
+                  const Icon(Icons.cloud_done_rounded, color: Color(0xFF10B981), size: 15),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'الحجم المستخدم في المكتبة: ${_libraryTotalGb.toStringAsFixed(2)} GB • يدعم رفع ملفات متعددة الجيجابايت وبثوث +5 ساعات',
+                      style: const TextStyle(color: Colors.white54, fontSize: 11),
+                    ),
+                  ),
+                ],
+              ),
             ),
           TextField(
             controller: _titleController,

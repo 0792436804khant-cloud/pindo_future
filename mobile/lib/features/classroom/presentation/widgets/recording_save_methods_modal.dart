@@ -200,15 +200,10 @@ class _RecordingSaveMethodsModalState extends State<RecordingSaveMethodsModal> {
     });
   }
 
-  Future<void> _uploadBytesToCloud({
-    required Uint8List bytes,
-    required String filename,
-    required int durationSeconds,
-    required String saveMode,
-  }) async {
+  Future<void> _uploadCapturedResultToCloud(LiveRecordingResult result) async {
     setState(() {
       _isUploading = true;
-      _statusMessage = 'جارٍ رفع وحفظ الفيديو في المكتبة السحابية...';
+      _statusMessage = 'جارٍ تجهيز رفع الفيديو للسحابة (${result.qualityLabel})...';
     });
 
     try {
@@ -221,30 +216,36 @@ class _RecordingSaveMethodsModalState extends State<RecordingSaveMethodsModal> {
           ? _titleController.text.trim()
           : 'تسجيل ${widget.sessionTitle}';
 
-      final fields = <String, String>{
-        'title': title,
-        'duration_seconds': durationSeconds.toString(),
-        'save_mode': saveMode,
-        'is_published': '1',
-      };
-      if (_selectedCohortId != null) {
-        fields['cohort_id'] = _selectedCohortId.toString();
-      }
-
-      await ApiClient().postMultipartBytes(
-        '/teacher/sessions/${widget.sessionId}/recordings/upload',
-        fileField: 'video_file',
-        bytes: bytes,
-        filename: filename,
-        fields: fields,
+      await ApiClient().uploadChunkedRecording(
+        sessionId: widget.sessionId,
+        filename: result.filename,
+        mimeType: result.mimeType,
+        totalSizeBytes: result.sizeBytes,
+        readChunk: (s, e) => widget.recorder.readSlice(result, s, e),
+        title: title,
+        description: 'بث مباشر مسجل بجودة ${result.qualityLabel}',
+        cohortId: _selectedCohortId,
+        durationSeconds: result.durationSeconds,
+        saveMode: 'live_capture',
+        isPublished: true,
         token: token,
+        onProgress: (p, sent, total) {
+          if (!mounted) return;
+          final pct = (p * 100).round();
+          final sentMb = (sent / (1024 * 1024)).toStringAsFixed(1);
+          final totMb = (total / (1024 * 1024)).toStringAsFixed(1);
+          setState(() {
+            _statusMessage = 'جارٍ رفع وحفظ الفيديو في المكتبة: $pct% ($sentMb / $totMb MB)';
+          });
+        },
       );
 
+      await widget.recorder.discardLocalRecording(result);
       if (!mounted) return;
       setState(() {
         _isUploading = false;
         _pendingCapturedResult = null;
-        _statusMessage = 'تم حفظ التسجيل في مكتبة الفوج السحابية بنجاح وأصبح متاحاً للتلاميذ.';
+        _statusMessage = '✅ تم حفظ التسجيل في مكتبة الفوج السحابية بنجاح وأصبح متاحاً للتلاميذ.';
       });
       await _loadCohortsAndRecordings();
     } catch (e) {
@@ -263,26 +264,82 @@ class _RecordingSaveMethodsModalState extends State<RecordingSaveMethodsModal> {
     try {
       final picked = await FilePicker.platform.pickFiles(
         type: FileType.video,
-        withData: true,
+        withData: false,
+        withReadStream: true,
       );
       if (picked == null || picked.files.isEmpty) return;
 
       final file = picked.files.first;
-      final bytes = file.bytes;
-      if (bytes == null || bytes.isEmpty) {
-        setState(() => _statusMessage = 'تعذر قراءة محتوى ملف الفيديو المختار.');
-        return;
+      setState(() {
+        _isUploading = true;
+        _statusMessage = 'جارٍ تجهيز رفع ملف الفيديو (${(file.size / (1024 * 1024)).toStringAsFixed(1)} MB)...';
+      });
+
+      final token = await AuthLocalDataSourceImpl().getToken();
+      if (token == null || token.isEmpty) {
+        throw Exception('يجب تسجيل الدخول كأستاذ لرفع التسجيلات.');
       }
 
-      await _uploadBytesToCloud(
-        bytes: bytes,
-        filename: file.name,
-        durationSeconds: 0,
-        saveMode: 'uploaded_file',
-      );
+      final title = _titleController.text.trim().isNotEmpty
+          ? _titleController.text.trim()
+          : file.name.replaceAll(RegExp(r'\.[^.]+$'), '');
+      final mime = file.name.toLowerCase().endsWith('.webm') ? 'video/webm' : 'video/mp4';
+
+      if (file.readStream != null && file.size > 0) {
+        await ApiClient().uploadChunkedFileStream(
+          sessionId: widget.sessionId,
+          filename: file.name,
+          mimeType: mime,
+          totalSizeBytes: file.size,
+          stream: file.readStream!,
+          title: title,
+          cohortId: _selectedCohortId,
+          saveMode: 'uploaded_file',
+          isPublished: true,
+          token: token,
+          onProgress: (p, sent, total) {
+            if (!mounted) return;
+            final pct = (p * 100).round();
+            final sentMb = (sent / (1024 * 1024)).toStringAsFixed(1);
+            final totMb = (total / (1024 * 1024)).toStringAsFixed(1);
+            setState(() {
+              _statusMessage = 'جارٍ الرفع للسحابة: $pct% ($sentMb / $totMb MB)';
+            });
+          },
+        );
+      } else if (file.bytes != null && file.bytes!.isNotEmpty) {
+        final b = file.bytes!;
+        await ApiClient().uploadChunkedRecording(
+          sessionId: widget.sessionId,
+          filename: file.name,
+          mimeType: mime,
+          totalSizeBytes: b.length,
+          readChunk: (s, e) async => Uint8List.fromList(b.sublist(s, e)),
+          title: title,
+          cohortId: _selectedCohortId,
+          saveMode: 'uploaded_file',
+          isPublished: true,
+          token: token,
+        );
+      } else {
+        throw Exception('تعذر قراءة محتوى ملف الفيديو المختار.');
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _isUploading = false;
+        _statusMessage = '✅ تم رفع الملف إلى مكتبة الفوج السحابية بنجاح.';
+      });
+      await _loadCohortsAndRecordings();
     } catch (e) {
       if (mounted) {
-        setState(() => _statusMessage = 'خطأ أثناء اختيار الفيديو: $e');
+        final cleanErr = e
+            .toString()
+            .replaceFirst(RegExp(r'^(ServerException|NetworkException|Exception):\s*'), '');
+        setState(() {
+          _isUploading = false;
+          _statusMessage = 'خطأ أثناء رفع الفيديو: $cleanErr';
+        });
       }
     }
   }
@@ -516,12 +573,7 @@ class _RecordingSaveMethodsModalState extends State<RecordingSaveMethodsModal> {
                           child: ElevatedButton.icon(
                             onPressed: _isUploading
                                 ? null
-                                : () => _uploadBytesToCloud(
-                                      bytes: _pendingCapturedResult!.bytes,
-                                      filename: _pendingCapturedResult!.filename,
-                                      durationSeconds: _pendingCapturedResult!.durationSeconds,
-                                      saveMode: 'live_capture',
-                                    ),
+                                : () => _uploadCapturedResultToCloud(_pendingCapturedResult!),
                             icon: const Icon(Icons.cloud_upload_rounded, size: 18),
                             label: const Text('حفظ في مكتبة الفوج', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
                             style: ElevatedButton.styleFrom(

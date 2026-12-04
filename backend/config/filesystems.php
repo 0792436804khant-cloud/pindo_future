@@ -9,6 +9,7 @@ return [
     */
 
     'default' => env('FILESYSTEM_DISK', 'public'),
+    'recordings_disk' => env('RECORDINGS_DISK', env('FILESYSTEM_DISK', 'public')),
 
     /*
     |--------------------------------------------------------------------------

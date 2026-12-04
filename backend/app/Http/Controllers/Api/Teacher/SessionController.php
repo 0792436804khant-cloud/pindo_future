@@ -194,7 +194,7 @@ class SessionController extends Controller
             'cohort_id' => ['sometimes', 'nullable', 'integer'],
             'scheduled_at' => ['sometimes', 'required', 'date'],
             'timezone_offset_minutes' => ['nullable', 'integer', 'min:-720', 'max:840'],
-            'duration_minutes' => ['sometimes', 'integer', 'min:15', 'max:360'],
+            'duration_minutes' => ['sometimes', 'integer', 'min:15', 'max:480'],
             'allow_chat' => ['sometimes', 'boolean'],
             'record_session' => ['sometimes', 'boolean'],
             'mute_on_entry' => ['sometimes', 'boolean'],

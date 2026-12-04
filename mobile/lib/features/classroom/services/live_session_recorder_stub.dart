@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'live_session_recorder_types.dart';
@@ -76,15 +77,18 @@ class LiveSessionRecorder {
       await recorder.stop();
       final file = File(path);
       if (!await file.exists()) return null;
-      final bytes = await file.readAsBytes();
-      try {
-        await file.delete();
-      } catch (_) {}
-      if (bytes.isEmpty) return null;
+      final sizeBytes = await file.length();
+      if (sizeBytes <= 0) {
+        try {
+          await file.delete();
+        } catch (_) {}
+        return null;
+      }
 
       final stamp = DateTime.now().millisecondsSinceEpoch;
       return LiveRecordingResult(
-        bytes: bytes,
+        sizeBytes: sizeBytes,
+        localFilePath: path,
         mimeType: 'video/mp4',
         filename: '${sessionId}_$stamp.mp4',
         durationSeconds: duration,
@@ -96,29 +100,87 @@ class LiveSessionRecorder {
     }
   }
 
-  Future<String?> triggerLocalDownload(LiveRecordingResult result) async {
-    try {
-      final savedPath = await FilePicker.platform.saveFile(
-        dialogTitle: 'حفظ تسجيل الحصة على الجهاز',
-        fileName: result.filename,
-        type: FileType.video,
-        bytes: result.bytes,
-      );
-      if (savedPath != null && savedPath.isNotEmpty) {
-        return 'تم حفظ الفيديو على جهازك في: $savedPath';
-      }
-    } catch (_) {}
+  /// Read only a byte range [start, end) from disk using RandomAccessFile so multi-GB files use <= 8MB RAM.
+  Future<Uint8List> readSlice(LiveRecordingResult result, int start, int end) async {
+    final safeEnd = end.clamp(start, result.sizeBytes);
+    final length = safeEnd - start;
+    if (length <= 0) return Uint8List(0);
 
-    // Fallback: write directly to Android Download folder or system temp directory
-    try {
-      final androidDownloads = Directory('/storage/emulated/0/Download');
-      final targetDir = await androidDownloads.exists() ? androidDownloads : Directory.systemTemp;
-      final outFile = File('${targetDir.path}/${result.filename}');
-      await outFile.writeAsBytes(result.bytes, flush: true);
-      return 'تم حفظ الفيديو على جهازك: ${outFile.path}';
-    } catch (_) {
-      return null;
+    if (result.localFilePath != null) {
+      final raf = await File(result.localFilePath!).open(mode: FileMode.read);
+      try {
+        await raf.setPosition(start);
+        return await raf.read(length);
+      } finally {
+        await raf.close();
+      }
     }
+
+    if (result.bytes != null) {
+      return result.bytes!.sublist(start, safeEnd);
+    }
+
+    return Uint8List(0);
+  }
+
+  Future<void> discardLocalRecording(LiveRecordingResult result) async {
+    if (result.localFilePath != null) {
+      try {
+        final f = File(result.localFilePath!);
+        if (await f.exists()) {
+          await f.delete();
+        }
+      } catch (_) {}
+    }
+  }
+
+  Future<String?> triggerLocalDownload(LiveRecordingResult result) async {
+    if (result.localFilePath != null) {
+      final src = File(result.localFilePath!);
+      if (await src.exists()) {
+        // Prefer direct stream copy into Android Download folder to avoid loading multi-GB file into RAM
+        try {
+          final androidDownloads = Directory('/storage/emulated/0/Download');
+          if (await androidDownloads.exists()) {
+            final destPath = '${androidDownloads.path}/${result.filename}';
+            await src.copy(destPath);
+            return 'تم حفظ الفيديو على جهازك: $destPath';
+          }
+        } catch (_) {}
+
+        if (result.sizeBytes <= 64 * 1024 * 1024) {
+          try {
+            final savedPath = await FilePicker.platform.saveFile(
+              dialogTitle: 'حفظ تسجيل الحصة على الجهاز',
+              fileName: result.filename,
+              type: FileType.video,
+              bytes: await src.readAsBytes(),
+            );
+            if (savedPath != null && savedPath.isNotEmpty) {
+              return 'تم حفظ الفيديو على جهازك في: $savedPath';
+            }
+          } catch (_) {}
+        }
+
+        return 'تم الاحتفاظ بنسخة الفيديو محلياً في: ${result.localFilePath}';
+      }
+    }
+
+    if (result.bytes != null) {
+      try {
+        final savedPath = await FilePicker.platform.saveFile(
+          dialogTitle: 'حفظ تسجيل الحصة على الجهاز',
+          fileName: result.filename,
+          type: FileType.video,
+          bytes: result.bytes!,
+        );
+        if (savedPath != null && savedPath.isNotEmpty) {
+          return 'تم حفظ الفيديو على جهازك في: $savedPath';
+        }
+      } catch (_) {}
+    }
+
+    return null;
   }
 
   void dispose() {

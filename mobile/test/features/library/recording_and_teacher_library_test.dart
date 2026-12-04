@@ -10,6 +10,24 @@ import 'package:pindo_future_mobile/features/teachers/presentation/widgets/tabs/
 
 void main() {
   group('Live Recording Quality & Teacher Library Workflow Tests', () {
+    test('LiveRecordingResult supports multi-GB sizeBytes without copying full bytes into RAM', () {
+      const fiveGbBytes = 5 * 1024 * 1024 * 1024;
+      final multiGbResult = LiveRecordingResult(
+        sizeBytes: fiveGbBytes,
+        localFilePath: '/tmp/5h_lesson.mp4',
+        mimeType: 'video/mp4',
+        filename: 'SES_5H.mp4',
+        durationSeconds: 18000,
+        qualityLabel: LiveStreamQualityPreset.ultraMax.shortBadge,
+        videoBitsPerSecond: 3200000,
+      );
+
+      expect(multiGbResult.bytes, isNull);
+      expect(multiGbResult.hasMediaData, isTrue);
+      expect(multiGbResult.sizeBytes, fiveGbBytes);
+      expect(multiGbResult.durationSeconds, 18000);
+    });
+
     test('LiveRecordingResult preserves teacher broadcast quality metadata', () {
       final bytes = Uint8List.fromList([1, 2, 3, 4]);
       final result = LiveRecordingResult(
@@ -85,6 +103,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
 
       expect(find.textContaining('بث مباشر تفاعلي فقط بدون تسجيل تلقائي'), findsOneWidget);
+      expect(find.text('4 ساعات'), findsOneWidget);
+      expect(find.text('5 ساعات'), findsOneWidget);
     });
 
     testWidgets('TeacherCohortLibraryModal renders global management title when opened without cohortId', (tester) async {

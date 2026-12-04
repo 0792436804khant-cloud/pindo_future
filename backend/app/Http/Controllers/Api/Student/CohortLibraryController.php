@@ -377,6 +377,45 @@ class CohortLibraryController extends Controller
             abort(404, 'ملف الفيديو المسجل غير موجود في وحدة التخزين.');
         }
 
+        // Prevent PHP execution timeouts when streaming multi-GB 4-5 hour recordings
+        if (function_exists('set_time_limit')) {
+            @set_time_limit(0);
+        }
+
+        // Object Storage (S3 / Cloudflare R2 / Spaces) for >100GB libraries: delegate via short-lived pre-signed URL
+        if ($disk === 's3' && method_exists(Storage::disk($disk), 'temporaryUrl')) {
+            try {
+                return redirect()->away(
+                    Storage::disk($disk)->temporaryUrl($recording->video_storage_path, now()->addHours(3))
+                );
+            } catch (\Throwable) {
+                // Fall back to stream relay below
+            }
+        }
+
+        $isLocalDriver = config("filesystems.disks.{$disk}.driver") === 'local';
+        if (! $isLocalDriver) {
+            $mimeType = $recording->mime_type ?: 'video/webm';
+            return response()->stream(function () use ($disk, $recording) {
+                $stream = Storage::disk($disk)->readStream($recording->video_storage_path);
+                if (! $stream) {
+                    return;
+                }
+                while (! feof($stream)) {
+                    echo fread($stream, 1024 * 256);
+                    if (ob_get_level() > 0) {
+                        ob_flush();
+                    }
+                    flush();
+                }
+                fclose($stream);
+            }, 200, [
+                'Content-Type' => $mimeType,
+                'Content-Disposition' => 'inline; filename="protected_stream"',
+                'Cache-Control' => 'private, no-store, no-cache, must-revalidate, max-age=0',
+            ]);
+        }
+
         $fullPath = Storage::disk($disk)->path($recording->video_storage_path);
         $fileSize = filesize($fullPath);
         $mimeType = $recording->mime_type ?: 'video/webm';

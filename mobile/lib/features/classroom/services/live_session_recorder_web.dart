@@ -193,7 +193,8 @@ class LiveSessionRecorder {
 
     _recorder = recorder;
     _startedAt = DateTime.now();
-    recorder.start(1000);
+    // 4s timeslices keep chunk metadata overhead minimal over 4-5 hour classes
+    recorder.start(4000);
   }
 
   String? _extractJsTrackId(dynamic livekitTrack) {
@@ -260,17 +261,19 @@ class LiveSessionRecorder {
         _stopCompleter?.complete(null);
       } else {
         final baseMime = _activeMimeType.split(';').first;
+        // Wrap native browser chunks into a single Blob WITHOUT copying multi-GB video into Dart RAM
         final blob = web.Blob(
           _chunks.toJS,
           web.BlobPropertyBag(type: baseMime),
         );
-        final buffer = await blob.arrayBuffer().toDart;
-        final Uint8List bytes = buffer.toDart.asUint8List();
+        final int totalBytes = blob.size;
+        _chunks.clear();
         final ext = baseMime.contains('mp4') ? 'mp4' : 'webm';
         final stamp = DateTime.now().millisecondsSinceEpoch;
         _stopCompleter?.complete(
           LiveRecordingResult(
-            bytes: bytes,
+            sizeBytes: totalBytes,
+            webBlob: blob,
             mimeType: baseMime,
             filename: '${_pendingSessionId}_$stamp.$ext',
             durationSeconds: elapsedSeconds,
@@ -282,10 +285,31 @@ class LiveSessionRecorder {
     } catch (e) {
       _stopCompleter?.completeError(e);
     } finally {
+      _chunks.clear();
       _cleanupStreams();
       _recorder = null;
       _startedAt = null;
     }
+  }
+
+  /// Read only a small byte range [start, end) from the recorded Blob for chunked upload.
+  Future<Uint8List> readSlice(LiveRecordingResult result, int start, int end) async {
+    final safeEnd = end.clamp(start, result.sizeBytes);
+    final blob = result.webBlob as web.Blob?;
+    if (blob != null) {
+      final slice = blob.slice(start, safeEnd, result.mimeType);
+      final buffer = await slice.arrayBuffer().toDart;
+      return buffer.toDart.asUint8List();
+    }
+    final bytes = result.bytes;
+    if (bytes != null) {
+      return bytes.sublist(start, safeEnd);
+    }
+    return Uint8List(0);
+  }
+
+  Future<void> discardLocalRecording(LiveRecordingResult result) async {
+    _chunks.clear();
   }
 
   Future<LiveRecordingResult?> stop({String sessionId = 'session'}) async {
@@ -299,7 +323,7 @@ class LiveSessionRecorder {
     _stopCompleter = Completer<LiveRecordingResult?>();
     recorder.stop();
     return _stopCompleter!.future.timeout(
-      const Duration(seconds: 8),
+      const Duration(seconds: 10),
       onTimeout: () {
         _cleanupStreams();
         _recorder = null;
@@ -310,10 +334,12 @@ class LiveSessionRecorder {
   }
 
   Future<String?> triggerLocalDownload(LiveRecordingResult result) async {
-    final blob = web.Blob(
-      [result.bytes.toJS].toJS,
-      web.BlobPropertyBag(type: result.mimeType),
-    );
+    final blob = (result.webBlob as web.Blob?) ??
+        (result.bytes != null
+            ? web.Blob([result.bytes!.toJS].toJS, web.BlobPropertyBag(type: result.mimeType))
+            : null);
+    if (blob == null) return null;
+
     final url = web.URL.createObjectURL(blob);
     final anchor = web.document.createElement('a') as web.HTMLAnchorElement;
     anchor.href = url;
@@ -322,7 +348,11 @@ class LiveSessionRecorder {
     web.document.body?.append(anchor);
     anchor.click();
     anchor.remove();
-    web.URL.revokeObjectURL(url);
+    Future<void>.delayed(const Duration(seconds: 30), () {
+      try {
+        web.URL.revokeObjectURL(url);
+      } catch (_) {}
+    });
     return 'تم تحميل وحفظ الفيديو (${result.filename}) على جهازك بنجاح.';
   }
 

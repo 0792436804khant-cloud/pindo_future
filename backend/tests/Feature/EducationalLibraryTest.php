@@ -445,4 +445,110 @@ class EducationalLibraryTest extends TestCase
             ->assertJsonCount(1, 'recordings')
             ->assertJsonCount(1, 'materials');
     }
+
+    public function test_resumable_chunked_upload_streams_chunks_for_5h_multi_gb_recordings_and_tracks_storage(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('local');
+        \Illuminate\Support\Facades\Storage::fake('public');
+
+        CohortMember::create([
+            'cohort_id' => $this->cohort->id,
+            'student_id' => $this->student->id,
+            'status' => 'active',
+            'live_access' => true,
+            'library_access' => true,
+            'joined_at' => now(),
+        ]);
+
+        // 1. Initialize 3-chunk resumable upload (simulating 5-hour marathon session = 18000s)
+        $part0Data = str_repeat('AAAA', 256); // 1024 bytes
+        $part1Data = str_repeat('BBBB', 256); // 1024 bytes
+        $part2Data = str_repeat('CCCC', 128); // 512 bytes
+        $totalBytes = strlen($part0Data) + strlen($part1Data) + strlen($part2Data);
+
+        $initRes = $this->actingAs($this->teacher)
+            ->postJson('/api/v1/teacher/recordings/uploads/init', [
+                'session_id' => $this->session->session_id,
+                'cohort_id' => $this->cohort->id,
+                'title' => 'مراجعة شاملة 5 ساعات',
+                'description' => 'بث 1080p لمدة 5 ساعات متواصلة',
+                'filename' => 'marathon_5h.mp4',
+                'mime_type' => 'video/mp4',
+                'total_size_bytes' => $totalBytes,
+                'total_chunks' => 3,
+                'duration_seconds' => 18000,
+                'save_mode' => 'live_capture',
+                'is_published' => true,
+            ])
+            ->assertStatus(201)
+            ->assertJsonPath('status', 'success');
+
+        $uploadId = $initRes->json('upload_id');
+        $this->assertNotEmpty($uploadId);
+
+        // 2. Unauthorized teacher cannot upload chunk to teacher 1's upload session
+        $this->actingAs($this->teacher2)
+            ->post("/api/v1/teacher/recordings/uploads/{$uploadId}/chunk", [
+                'chunk_index' => 0,
+                'chunk_file' => \Illuminate\Http\UploadedFile::fake()->createWithContent('p0.bin', $part0Data),
+            ])
+            ->assertStatus(404);
+
+        // 3. Upload chunks 0 and 1, then verify complete detects missing chunk 2
+        $this->actingAs($this->teacher)
+            ->post("/api/v1/teacher/recordings/uploads/{$uploadId}/chunk", [
+                'chunk_index' => 0,
+                'chunk_file' => \Illuminate\Http\UploadedFile::fake()->createWithContent('p0.bin', $part0Data),
+            ])
+            ->assertStatus(200);
+
+        $this->actingAs($this->teacher)
+            ->post("/api/v1/teacher/recordings/uploads/{$uploadId}/chunk", [
+                'chunk_index' => 1,
+                'chunk_file' => \Illuminate\Http\UploadedFile::fake()->createWithContent('p1.bin', $part1Data),
+            ])
+            ->assertStatus(200);
+
+        $this->actingAs($this->teacher)
+            ->postJson("/api/v1/teacher/recordings/uploads/{$uploadId}/complete")
+            ->assertStatus(422)
+            ->assertJsonPath('missing_chunks.0', 2);
+
+        // 4. Upload missing chunk 2 and complete assembly
+        $this->actingAs($this->teacher)
+            ->post("/api/v1/teacher/recordings/uploads/{$uploadId}/chunk", [
+                'chunk_index' => 2,
+                'chunk_file' => \Illuminate\Http\UploadedFile::fake()->createWithContent('p2.bin', $part2Data),
+            ])
+            ->assertStatus(200);
+
+        $completeRes = $this->actingAs($this->teacher)
+            ->postJson("/api/v1/teacher/recordings/uploads/{$uploadId}/complete")
+            ->assertStatus(201)
+            ->assertJsonPath('recording.file_size_bytes', $totalBytes)
+            ->assertJsonPath('recording.duration_seconds', 18000);
+
+        $storedPath = $completeRes->json('recording.video_storage_path');
+        \Illuminate\Support\Facades\Storage::disk('public')->assertExists($storedPath);
+        $this->assertEquals(
+            $part0Data . $part1Data . $part2Data,
+            \Illuminate\Support\Facades\Storage::disk('public')->get($storedPath)
+        );
+
+        // 5. Teacher can also schedule a 5-hour (300-min) session cleanly
+        $this->actingAs($this->teacher)
+            ->postJson("/api/v1/teacher/cohorts/{$this->cohort->id}/sessions", [
+                'title' => 'حصة 5 ساعات مكثفة',
+                'duration_minutes' => 300,
+                'record_session' => true,
+            ])
+            ->assertStatus(201);
+
+        // 6. All teacher recordings reports storage metrics and chunk support
+        $this->actingAs($this->teacher)
+            ->getJson('/api/v1/teacher/recordings')
+            ->assertStatus(200)
+            ->assertJsonPath('storage_info.supports_resumable_chunks', true)
+            ->assertJsonPath('storage_info.total_size_bytes', $totalBytes);
+    }
 }

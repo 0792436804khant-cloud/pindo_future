@@ -391,7 +391,7 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
         }
       }
 
-      if (result != null && result.bytes.isNotEmpty && mounted) {
+      if (result != null && result.hasMediaData && mounted) {
         await _showPostRecordingPublishChoiceDialog(result, controller);
         return;
       } else if (mounted) {
@@ -421,6 +421,7 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
     List<Map<String, dynamic>> cohorts = [];
     bool cohortsLoaded = false;
     bool isBusy = false;
+    double uploadProgress = 0.0;
     String? feedbackMsg;
     bool feedbackIsError = false;
 
@@ -545,6 +546,18 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
                         ),
                       ),
                     ],
+                    if (isBusy && uploadProgress > 0) ...[
+                      const SizedBox(height: 10),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: LinearProgressIndicator(
+                          value: uploadProgress,
+                          minHeight: 7,
+                          backgroundColor: Colors.white12,
+                          color: const Color(0xFF10B981),
+                        ),
+                      ),
+                    ],
                     if (feedbackMsg != null) ...[
                       const SizedBox(height: 10),
                       Container(
@@ -578,8 +591,9 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
                           : () async {
                               setDialogState(() {
                                 isBusy = true;
+                                uploadProgress = 0.0;
                                 feedbackIsError = false;
-                                feedbackMsg = 'جارٍ نقل ورفع الحصة إلى مكتبتك (${result.qualityLabel})...';
+                                feedbackMsg = 'جارٍ تجهيز الرفع المتقطع للمكتبة (${result.qualityLabel})...';
                               });
                               try {
                                 final token = await AuthLocalDataSourceImpl().getToken();
@@ -589,25 +603,33 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
                                 final cleanTitle = titleCtrl.text.trim().isNotEmpty
                                     ? titleCtrl.text.trim()
                                     : (widget.roomTitle ?? 'تسجيل الحصة المباشرة');
-                                final fields = <String, String>{
-                                  'title': cleanTitle,
-                                  'description': 'بث مباشر مسجل بجودة ${result.qualityLabel}',
-                                  'duration_seconds': result.durationSeconds.toString(),
-                                  'save_mode': 'live_capture',
-                                  'is_published': '1',
-                                };
-                                if (selectedCohortId != null) {
-                                  fields['cohort_id'] = selectedCohortId.toString();
-                                }
-                                await ApiClient().postMultipartBytes(
-                                  '/teacher/sessions/${widget.sessionId}/recordings/upload',
-                                  fileField: 'video_file',
-                                  bytes: result.bytes,
+
+                                await ApiClient().uploadChunkedRecording(
+                                  sessionId: widget.sessionId,
                                   filename: result.filename,
-                                  fields: fields,
+                                  mimeType: result.mimeType,
+                                  totalSizeBytes: result.sizeBytes,
+                                  readChunk: (s, e) => _recorder.readSlice(result, s, e),
+                                  title: cleanTitle,
+                                  description: 'بث مباشر مسجل بجودة ${result.qualityLabel}',
+                                  cohortId: selectedCohortId,
+                                  durationSeconds: result.durationSeconds,
+                                  saveMode: 'live_capture',
+                                  isPublished: true,
                                   token: token,
-                                  timeout: const Duration(minutes: 10),
+                                  onProgress: (p, sent, total) {
+                                    if (ctx.mounted) {
+                                      final pct = (p * 100).round();
+                                      final sentMb = (sent / (1024 * 1024)).toStringAsFixed(1);
+                                      final totMb = (total / (1024 * 1024)).toStringAsFixed(1);
+                                      setDialogState(() {
+                                        uploadProgress = p;
+                                        feedbackMsg = 'جارٍ الرفع إلى مكتبتك: $pct% ($sentMb / $totMb MB)';
+                                      });
+                                    }
+                                  },
                                 );
+                                await _recorder.discardLocalRecording(result);
                                 if (ctx.mounted) Navigator.of(ctx).pop();
                                 if (mounted) {
                                   ScaffoldMessenger.of(context).showSnackBar(
@@ -696,7 +718,8 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
                       onPressed: isBusy
                           ? null
                           : () async {
-                              Navigator.of(ctx).pop();
+                              await _recorder.discardLocalRecording(result);
+                              if (ctx.mounted) Navigator.of(ctx).pop();
                               await controller.leaveClassroom();
                               if (mounted) Navigator.of(context).pop();
                             },

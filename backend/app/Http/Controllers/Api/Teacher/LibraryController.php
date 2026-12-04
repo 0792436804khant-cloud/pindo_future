@@ -11,6 +11,7 @@ use App\Models\CohortMaterial;
 use App\Models\CohortMember;
 use App\Models\SessionRecording;
 use App\Models\StudyCohort;
+use App\Models\User;
 use App\Services\CacheManagerService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -19,6 +20,103 @@ use Illuminate\Support\Str;
 
 class LibraryController extends Controller
 {
+    public const CHUNK_SIZE_BYTES = 8388608; // 8 MB chunks -> up to 40+ GB single files cleanly
+
+    /**
+     * Resolve configured persistent disk for large >100GB educational libraries (S3/R2 or Railway Volume).
+     */
+    protected function resolveRecordingsDisk(): string
+    {
+        $preferred = (string) config('filesystems.recordings_disk', config('filesystems.default', 'public'));
+        if ($preferred === 's3') {
+            $bucket = (string) config('filesystems.disks.s3.bucket', '');
+            $key = (string) config('filesystems.disks.s3.key', '');
+            if ($bucket !== '' && $key !== '') {
+                return 's3';
+            }
+        }
+
+        return 'public';
+    }
+
+    /**
+     * Resolve or create the ClassroomSession bound to a recording upload (marks manual LIB_* uploads ended).
+     */
+    protected function resolveOrCreateRecordingSession(User $teacher, string $sessionId, ?int $cohortId, string $title): ClassroomSession
+    {
+        $session = ClassroomSession::where('session_id', $sessionId)
+            ->where('user_id', $teacher->id)
+            ->first();
+
+        if ($session) {
+            return $session;
+        }
+
+        $isManualLibraryUpload = str_starts_with($sessionId, 'LIB_');
+
+        return ClassroomSession::create([
+            'session_id' => $sessionId,
+            'user_id' => $teacher->id,
+            'cohort_id' => $cohortId,
+            'title' => $title,
+            'status' => $isManualLibraryUpload ? ClassroomSession::STATUS_ENDED : ClassroomSession::STATUS_ACTIVE,
+            'started_at' => now(),
+            'ended_at' => $isManualLibraryUpload ? now() : null,
+        ]);
+    }
+
+    /**
+     * Shared extension normalizer across single-shot & multi-GB chunked uploads.
+     */
+    protected function resolveVideoExtension(?string $filename, ?string $mimeType): string
+    {
+        $ext = strtolower(pathinfo((string) $filename, PATHINFO_EXTENSION));
+        $mime = strtolower((string) $mimeType);
+        if (! in_array($ext, ['webm', 'mp4', 'mov', 'mkv', 'm4v', 'ogg'], true)) {
+            $ext = str_contains($mime, 'mp4') ? 'mp4' : 'webm';
+        }
+
+        return $ext;
+    }
+
+    /**
+     * Persist recording DB record, clear teacher & student caches, notify library subscribers, and queue post-processing.
+     */
+    protected function finalizeUploadedRecording(
+        User $teacher,
+        ClassroomSession $session,
+        ?int $cohortId,
+        array $meta,
+        string $recordingCode,
+        string $storedPath,
+        string $disk,
+        int $fileSizeBytes,
+        string $mimeType,
+        CacheManagerService $cache
+    ): SessionRecording {
+        $recording = SessionRecording::create([
+            'recording_code' => $recordingCode,
+            'classroom_session_id' => $session->id,
+            'cohort_id' => $cohortId,
+            'teacher_id' => $teacher->id,
+            'title' => $meta['title'],
+            'description' => $meta['description'] ?? null,
+            'video_storage_path' => $storedPath,
+            'storage_disk' => $disk,
+            'save_mode' => $meta['save_mode'] ?? 'live_capture',
+            'mime_type' => $mimeType,
+            'processing_status' => 'ready',
+            'duration_seconds' => (int) ($meta['duration_seconds'] ?? 0),
+            'file_size_bytes' => $fileSizeBytes,
+            'is_published' => (bool) ($meta['is_published'] ?? true),
+        ]);
+
+        $cache->invalidateTeacher($teacher->id);
+        $this->notifyEnrolledLibraryStudents($recording, $cache);
+        ProcessVideoRecordingJob::dispatch($recording->id);
+
+        return $recording;
+    }
     /**
      * List all recordings (and summary materials) across the teacher's cohorts and live sessions.
      */
@@ -85,16 +183,250 @@ class LibraryController extends Controller
                 ];
             });
 
+        $totalLibraryBytes = (int) SessionRecording::where('teacher_id', $teacher->id)->sum('file_size_bytes')
+            + (int) CohortMaterial::where('teacher_id', $teacher->id)->sum('file_size_bytes');
+
         return response()->json([
             'status' => 'success',
             'recordings' => $recordings,
             'materials' => $materials,
             'storage_info' => [
-                'disk' => config('filesystems.default', 'public'),
+                'disk' => $this->resolveRecordingsDisk(),
                 'root_path' => config('filesystems.disks.public.root'),
-                'volume_persistent' => ! empty(env('RAILWAY_VOLUME_MOUNT_PATH')),
+                'volume_persistent' => ! empty(env('RAILWAY_VOLUME_MOUNT_PATH')) || $this->resolveRecordingsDisk() === 's3',
+                'total_size_bytes' => $totalLibraryBytes,
+                'total_size_gb' => round($totalLibraryBytes / (1024 * 1024 * 1024), 2),
+                'supports_resumable_chunks' => true,
+                'chunk_size_bytes' => self::CHUNK_SIZE_BYTES,
             ],
         ]);
+    }
+
+    /**
+     * Initialize a resumable chunked multi-GB recording upload (for 4-5 hour HD/4K live sessions).
+     */
+    public function initChunkedUpload(Request $request): JsonResponse
+    {
+        $teacher = $request->user();
+        $validated = $request->validate([
+            'session_id' => 'nullable|string|max:120',
+            'cohort_id' => 'nullable|integer|exists:study_cohorts,id',
+            'title' => 'required|string|max:200',
+            'description' => 'nullable|string|max:2000',
+            'filename' => 'required|string|max:255',
+            'mime_type' => 'nullable|string|max:120',
+            'total_size_bytes' => 'required|integer|min:1',
+            'total_chunks' => 'required|integer|min:1|max:5000',
+            'duration_seconds' => 'nullable|integer|min:0',
+            'save_mode' => 'nullable|string|in:cloud_library,live_capture,uploaded_file,external_link',
+            'is_published' => 'nullable|boolean',
+        ]);
+
+        if (! empty($validated['cohort_id'])) {
+            StudyCohort::where('id', $validated['cohort_id'])
+                ->where('teacher_id', $teacher->id)
+                ->firstOrFail();
+        }
+
+        $uploadId = 'UPL_' . strtoupper(Str::random(16));
+        $dir = "chunked_uploads/{$teacher->id}_{$uploadId}";
+
+        $manifest = [
+            'upload_id' => $uploadId,
+            'teacher_id' => $teacher->id,
+            'session_id' => $validated['session_id'] ?: ('LIB_' . ($validated['cohort_id'] ?? 0) . '_' . time()),
+            'cohort_id' => $validated['cohort_id'] ?? null,
+            'title' => $validated['title'],
+            'description' => $validated['description'] ?? null,
+            'filename' => $validated['filename'],
+            'mime_type' => $validated['mime_type'] ?? 'video/mp4',
+            'total_size_bytes' => (int) $validated['total_size_bytes'],
+            'total_chunks' => (int) $validated['total_chunks'],
+            'duration_seconds' => (int) ($validated['duration_seconds'] ?? 0),
+            'save_mode' => $validated['save_mode'] ?? 'live_capture',
+            'is_published' => array_key_exists('is_published', $validated) ? (bool) $validated['is_published'] : true,
+            'created_at' => now()->toIso8601String(),
+        ];
+
+        Storage::disk('local')->put("{$dir}/manifest.json", json_encode($manifest));
+
+        return response()->json([
+            'status' => 'success',
+            'upload_id' => $uploadId,
+            'chunk_size_bytes' => self::CHUNK_SIZE_BYTES,
+            'uploaded_chunks' => [],
+        ], 201);
+    }
+
+    /**
+     * Receive and persist a single chunk (typically 8 MB) of a multi-GB recording upload.
+     */
+    public function uploadRecordingChunk(Request $request, string $uploadId): JsonResponse
+    {
+        if (! preg_match('/^[A-Za-z0-9_-]{8,64}$/', $uploadId)) {
+            return response()->json(['status' => 'error', 'message' => 'Invalid upload ID.'], 422);
+        }
+
+        $teacher = $request->user();
+        $dir = "chunked_uploads/{$teacher->id}_{$uploadId}";
+        $manifestRaw = Storage::disk('local')->exists("{$dir}/manifest.json")
+            ? Storage::disk('local')->get("{$dir}/manifest.json")
+            : null;
+
+        if (! $manifestRaw) {
+            return response()->json(['status' => 'error', 'message' => 'Upload session not found or expired.'], 404);
+        }
+
+        $manifest = json_decode($manifestRaw, true);
+        if (! is_array($manifest) || (int) ($manifest['teacher_id'] ?? 0) !== (int) $teacher->id) {
+            return response()->json(['status' => 'error', 'message' => 'Unauthorized upload session.'], 403);
+        }
+
+        $validated = $request->validate([
+            'chunk_index' => 'required|integer|min:0',
+            'chunk_file' => 'required|file|max:65536', // up to 64 MB per chunk
+        ]);
+
+        $chunkIndex = (int) $validated['chunk_index'];
+        $totalChunks = (int) ($manifest['total_chunks'] ?? 0);
+        if ($chunkIndex >= $totalChunks) {
+            return response()->json(['status' => 'error', 'message' => 'Chunk index out of bounds.'], 422);
+        }
+
+        $chunkFile = $request->file('chunk_file');
+        Storage::disk('local')->putFileAs($dir, $chunkFile, "part_{$chunkIndex}.bin");
+
+        return response()->json([
+            'status' => 'success',
+            'upload_id' => $uploadId,
+            'chunk_index' => $chunkIndex,
+            'received' => true,
+        ]);
+    }
+
+    /**
+     * Stream-assemble all received chunks sequentially (with <4MB PHP RAM) into persistent S3/Volume storage.
+     */
+    public function completeChunkedUpload(Request $request, string $uploadId, CacheManagerService $cache): JsonResponse
+    {
+        if (! preg_match('/^[A-Za-z0-9_-]{8,64}$/', $uploadId)) {
+            return response()->json(['status' => 'error', 'message' => 'Invalid upload ID.'], 422);
+        }
+
+        if (function_exists('set_time_limit')) {
+            @set_time_limit(0);
+        }
+
+        $teacher = $request->user();
+        $dir = "chunked_uploads/{$teacher->id}_{$uploadId}";
+        if (! Storage::disk('local')->exists("{$dir}/manifest.json")) {
+            return response()->json(['status' => 'error', 'message' => 'Upload session not found or expired.'], 404);
+        }
+
+        $manifest = json_decode(Storage::disk('local')->get("{$dir}/manifest.json"), true);
+        if (! is_array($manifest) || (int) ($manifest['teacher_id'] ?? 0) !== (int) $teacher->id) {
+            return response()->json(['status' => 'error', 'message' => 'Unauthorized upload session.'], 403);
+        }
+
+        $totalChunks = (int) ($manifest['total_chunks'] ?? 0);
+        $missing = [];
+        for ($i = 0; $i < $totalChunks; $i++) {
+            if (! Storage::disk('local')->exists("{$dir}/part_{$i}.bin")) {
+                $missing[] = $i;
+            }
+        }
+
+        if (! empty($missing)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'بعض أجزاء الفيديو لم تكتمل بعد.',
+                'missing_chunks' => $missing,
+            ], 422);
+        }
+
+        $cohortId = ! empty($manifest['cohort_id']) ? (int) $manifest['cohort_id'] : null;
+        if ($cohortId) {
+            StudyCohort::where('id', $cohortId)
+                ->where('teacher_id', $teacher->id)
+                ->firstOrFail();
+        }
+
+        $session = $this->resolveOrCreateRecordingSession(
+            $teacher,
+            (string) $manifest['session_id'],
+            $cohortId,
+            (string) $manifest['title']
+        );
+
+        $recordingCode = SessionRecording::generateUniqueRecordingCode();
+        $ext = $this->resolveVideoExtension($manifest['filename'] ?? '', $manifest['mime_type'] ?? '');
+        $mimeType = $manifest['mime_type'] ?: ($ext === 'mp4' ? 'video/mp4' : 'video/webm');
+        $targetDisk = $this->resolveRecordingsDisk();
+        $folder = 'recordings/cohort_' . ($cohortId ?? 'general') . '/' . $session->session_id;
+        $storedPath = "{$folder}/{$recordingCode}.{$ext}";
+
+        $assembledTemp = tempnam(sys_get_temp_dir(), 'pindo_assembled_');
+        $outHandle = fopen($assembledTemp, 'wb');
+        if ($outHandle === false) {
+            return response()->json(['status' => 'error', 'message' => 'Unable to open assembly buffer.'], 500);
+        }
+
+        try {
+            for ($i = 0; $i < $totalChunks; $i++) {
+                $inStream = Storage::disk('local')->readStream("{$dir}/part_{$i}.bin");
+                if ($inStream === false) {
+                    throw new \RuntimeException("Missing readable stream for chunk {$i}");
+                }
+                stream_copy_to_stream($inStream, $outHandle);
+                fclose($inStream);
+            }
+            fclose($outHandle);
+            $outHandle = null;
+
+            $finalSizeBytes = (int) filesize($assembledTemp);
+            $readStream = fopen($assembledTemp, 'rb');
+            if ($readStream === false) {
+                throw new \RuntimeException('Failed reading assembled recording stream.');
+            }
+            Storage::disk($targetDisk)->writeStream($storedPath, $readStream);
+            if (is_resource($readStream)) {
+                fclose($readStream);
+            }
+        } finally {
+            if (is_resource($outHandle)) {
+                fclose($outHandle);
+            }
+            if ($assembledTemp && file_exists($assembledTemp)) {
+                @unlink($assembledTemp);
+            }
+            Storage::disk('local')->deleteDirectory($dir);
+        }
+
+        $recording = $this->finalizeUploadedRecording(
+            $teacher,
+            $session,
+            $cohortId,
+            [
+                'title' => (string) $manifest['title'],
+                'description' => $manifest['description'] ?? null,
+                'save_mode' => $manifest['save_mode'] ?? 'live_capture',
+                'duration_seconds' => (int) ($manifest['duration_seconds'] ?? 0),
+                'is_published' => (bool) ($manifest['is_published'] ?? true),
+            ],
+            $recordingCode,
+            $storedPath,
+            $targetDisk,
+            $finalSizeBytes,
+            $mimeType,
+            $cache
+        );
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'تم تجميع وحفظ تسجيل الحصة الكامل في المكتبة السحابية بنجاح.',
+            'recording' => $recording,
+            'stream_url' => CohortLibraryController::buildSignedRecordingUrl($recording, $teacher->id),
+        ], 201);
     }
 
     /**
@@ -103,9 +435,6 @@ class LibraryController extends Controller
     public function uploadSessionRecording(Request $request, string $sessionId, CacheManagerService $cache): JsonResponse
     {
         $teacher = $request->user();
-        $session = ClassroomSession::where('session_id', $sessionId)
-            ->where('user_id', $teacher->id)
-            ->first();
 
         $validated = $request->validate([
             'video_file' => 'required|file|mimetypes:video/webm,video/mp4,video/iso.segment,video/quicktime,video/x-matroska,video/ogg,video/x-m4v,video/3gpp,video/x-flv,video/mp2t,audio/webm,audio/mp4,audio/ogg,application/mp4,application/x-matroska,application/octet-stream|max:524288',
@@ -117,60 +446,45 @@ class LibraryController extends Controller
             'is_published' => 'nullable|boolean',
         ]);
 
-        $cohortId = $validated['cohort_id'] ?? $session?->cohort_id;
+        $existingSession = ClassroomSession::where('session_id', $sessionId)
+            ->where('user_id', $teacher->id)
+            ->first();
+
+        $cohortId = $validated['cohort_id'] ?? $existingSession?->cohort_id;
         if ($cohortId) {
             StudyCohort::where('id', $cohortId)
                 ->where('teacher_id', $teacher->id)
                 ->firstOrFail();
         }
 
-        if (! $session) {
-            $isManualLibraryUpload = str_starts_with($sessionId, 'LIB_');
-            $session = ClassroomSession::create([
-                'session_id' => $sessionId,
-                'user_id' => $teacher->id,
-                'cohort_id' => $cohortId,
-                'title' => $validated['title'],
-                'status' => $isManualLibraryUpload ? ClassroomSession::STATUS_ENDED : ClassroomSession::STATUS_ACTIVE,
-                'started_at' => now(),
-                'ended_at' => $isManualLibraryUpload ? now() : null,
-            ]);
-        }
+        $session = $this->resolveOrCreateRecordingSession($teacher, $sessionId, $cohortId, $validated['title']);
 
         $file = $request->file('video_file');
         $recordingCode = SessionRecording::generateUniqueRecordingCode();
         $clientMime = strtolower((string) ($file->getClientMimeType() ?: $file->getMimeType() ?: ''));
-        $ext = strtolower($file->getClientOriginalExtension() ?: '');
-        if ($ext === '') {
-            $ext = str_contains($clientMime, 'mp4') ? 'mp4' : 'webm';
-        }
-        if (! in_array($ext, ['webm', 'mp4', 'mov', 'mkv', 'm4v', 'ogg'], true)) {
-            $ext = str_contains($clientMime, 'mp4') ? 'mp4' : 'webm';
-        }
-
+        $ext = $this->resolveVideoExtension($file->getClientOriginalName(), $clientMime);
+        $targetDisk = $this->resolveRecordingsDisk();
         $folder = 'recordings/cohort_' . ($cohortId ?? 'general') . '/' . $session->session_id;
-        $storedPath = $file->storeAs($folder, "{$recordingCode}.{$ext}", 'public');
+        $storedPath = $file->storeAs($folder, "{$recordingCode}.{$ext}", $targetDisk);
 
-        $recording = SessionRecording::create([
-            'recording_code' => $recordingCode,
-            'classroom_session_id' => $session->id,
-            'cohort_id' => $cohortId,
-            'teacher_id' => $teacher->id,
-            'title' => $validated['title'],
-            'description' => $validated['description'] ?? null,
-            'video_storage_path' => $storedPath,
-            'storage_disk' => 'public',
-            'save_mode' => $validated['save_mode'] ?? 'live_capture',
-            'mime_type' => $file->getClientMimeType() ?: ($ext === 'mp4' ? 'video/mp4' : 'video/webm'),
-            'processing_status' => 'ready',
-            'duration_seconds' => (int) ($validated['duration_seconds'] ?? 0),
-            'file_size_bytes' => $file->getSize(),
-            'is_published' => $request->has('is_published') ? $request->boolean('is_published') : true,
-        ]);
-
-        $cache->invalidateTeacher($teacher->id);
-        $this->notifyEnrolledLibraryStudents($recording, $cache);
-        ProcessVideoRecordingJob::dispatch($recording->id);
+        $recording = $this->finalizeUploadedRecording(
+            $teacher,
+            $session,
+            $cohortId,
+            [
+                'title' => $validated['title'],
+                'description' => $validated['description'] ?? null,
+                'save_mode' => $validated['save_mode'] ?? 'live_capture',
+                'duration_seconds' => (int) ($validated['duration_seconds'] ?? 0),
+                'is_published' => $request->has('is_published') ? $request->boolean('is_published') : true,
+            ],
+            $recordingCode,
+            $storedPath,
+            $targetDisk,
+            (int) $file->getSize(),
+            $file->getClientMimeType() ?: ($ext === 'mp4' ? 'video/mp4' : 'video/webm'),
+            $cache
+        );
 
         return response()->json([
             'status' => 'success',

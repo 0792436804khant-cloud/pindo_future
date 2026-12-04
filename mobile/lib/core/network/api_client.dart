@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import '../constants/api_constants.dart';
 import '../errors/exceptions.dart';
@@ -190,6 +192,191 @@ class ApiClient {
         message: 'تعذر الاتصال بالخادم أثناء رفع التسجيل ($e)',
       );
     }
+  }
+
+  /// Resumable multi-GB chunked upload for 4-5+ hour live recordings (streams <= 8 MB per chunk with x3 retry).
+  Future<dynamic> uploadChunkedRecording({
+    required String sessionId,
+    required String filename,
+    required String mimeType,
+    required int totalSizeBytes,
+    required Future<Uint8List> Function(int start, int end) readChunk,
+    required String title,
+    String? description,
+    int? cohortId,
+    int durationSeconds = 0,
+    String saveMode = 'live_capture',
+    bool isPublished = true,
+    String? token,
+    int chunkSizeBytes = 8 * 1024 * 1024,
+    void Function(double progress, int uploadedBytes, int totalBytes)? onProgress,
+  }) async {
+    final safeTotal = math.max(1, totalSizeBytes);
+    final totalChunks = math.max(1, (safeTotal + chunkSizeBytes - 1) ~/ chunkSizeBytes);
+
+    final initRes = await post(
+      '/teacher/recordings/uploads/init',
+      body: {
+        'session_id': sessionId,
+        if (cohortId != null) 'cohort_id': cohortId,
+        'title': title,
+        if (description != null && description.isNotEmpty) 'description': description,
+        'filename': filename,
+        'mime_type': mimeType,
+        'total_size_bytes': safeTotal,
+        'total_chunks': totalChunks,
+        'duration_seconds': durationSeconds,
+        'save_mode': saveMode,
+        'is_published': isPublished,
+      },
+      token: token,
+    );
+
+    final uploadId = initRes['upload_id']?.toString() ?? '';
+    final serverChunkSize = (initRes['chunk_size_bytes'] as num?)?.toInt() ?? chunkSizeBytes;
+    if (uploadId.isEmpty) {
+      throw const ServerException(message: 'تعذر تهيئة جلسة الرفع المتقطع على الخادم.', statusCode: 500);
+    }
+
+    final effectiveChunks = math.max(1, (safeTotal + serverChunkSize - 1) ~/ serverChunkSize);
+    for (int idx = 0; idx < effectiveChunks; idx++) {
+      final start = idx * serverChunkSize;
+      final end = math.min(safeTotal, start + serverChunkSize);
+      final slice = await readChunk(start, end);
+
+      Object? lastError;
+      bool chunkSucceeded = false;
+      for (int attempt = 0; attempt < 3; attempt++) {
+        try {
+          await postMultipartBytes(
+            '/teacher/recordings/uploads/$uploadId/chunk',
+            fileField: 'chunk_file',
+            bytes: slice,
+            filename: 'part_$idx.bin',
+            fields: {'chunk_index': idx.toString()},
+            token: token,
+            timeout: const Duration(minutes: 4),
+          );
+          chunkSucceeded = true;
+          break;
+        } catch (e) {
+          lastError = e;
+          if (attempt < 2) {
+            await Future<void>.delayed(Duration(milliseconds: 600 * (attempt + 1)));
+          }
+        }
+      }
+      if (!chunkSucceeded) {
+        if (lastError is Exception) throw lastError;
+        throw ServerException(message: 'فشل إرسال الجزء ${idx + 1} من التسجيل: $lastError');
+      }
+
+      onProgress?.call((end / safeTotal).clamp(0.0, 1.0), end, safeTotal);
+    }
+
+    return await post(
+      '/teacher/recordings/uploads/$uploadId/complete',
+      body: {},
+      token: token,
+    );
+  }
+
+  /// Stream-based multi-GB upload for picked local files (keeps RAM usage <= chunkSizeBytes).
+  Future<dynamic> uploadChunkedFileStream({
+    required String sessionId,
+    required String filename,
+    required String mimeType,
+    required int totalSizeBytes,
+    required Stream<List<int>> stream,
+    required String title,
+    String? description,
+    int? cohortId,
+    int durationSeconds = 0,
+    String saveMode = 'uploaded_file',
+    bool isPublished = true,
+    String? token,
+    int chunkSizeBytes = 8 * 1024 * 1024,
+    void Function(double progress, int uploadedBytes, int totalBytes)? onProgress,
+  }) async {
+    final safeTotal = math.max(1, totalSizeBytes);
+    final totalChunks = math.max(1, (safeTotal + chunkSizeBytes - 1) ~/ chunkSizeBytes);
+
+    final initRes = await post(
+      '/teacher/recordings/uploads/init',
+      body: {
+        'session_id': sessionId,
+        if (cohortId != null) 'cohort_id': cohortId,
+        'title': title,
+        if (description != null && description.isNotEmpty) 'description': description,
+        'filename': filename,
+        'mime_type': mimeType,
+        'total_size_bytes': safeTotal,
+        'total_chunks': totalChunks,
+        'duration_seconds': durationSeconds,
+        'save_mode': saveMode,
+        'is_published': isPublished,
+      },
+      token: token,
+    );
+
+    final uploadId = initRes['upload_id']?.toString() ?? '';
+    final serverChunkSize = (initRes['chunk_size_bytes'] as num?)?.toInt() ?? chunkSizeBytes;
+    if (uploadId.isEmpty) {
+      throw const ServerException(message: 'تعذر تهيئة جلسة الرفع المتقطع على الخادم.', statusCode: 500);
+    }
+
+    final buffer = BytesBuilder(copy: false);
+    int chunkIndex = 0;
+    int uploadedBytes = 0;
+
+    Future<void> flushChunk(Uint8List bytes) async {
+      Object? lastError;
+      for (int attempt = 0; attempt < 3; attempt++) {
+        try {
+          await postMultipartBytes(
+            '/teacher/recordings/uploads/$uploadId/chunk',
+            fileField: 'chunk_file',
+            bytes: bytes,
+            filename: 'part_$chunkIndex.bin',
+            fields: {'chunk_index': chunkIndex.toString()},
+            token: token,
+            timeout: const Duration(minutes: 4),
+          );
+          chunkIndex++;
+          uploadedBytes += bytes.length;
+          onProgress?.call((uploadedBytes / safeTotal).clamp(0.0, 1.0), uploadedBytes, safeTotal);
+          return;
+        } catch (e) {
+          lastError = e;
+          if (attempt < 2) {
+            await Future<void>.delayed(Duration(milliseconds: 600 * (attempt + 1)));
+          }
+        }
+      }
+      throw lastError ?? const NetworkException(message: 'تعذر إرسال جزء من الملف.');
+    }
+
+    await for (final part in stream) {
+      buffer.add(part);
+      while (buffer.length >= serverChunkSize) {
+        final full = buffer.takeBytes();
+        final toSend = full.sublist(0, serverChunkSize);
+        if (full.length > serverChunkSize) {
+          buffer.add(full.sublist(serverChunkSize));
+        }
+        await flushChunk(toSend);
+      }
+    }
+
+    if (buffer.length > 0) {
+      await flushChunk(buffer.takeBytes());
+    }
+
+    return await post(
+      '/teacher/recordings/uploads/$uploadId/complete',
+      body: {},
+      token: token,
+    );
   }
 
   dynamic _handleResponse(http.Response response, Uri uri) {
