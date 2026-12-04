@@ -384,17 +384,47 @@ class LiveKitRoomService extends ChangeNotifier {
         defaultVideoPublishOptions: _buildVideoPublishOptions(),
       );
 
-      _room = Room(roomOptions: roomOptions);
-      _listener = _room!.createListener();
-      _setupRoomEventListeners(_listener!);
-
-      // 3. Connect to the LiveKit Cloud SFU Edge Cluster
-      await _room!.connect(
-        details.serverUrl,
-        details.token,
-        connectOptions: const ConnectOptions(autoSubscribe: true),
-        fastConnectOptions: FastConnectOptions(),
+      // Extended mobile/Algeria-friendly timeouts (30s instead of LiveKit's default 10s)
+      const connectTimeouts = Timeouts(
+        connection: Duration(seconds: 30),
+        debounce: Duration(milliseconds: 50),
+        publish: Duration(seconds: 25),
+        subscribe: Duration(seconds: 25),
+        peerConnection: Duration(seconds: 30),
+        iceRestart: Duration(seconds: 25),
       );
+
+      // 3. Connect to the LiveKit Cloud SFU Edge Cluster with automatic retry on transient timeout
+      const maxAttempts = 2;
+      for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+        _room = Room(roomOptions: roomOptions);
+        _listener = _room!.createListener();
+        _setupRoomEventListeners(_listener!);
+
+        try {
+          await _room!.connect(
+            details.serverUrl,
+            details.token,
+            connectOptions: const ConnectOptions(
+              autoSubscribe: true,
+              timeouts: connectTimeouts,
+            ),
+          );
+          break;
+        } catch (err) {
+          await _listener?.dispose();
+          await _room?.disconnect();
+          await _room?.dispose();
+          _listener = null;
+          _room = null;
+
+          if (attempt >= maxAttempts) {
+            rethrow;
+          }
+          debugPrint('LiveKit connect attempt $attempt failed ($err); retrying cleanly...');
+          await Future<void>.delayed(const Duration(milliseconds: 900));
+        }
+      }
 
       // Ensure any already-published remote video tracks (if teacher started before student joined)
       // are immediately enabled and stage mode reflects active screen sharing.
@@ -456,7 +486,10 @@ class LiveKitRoomService extends ChangeNotifier {
       return true;
     } catch (e) {
       _status = ClassroomConnectionStatus.error;
-      _errorMessage = 'Failed to connect to LiveKit classroom: $e';
+      final isTimeout = e is TimeoutException || e.toString().contains('TimeoutException');
+      _errorMessage = isTimeout
+          ? 'انتهت مهلة الاتصال بخادم البث المباشر (بطء أو انقطاع مؤقت في الشبكة). تأكد من اتصال الإنترنت ثم اضغط "إعادة الاتصال".'
+          : 'تعذر الاتصال بقاعة البث المباشر: $e';
       notifyListeners();
       await disconnect();
       return false;
@@ -478,6 +511,14 @@ class LiveKitRoomService extends ChangeNotifier {
   /// Wire internal LiveKit Room events
   void _setupRoomEventListeners(EventsListener<RoomEvent> listener) {
     listener
+      ..on<RoomReconnectingEvent>((_) {
+        _status = ClassroomConnectionStatus.reconnecting;
+        notifyListeners();
+      })
+      ..on<RoomReconnectedEvent>((_) {
+        _status = ClassroomConnectionStatus.connected;
+        notifyListeners();
+      })
       ..on<RoomDisconnectedEvent>((event) {
         _status = ClassroomConnectionStatus.disconnected;
         notifyListeners();

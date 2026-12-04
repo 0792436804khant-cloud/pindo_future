@@ -1450,12 +1450,13 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
             const Icon(Icons.error_outline, color: Colors.redAccent, size: 48),
             const SizedBox(height: 16),
             const Text(
-              'Failed to Join Classroom',
+              'تعذر الانضمام إلى قاعة البث المباشر',
+              textAlign: TextAlign.center,
               style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 8),
             Text(
-              controller.errorMessage ?? 'An error occurred while connecting to the live session.',
+              controller.errorMessage ?? 'حدث خطأ أثناء الاتصال بخادم البث، يرجى المحاولة مرة أخرى.',
               textAlign: TextAlign.center,
               style: const TextStyle(color: Colors.white70, fontSize: 13),
             ),
@@ -1465,12 +1466,12 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
               children: [
                 OutlinedButton(
                   onPressed: () => Navigator.of(context).pop(),
-                  child: const Text('Back to Dashboard'),
+                  child: const Text('العودة للوحة التحكم'),
                 ),
                 const SizedBox(width: 12),
                 ElevatedButton(
                   onPressed: () => controller.joinClassroom(sessionId: widget.sessionId),
-                  child: const Text('Retry Connection'),
+                  child: const Text('إعادة الاتصال'),
                 ),
               ],
             ),

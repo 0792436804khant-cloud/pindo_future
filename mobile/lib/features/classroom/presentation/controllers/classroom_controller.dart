@@ -131,12 +131,18 @@ class ClassroomController extends ChangeNotifier {
       // 1.5 For hosts (teachers), measure real upload bandwidth before Room connect
       // to auto-activate Smart 4K (>= 15 Mbps) or safely downscale to 1080p/720p.
       if (details.canPublish) {
-        final authToken = await AuthLocalDataSourceImpl().getToken();
-        await roomService.runPreLiveUploadCheck(
-          authToken: authToken,
-          policy: details.streamingPolicy,
-          applyRecommendation: true,
-        );
+        try {
+          final authToken = await AuthLocalDataSourceImpl().getToken();
+          await roomService
+              .runPreLiveUploadCheck(
+                authToken: authToken,
+                policy: details.streamingPolicy,
+                applyRecommendation: true,
+              )
+              .timeout(const Duration(seconds: 5));
+        } catch (_) {
+          // Never stall classroom WebRTC join if pre-live speed probe times out
+        }
       }
 
       // 2. Connect to LiveKit WebRTC SFU Gateway
