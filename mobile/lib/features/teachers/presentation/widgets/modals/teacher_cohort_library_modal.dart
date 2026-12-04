@@ -183,9 +183,12 @@ class _TeacherCohortLibraryModalState extends State<TeacherCohortLibraryModal>
       await _loadData();
     } catch (e) {
       if (mounted) {
+        final cleanErr = e
+            .toString()
+            .replaceFirst(RegExp(r'^(ServerException|NetworkException|Exception):\s*'), '');
         setState(() {
           _isUploading = false;
-          _statusMsg = 'فشل رفع الفيديو: ${e.toString().replaceFirst("Exception: ", "")}';
+          _statusMsg = 'فشل رفع الفيديو: $cleanErr';
         });
       }
     }

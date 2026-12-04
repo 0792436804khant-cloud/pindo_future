@@ -108,7 +108,7 @@ class LibraryController extends Controller
             ->first();
 
         $validated = $request->validate([
-            'video_file' => 'required|file|mimetypes:video/webm,video/mp4,video/quicktime,video/x-matroska,video/ogg,video/x-m4v,video/3gpp,video/x-flv,video/mp2t,audio/webm,audio/mp4,audio/ogg,application/x-matroska,application/octet-stream|max:524288',
+            'video_file' => 'required|file|mimetypes:video/webm,video/mp4,video/iso.segment,video/quicktime,video/x-matroska,video/ogg,video/x-m4v,video/3gpp,video/x-flv,video/mp2t,audio/webm,audio/mp4,audio/ogg,application/mp4,application/x-matroska,application/octet-stream|max:524288',
             'title' => 'required|string|max:200',
             'description' => 'nullable|string',
             'cohort_id' => 'nullable|integer|exists:study_cohorts,id',

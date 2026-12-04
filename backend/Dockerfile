@@ -7,6 +7,9 @@ RUN install-php-extensions pdo_pgsql redis bcmath opcache zip pcntl
 # Install system utilities
 RUN apk add --no-cache git curl unzip bash
 
+# Configure PHP runtime limits globally in conf.d so php artisan serve child worker (php -S) inherits 512M uploads
+RUN printf "file_uploads=On\nupload_max_filesize=512M\npost_max_size=512M\nmemory_limit=512M\nmax_execution_time=600\nmax_input_time=600\n" > /usr/local/etc/php/conf.d/99-pindo-uploads.ini
+
 # Install Composer v2
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 

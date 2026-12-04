@@ -249,9 +249,12 @@ class _RecordingSaveMethodsModalState extends State<RecordingSaveMethodsModal> {
       await _loadCohortsAndRecordings();
     } catch (e) {
       if (!mounted) return;
+      final cleanErr = e
+          .toString()
+          .replaceFirst(RegExp(r'^(ServerException|NetworkException|Exception):\s*'), '');
       setState(() {
         _isUploading = false;
-        _statusMessage = 'فشل رفع التسجيل: ${e.toString().replaceFirst("Exception: ", "")}';
+        _statusMessage = 'فشل رفع التسجيل: $cleanErr';
       });
     }
   }

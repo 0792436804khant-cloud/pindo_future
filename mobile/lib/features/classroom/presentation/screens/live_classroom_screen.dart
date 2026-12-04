@@ -606,6 +606,7 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
                                   filename: result.filename,
                                   fields: fields,
                                   token: token,
+                                  timeout: const Duration(minutes: 10),
                                 );
                                 if (ctx.mounted) Navigator.of(ctx).pop();
                                 if (mounted) {
@@ -622,11 +623,14 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
                                 if (mounted) Navigator.of(context).pop();
                               } catch (e) {
                                 if (ctx.mounted) {
+                                  final cleanErr = e
+                                      .toString()
+                                      .replaceFirst(RegExp(r'^(ServerException|NetworkException|Exception):\s*'), '');
                                   setDialogState(() {
                                     isBusy = false;
                                     feedbackIsError = true;
                                     feedbackMsg =
-                                        'تعذر الرفع للسحابة الآن: ${e.toString().replaceFirst("Exception: ", "")} — يمكنك حفظ النسخة على جهازك أدناه لكي لا تضيع.';
+                                        'تعذر الرفع للسحابة الآن ($cleanErr) — يمكنك حفظ النسخة على جهازك أدناه لكي لا تضيع.';
                                   });
                                 }
                               }
