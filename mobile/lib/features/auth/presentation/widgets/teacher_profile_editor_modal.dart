@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../../core/network/api_client.dart';
+import '../../../../core/constants/algerian_education_constants.dart';
 import '../../../../core/widgets/glassmorphism.dart';
 import '../../data/datasources/auth_local_datasource.dart';
 import '../../domain/entities/user.dart';
@@ -77,6 +78,7 @@ class _TeacherProfileEditorModalState extends State<TeacherProfileEditorModal> {
   late List<String> _years;
   late List<String> _levels;
   late List<StudentAchievementEntity> _achievements;
+  String _selectedUnivSpecialty = AlgerianEducationConstants.universitySpecialties.first;
 
   bool _isSaving = false;
   String? _errorMessage;
@@ -99,6 +101,9 @@ class _TeacherProfileEditorModalState extends State<TeacherProfileEditorModal> {
     '2nd Year Secondary (2AS)',
     '3rd Year Secondary (BAC)',
     'License & University (L1-L3)',
+    'Master & Engineering (M1-M2 / Ing)',
+    'Medical Sciences (1ère-7ème Année)',
+    'Doctorat / Résidanat',
   ];
 
   static const List<String> _suggestedSubjects = [
@@ -656,6 +661,75 @@ class _TeacherProfileEditorModalState extends State<TeacherProfileEditorModal> {
                         );
                       }).toList(),
                     ),
+                    if (_levels.contains('University & Higher Ed') ||
+                        _years.any((y) => AlgerianEducationConstants.isUniversityYearLabel(y))) ...[
+                      const SizedBox(height: 14),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Colors.amber.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: Colors.amber.withValues(alpha: 0.35)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'التخصص الجامعي ومقاييسه (MESRS):',
+                              style: TextStyle(color: Colors.amber, fontSize: 12, fontWeight: FontWeight.bold),
+                            ),
+                            const SizedBox(height: 8),
+                            DropdownButtonFormField<String>(
+                              initialValue: _selectedUnivSpecialty,
+                              isExpanded: true,
+                              dropdownColor: const Color(0xFF0F172A),
+                              style: const TextStyle(color: Colors.white, fontSize: 12),
+                              decoration: InputDecoration(
+                                isDense: true,
+                                filled: true,
+                                fillColor: Colors.white.withValues(alpha: 0.06),
+                                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                              ),
+                              items: AlgerianEducationConstants.universitySpecialties
+                                  .map((sp) => DropdownMenuItem(value: sp, child: Text(sp, overflow: TextOverflow.ellipsis)))
+                                  .toList(),
+                              onChanged: (val) {
+                                if (val != null) setState(() => _selectedUnivSpecialty = val);
+                              },
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              children: (AlgerianEducationConstants.universitySpecialtyModules[_selectedUnivSpecialty] ?? [])
+                                  .where((m) => !_subjects.contains(m))
+                                  .map((m) {
+                                return InkWell(
+                                  onTap: () => _addSubject(m),
+                                  borderRadius: BorderRadius.circular(8),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color: Colors.amber.withValues(alpha: 0.14),
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(color: Colors.amber.withValues(alpha: 0.35)),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const Icon(Icons.add, size: 12, color: Colors.amber),
+                                        const SizedBox(width: 3),
+                                        Text(m, style: const TextStyle(color: Colors.white, fontSize: 10.5)),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
 
                     const Divider(height: 32, color: Colors.white12),
 
@@ -726,6 +800,75 @@ class _TeacherProfileEditorModalState extends State<TeacherProfileEditorModal> {
                         );
                       }).toList(),
                     ),
+                    if (_levels.contains('University & Higher Ed') ||
+                        _years.any((y) => AlgerianEducationConstants.isUniversityYearLabel(y))) ...[
+                      const SizedBox(height: 14),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Colors.amber.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: Colors.amber.withValues(alpha: 0.35)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'التخصص الجامعي ومقاييسه (MESRS):',
+                              style: TextStyle(color: Colors.amber, fontSize: 12, fontWeight: FontWeight.bold),
+                            ),
+                            const SizedBox(height: 8),
+                            DropdownButtonFormField<String>(
+                              initialValue: _selectedUnivSpecialty,
+                              isExpanded: true,
+                              dropdownColor: const Color(0xFF0F172A),
+                              style: const TextStyle(color: Colors.white, fontSize: 12),
+                              decoration: InputDecoration(
+                                isDense: true,
+                                filled: true,
+                                fillColor: Colors.white.withValues(alpha: 0.06),
+                                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                              ),
+                              items: AlgerianEducationConstants.universitySpecialties
+                                  .map((sp) => DropdownMenuItem(value: sp, child: Text(sp, overflow: TextOverflow.ellipsis)))
+                                  .toList(),
+                              onChanged: (val) {
+                                if (val != null) setState(() => _selectedUnivSpecialty = val);
+                              },
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              children: (AlgerianEducationConstants.universitySpecialtyModules[_selectedUnivSpecialty] ?? [])
+                                  .where((m) => !_subjects.contains(m))
+                                  .map((m) {
+                                return InkWell(
+                                  onTap: () => _addSubject(m),
+                                  borderRadius: BorderRadius.circular(8),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color: Colors.amber.withValues(alpha: 0.14),
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(color: Colors.amber.withValues(alpha: 0.35)),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const Icon(Icons.add, size: 12, color: Colors.amber),
+                                        const SizedBox(width: 3),
+                                        Text(m, style: const TextStyle(color: Colors.white, fontSize: 10.5)),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
 
                     const Divider(height: 32, color: Colors.white12),
 

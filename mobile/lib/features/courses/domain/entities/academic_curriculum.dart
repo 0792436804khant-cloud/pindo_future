@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../../core/constants/algerian_education_constants.dart';
 import 'teacher_showcase_entity.dart';
 
 /// Represents an educational cycle / level of study
@@ -296,12 +297,12 @@ class AcademicCurriculumCatalog {
         ],
       ),
 
-      // 4. UNIVERSITY & HIGHER ED
+      // 4. UNIVERSITY & HIGHER ED (All Algerian Universities MESRS Specialties & Modules)
       AcademicLevel(
         id: 'university',
         title: 'University & Higher Ed',
-        arabicTitle: 'التعليم الجامعي والعالي',
-        badge: 'Undergrad & Master / Engineering',
+        arabicTitle: 'التعليم الجامعي والعالي (MESRS)',
+        badge: 'LMD • Ingéniorat • Médecine • Écoles Supérieures',
         icon: Icons.account_balance_rounded,
         accentColor: warmAmber,
         gradientColors: [
@@ -309,40 +310,7 @@ class AcademicCurriculumCatalog {
           const Color(0xFFD97706).withValues(alpha: 0.45),
           const Color(0xFF0F172A).withValues(alpha: 0.90),
         ],
-        years: [
-          AcademicYear(
-            id: 'l1',
-            levelId: 'university',
-            title: '1st Year License (L1)',
-            arabicTitle: 'السنة الأولى ليسانس',
-            code: 'L1',
-            subjects: _getUniversitySubjects(),
-          ),
-          AcademicYear(
-            id: 'l2',
-            levelId: 'university',
-            title: '2nd Year License (L2)',
-            arabicTitle: 'السنة الثانية ليسانس',
-            code: 'L2',
-            subjects: _getUniversitySubjects(),
-          ),
-          AcademicYear(
-            id: 'l3',
-            levelId: 'university',
-            title: '3rd Year License (L3 Graduation)',
-            arabicTitle: 'السنة الثالثة ليسانس (تخرج)',
-            code: 'L3',
-            subjects: _getUniversitySubjects(),
-          ),
-          AcademicYear(
-            id: 'master',
-            levelId: 'university',
-            title: 'Master & Engineering Degrees',
-            arabicTitle: 'ماستر ومدارس الهندسة العليا',
-            code: 'Master / Engineer',
-            subjects: _getUniversitySubjects(),
-          ),
-        ],
+        years: _getUniversitySpecialtyYears(),
       ),
     ];
   }
@@ -618,56 +586,82 @@ class AcademicCurriculumCatalog {
     ];
   }
 
-  static List<AcademicSubject> _getUniversitySubjects() {
-    return [
-      const AcademicSubject(
-        id: 'univ_cs',
-        title: 'Computer Science & Algorithms',
-        arabicTitle: 'علوم الحاسوب وهندسة البرمجيات',
-        icon: Icons.terminal_rounded,
-        color: brightCyan,
-        categoryTag: 'Computer Science',
-      ),
-      const AcademicSubject(
-        id: 'univ_ai',
-        title: 'Artificial Intelligence & Data Science',
-        arabicTitle: 'الذكاء الاصطناعي وعلم البيانات',
-        icon: Icons.memory_rounded,
-        color: electricPurple,
-        categoryTag: 'Artificial Intelligence',
-      ),
-      const AcademicSubject(
-        id: 'univ_math',
-        title: 'Higher Mathematics & Analysis',
-        arabicTitle: 'الرياضيات العليا والتحليل',
-        icon: Icons.grain_rounded,
-        color: neonEmerald,
-        categoryTag: 'Higher Mathematics',
-      ),
-      const AcademicSubject(
-        id: 'univ_med',
-        title: 'Medical & Pharmaceutical Sciences',
-        arabicTitle: 'العلوم الطبية والصيدلانية',
-        icon: Icons.local_hospital_rounded,
-        color: coralRose,
-        categoryTag: 'Medicine',
-      ),
-      const AcademicSubject(
-        id: 'univ_eng',
-        title: 'Electrical & Mechanical Engineering',
-        arabicTitle: 'الهندسة الكهربائية والميكانيكية',
-        icon: Icons.precision_manufacturing_rounded,
-        color: warmAmber,
-        categoryTag: 'Engineering',
-      ),
-      const AcademicSubject(
-        id: 'univ_mgmt',
-        title: 'Economics, Business & Management',
-        arabicTitle: 'إدارة الأعمال والاقتصاد الدولي',
-        icon: Icons.business_center_rounded,
-        color: brightCyan,
-        categoryTag: 'Management',
-      ),
-    ];
+  static List<AcademicYear> _getUniversitySpecialtyYears() {
+    final entries = AlgerianEducationConstants.universitySpecialtyModules.entries.toList();
+    return List<AcademicYear>.generate(entries.length, (index) {
+      final entry = entries[index];
+      final fullLabel = entry.key;
+      final parenStart = fullLabel.indexOf('(');
+      final parenEnd = fullLabel.lastIndexOf(')');
+      final arabicPart = parenStart > 0 ? fullLabel.substring(0, parenStart).trim() : fullLabel;
+      final frenchOrCode = (parenStart > 0 && parenEnd > parenStart)
+          ? fullLabel.substring(parenStart + 1, parenEnd).trim()
+          : arabicPart;
+      final code = frenchOrCode.length > 16
+          ? frenchOrCode.split('/').first.split('(').first.trim()
+          : frenchOrCode;
+
+      final subjects = List<AcademicSubject>.generate(entry.value.length, (modIdx) {
+        final modLabel = entry.value[modIdx];
+        final modParen = modLabel.indexOf('(');
+        final modArabic = modParen > 0 ? modLabel.substring(0, modParen).trim() : modLabel;
+        final modEnd = modLabel.lastIndexOf(')');
+        final modFrench = (modParen > 0 && modEnd > modParen)
+            ? modLabel.substring(modParen + 1, modEnd).trim()
+            : modArabic;
+
+        final palette = [brightCyan, electricPurple, neonEmerald, warmAmber, coralRose];
+        final color = palette[(index + modIdx) % palette.length];
+
+        return AcademicSubject(
+          id: 'univ_${index}_$modIdx',
+          title: modFrench,
+          arabicTitle: modArabic,
+          icon: _resolveUniversityIcon(fullLabel),
+          color: color,
+          categoryTag: frenchOrCode,
+        );
+      });
+
+      return AcademicYear(
+        id: 'univ_spec_$index',
+        levelId: 'university',
+        title: frenchOrCode,
+        arabicTitle: arabicPart,
+        code: code,
+        subjects: subjects,
+      );
+    });
+  }
+
+  static IconData _resolveUniversityIcon(String specialty) {
+    if (specialty.contains('الطب') || specialty.contains('الصيدلة') || specialty.contains('الأسنان') || specialty.contains('الشبه طبي')) {
+      return Icons.local_hospital_rounded;
+    }
+    if (specialty.contains('الإعلام الآلي') || specialty.contains('الذكاء') || specialty.contains('الشبكات') || specialty.contains('MI')) {
+      return Icons.terminal_rounded;
+    }
+    if (specialty.contains('الرياضيات')) {
+      return Icons.functions_rounded;
+    }
+    if (specialty.contains('الهندسة') || specialty.contains('الإلكترونيك') || specialty.contains('الطرائق') || specialty.contains('علوم وتكنولوجيا') || specialty.contains('الأقسام التحضيرية')) {
+      return Icons.precision_manufacturing_rounded;
+    }
+    if (specialty.contains('اقتصاد') || specialty.contains('المحاسبة') || specialty.contains('التسيير') || specialty.contains('التجارية')) {
+      return Icons.analytics_rounded;
+    }
+    if (specialty.contains('الحقوق') || specialty.contains('السياسية')) {
+      return Icons.gavel_rounded;
+    }
+    if (specialty.contains('الفيزياء') || specialty.contains('الكيمياء') || specialty.contains('البيولوجيا') || specialty.contains('البيوكيمياء')) {
+      return Icons.science_rounded;
+    }
+    if (specialty.contains('اللغة') || specialty.contains('الترجمة') || specialty.contains('الأدب')) {
+      return Icons.translate_rounded;
+    }
+    if (specialty.contains('الرياضية') || specialty.contains('STAPS')) {
+      return Icons.sports_soccer_rounded;
+    }
+    return Icons.account_balance_rounded;
   }
 }

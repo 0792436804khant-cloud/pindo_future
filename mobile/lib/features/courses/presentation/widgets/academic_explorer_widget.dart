@@ -27,6 +27,8 @@ class _AcademicExplorerWidgetState extends State<AcademicExplorerWidget> {
   AcademicLevel? _selectedLevel;
   AcademicYear? _selectedYear;
   AcademicSubject? _selectedSubject;
+  String _yearFilterQuery = '';
+  String _subjectFilterQuery = '';
 
   List<TeacherDirectoryItem> _teachers = [];
   bool _isLoadingTeachers = false;
@@ -59,9 +61,10 @@ class _AcademicExplorerWidgetState extends State<AcademicExplorerWidget> {
     });
 
     try {
+      final isUniv = _selectedLevel?.id == 'university';
       final queryParams = <String, String>{
         if (_selectedLevel != null) 'level': _selectedLevel!.title,
-        if (_selectedYear != null) 'year': _selectedYear!.code,
+        if (_selectedYear != null && !isUniv) 'year': _selectedYear!.code,
         'subject': subject.title,
       };
 
@@ -437,17 +440,17 @@ class _AcademicExplorerWidgetState extends State<AcademicExplorerWidget> {
         BentoCard(
           isHero: true,
           title: university.title,
-          subtitle: '${university.arabicTitle} • ${university.badge} (Licence L1-L3 & Master Specialties)',
+          subtitle: '${university.arabicTitle} • ${university.badge} (${university.years.length} تخصصاً جامعياً)',
           icon: university.icon,
           accentColor: university.accentColor,
           secondaryAccent: _brightCyan,
-          badgeText: '${university.years.length} TIERS (LMD)',
+          badgeText: '${university.years.length} SPECIALTIES',
           badgeColor: university.accentColor,
           onTap: () => _selectLevel(university),
           extraContent: Wrap(
             spacing: 6,
             runSpacing: 4,
-            children: university.years.map((y) {
+            children: university.years.take(8).map((y) {
               return Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
@@ -456,7 +459,7 @@ class _AcademicExplorerWidgetState extends State<AcademicExplorerWidget> {
                   border: Border.all(color: Colors.white12),
                 ),
                 child: Text(
-                  y.title,
+                  y.code,
                   style: const TextStyle(color: Colors.white70, fontSize: 10.5, fontWeight: FontWeight.w600),
                 ),
               );
@@ -467,9 +470,19 @@ class _AcademicExplorerWidgetState extends State<AcademicExplorerWidget> {
     );
   }
 
-  // STAGE 2: ACADEMIC YEARS SELECTION
+  // STAGE 2: ACADEMIC YEARS / UNIVERSITY SPECIALTIES SELECTION
   Widget _buildStageYears() {
     final level = _selectedLevel!;
+    final isUniv = level.id == 'university';
+    final filteredYears = _yearFilterQuery.isEmpty
+        ? level.years
+        : level.years.where((y) {
+            final q = _yearFilterQuery.toLowerCase();
+            return y.title.toLowerCase().contains(q) ||
+                y.arabicTitle.toLowerCase().contains(q) ||
+                y.code.toLowerCase().contains(q);
+          }).toList();
+
     return Column(
       key: const ValueKey('stage_years'),
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -477,16 +490,23 @@ class _AcademicExplorerWidgetState extends State<AcademicExplorerWidget> {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(
-              '2. Select Academic Year (${level.title})',
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 15,
-                fontWeight: FontWeight.bold,
+            Expanded(
+              child: Text(
+                isUniv
+                    ? '2. التخصص الجامعي (${filteredYears.length} تخصص)'
+                    : '2. Select Academic Year (${level.title})',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 15,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
             ),
             GlassmorphicScaleButton(
-              onPressed: _resetToLevels,
+              onPressed: () {
+                _yearFilterQuery = '';
+                _resetToLevels();
+              },
               child: const Text(
                 'Change Level',
                 style: TextStyle(
@@ -498,6 +518,22 @@ class _AcademicExplorerWidgetState extends State<AcademicExplorerWidget> {
             ),
           ],
         ),
+        if (isUniv) ...[
+          const SizedBox(height: 10),
+          TextField(
+            style: const TextStyle(color: Colors.white, fontSize: 12.5),
+            onChanged: (v) => setState(() => _yearFilterQuery = v.trim()),
+            decoration: InputDecoration(
+              hintText: 'ابحث عن التخصص (طب، إعلام آلي، هندسة مدنية، حقوق، صيدلة...)',
+              hintStyle: const TextStyle(color: Colors.white38, fontSize: 11.5),
+              prefixIcon: const Icon(Icons.search, color: _brightCyan, size: 18),
+              filled: true,
+              fillColor: Colors.white.withValues(alpha: 0.06),
+              isDense: true,
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+            ),
+          ),
+        ],
         const SizedBox(height: 12),
         GridView.builder(
           shrinkWrap: true,
@@ -506,11 +542,11 @@ class _AcademicExplorerWidgetState extends State<AcademicExplorerWidget> {
             crossAxisCount: 2,
             crossAxisSpacing: 12,
             mainAxisSpacing: 12,
-            childAspectRatio: 1.45,
+            childAspectRatio: 1.38,
           ),
-          itemCount: level.years.length,
+          itemCount: filteredYears.length,
           itemBuilder: (context, index) {
-            final year = level.years[index];
+            final year = filteredYears[index];
             return _buildYearCard(year, level, index);
           },
         ),
@@ -602,10 +638,17 @@ class _AcademicExplorerWidgetState extends State<AcademicExplorerWidget> {
         .slideY(begin: 0.08, end: 0, curve: Curves.easeOutCubic);
   }
 
-  // STAGE 3: SUBJECTS SELECTION
+  // STAGE 3: SUBJECTS / MODULES SELECTION
   Widget _buildStageSubjects() {
     final year = _selectedYear!;
     final level = _selectedLevel!;
+    final isUniv = level.id == 'university';
+    final filteredSubjects = _subjectFilterQuery.isEmpty
+        ? year.subjects
+        : year.subjects.where((s) {
+            final q = _subjectFilterQuery.toLowerCase();
+            return s.title.toLowerCase().contains(q) || s.arabicTitle.toLowerCase().contains(q);
+          }).toList();
 
     return Column(
       key: const ValueKey('stage_subjects'),
@@ -614,19 +657,28 @@ class _AcademicExplorerWidgetState extends State<AcademicExplorerWidget> {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(
-              '3. Choose Subject (${year.code})',
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 15,
-                fontWeight: FontWeight.bold,
+            Expanded(
+              child: Text(
+                isUniv
+                    ? '3. مقاييس التخصص (${year.arabicTitle})'
+                    : '3. Choose Subject (${year.code})',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 15,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
             ),
             GlassmorphicScaleButton(
-              onPressed: _resetToYears,
-              child: const Text(
-                'Change Year',
-                style: TextStyle(
+              onPressed: () {
+                _subjectFilterQuery = '';
+                _resetToYears();
+              },
+              child: Text(
+                isUniv ? 'تغيير التخصص' : 'Change Year',
+                style: const TextStyle(
                   color: _brightCyan,
                   fontSize: 12,
                   fontWeight: FontWeight.bold,
@@ -635,6 +687,22 @@ class _AcademicExplorerWidgetState extends State<AcademicExplorerWidget> {
             ),
           ],
         ),
+        if (isUniv) ...[
+          const SizedBox(height: 10),
+          TextField(
+            style: const TextStyle(color: Colors.white, fontSize: 12.5),
+            onChanged: (v) => setState(() => _subjectFilterQuery = v.trim()),
+            decoration: InputDecoration(
+              hintText: 'ابحث عن المقياس / المادة في هذا التخصص...',
+              hintStyle: const TextStyle(color: Colors.white38, fontSize: 11.5),
+              prefixIcon: const Icon(Icons.search, color: _brightCyan, size: 18),
+              filled: true,
+              fillColor: Colors.white.withValues(alpha: 0.06),
+              isDense: true,
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+            ),
+          ),
+        ],
         const SizedBox(height: 12),
         GridView.builder(
           shrinkWrap: true,
@@ -643,11 +711,11 @@ class _AcademicExplorerWidgetState extends State<AcademicExplorerWidget> {
             crossAxisCount: 2,
             crossAxisSpacing: 12,
             mainAxisSpacing: 12,
-            childAspectRatio: 1.5,
+            childAspectRatio: 1.42,
           ),
-          itemCount: year.subjects.length,
+          itemCount: filteredSubjects.length,
           itemBuilder: (context, index) {
-            final subject = year.subjects[index];
+            final subject = filteredSubjects[index];
             return _buildSubjectCard(subject, level, index);
           },
         ),

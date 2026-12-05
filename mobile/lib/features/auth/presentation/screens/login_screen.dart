@@ -5,6 +5,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 import '../../domain/entities/user.dart';
 import '../controllers/auth_controller.dart';
 import '../widgets/privacy_policy_modal.dart';
+import '../../../../core/constants/algerian_education_constants.dart';
 import '../../../../core/widgets/glassmorphism.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -51,9 +52,11 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
     '1AP', '2AP', '3AP', '4AP', '5AP',
     '1AM', '2AM', '3AM', '4AM (BEM)',
     '1AS', '2AS', '3AS (BAC)',
-    'L1', 'L2', 'L3', 'Master / Engineer',
+    'L1', 'L2', 'L3', 'M1', 'M2',
+    'Ingéniorat / CP', 'Sciences Médicales', 'Doctorat / Résidanat',
   ];
   final Set<String> _teacherSelectedYears = {'3AS (BAC)', '2AS'};
+  String _selectedRegisterUnivSpecialty = AlgerianEducationConstants.universitySpecialties.first;
 
   UserRole _registerRole = UserRole.student;
   bool _registerObscurePassword = true;
@@ -1472,12 +1475,16 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        yr,
-                        style: TextStyle(
-                          color: isSelected ? Colors.white : Colors.white70,
-                          fontSize: 11.5,
-                          fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                      Flexible(
+                        child: Text(
+                          yr,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: isSelected ? Colors.white : Colors.white70,
+                            fontSize: 11.5,
+                            fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                          ),
                         ),
                       ),
                       if (isSelected) ...[
@@ -1552,6 +1559,90 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
               );
             }).toList(),
           ),
+          if (_teacherSelectedLevels.contains('University & Higher Ed') ||
+              _teacherSelectedYears.any((y) => AlgerianEducationConstants.isUniversityYearLabel(y))) ...[
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF59E0B).withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFF59E0B).withValues(alpha: 0.35)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'التخصص الجامعي والمقاييس (التعليم العالي - MESRS):',
+                    style: TextStyle(color: Color(0xFFFBBF24), fontSize: 11.5, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    initialValue: _selectedRegisterUnivSpecialty,
+                    isExpanded: true,
+                    dropdownColor: const Color(0xFF0F172A),
+                    style: const TextStyle(color: Colors.white, fontSize: 12),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      filled: true,
+                      fillColor: Colors.black.withValues(alpha: 0.35),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.15)),
+                      ),
+                    ),
+                    items: AlgerianEducationConstants.universitySpecialties
+                        .map((sp) => DropdownMenuItem(value: sp, child: Text(sp, overflow: TextOverflow.ellipsis)))
+                        .toList(),
+                    onChanged: (val) {
+                      if (val != null) setState(() => _selectedRegisterUnivSpecialty = val);
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: (AlgerianEducationConstants.universitySpecialtyModules[_selectedRegisterUnivSpecialty] ?? [])
+                        .map((mod) {
+                      return InkWell(
+                        onTap: () {
+                          final current = _registerSubjectsController.text.trim();
+                          if (current.isEmpty) {
+                            _registerSubjectsController.text = mod;
+                          } else if (!current.contains(mod)) {
+                            _registerSubjectsController.text = '$current, $mod';
+                          }
+                          setState(() {});
+                        },
+                        borderRadius: BorderRadius.circular(8),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF59E0B).withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: const Color(0xFFF59E0B).withValues(alpha: 0.4)),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.add, color: Color(0xFFFBBF24), size: 12),
+                              const SizedBox(width: 4),
+                              Flexible(
+                                child: Text(
+                                  mod,
+                                  style: const TextStyle(color: Colors.white, fontSize: 10.5),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ],
       ),
     );

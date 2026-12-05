@@ -384,7 +384,10 @@ class _TeacherCohortStudioScreenState extends State<TeacherCohortStudioScreen> {
     String selectedLevel = availableLevels.first;
     List<String> availableStreams = AlgerianEducationConstants.streamsForYearLabel(selectedLevel);
     String selectedStream = availableStreams.first;
-    List<String> availableSubjects = AlgerianEducationConstants.subjectsForYearLabel(selectedLevel);
+    List<String> availableSubjects = AlgerianEducationConstants.subjectsForLevelAndStream(
+      selectedLevel,
+      stream: selectedStream,
+    );
     String selectedSubject = availableSubjects.first;
 
     showModalBottomSheet(
@@ -424,6 +427,7 @@ class _TeacherCohortStudioScreenState extends State<TeacherCohortStudioScreen> {
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
                   initialValue: selectedLevel,
+                  isExpanded: true,
                   dropdownColor: const Color(0xFF0F172A),
                   style: const TextStyle(color: Colors.white),
                   decoration: InputDecoration(
@@ -433,7 +437,7 @@ class _TeacherCohortStudioScreenState extends State<TeacherCohortStudioScreen> {
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                   ),
                   items: availableLevels.map((lvl) {
-                    return DropdownMenuItem(value: lvl, child: Text(lvl, style: const TextStyle(fontSize: 13)));
+                    return DropdownMenuItem(value: lvl, child: Text(lvl, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13)));
                   }).toList(),
                   onChanged: (val) {
                     if (val != null) {
@@ -443,7 +447,10 @@ class _TeacherCohortStudioScreenState extends State<TeacherCohortStudioScreen> {
                         if (!availableStreams.contains(selectedStream)) {
                           selectedStream = availableStreams.first;
                         }
-                        availableSubjects = AlgerianEducationConstants.subjectsForYearLabel(val);
+                        availableSubjects = AlgerianEducationConstants.subjectsForLevelAndStream(
+                          val,
+                          stream: selectedStream,
+                        );
                         if (!availableSubjects.contains(selectedSubject)) {
                           selectedSubject = availableSubjects.first;
                         }
@@ -453,35 +460,52 @@ class _TeacherCohortStudioScreenState extends State<TeacherCohortStudioScreen> {
                 ),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
-                  initialValue: selectedStream,
+                  initialValue: availableStreams.contains(selectedStream) ? selectedStream : availableStreams.first,
+                  isExpanded: true,
                   dropdownColor: const Color(0xFF0F172A),
                   style: const TextStyle(color: Colors.white),
                   decoration: InputDecoration(
-                    labelText: 'الشعبة الدراسية',
+                    labelText: AlgerianEducationConstants.isUniversityYearLabel(selectedLevel)
+                        ? 'التخصص الجامعي (تتحدث المقاييس تلقائياً)'
+                        : 'الشعبة الدراسية',
                     filled: true,
                     fillColor: const Color(0xFF0F172A),
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                   ),
                   items: availableStreams.map((st) {
-                    return DropdownMenuItem(value: st, child: Text(st, style: const TextStyle(fontSize: 13)));
+                    return DropdownMenuItem(value: st, child: Text(st, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13)));
                   }).toList(),
                   onChanged: (val) {
-                    if (val != null) setModalState(() => selectedStream = val);
+                    if (val != null) {
+                      setModalState(() {
+                        selectedStream = val;
+                        availableSubjects = AlgerianEducationConstants.subjectsForLevelAndStream(
+                          selectedLevel,
+                          stream: val,
+                        );
+                        if (!availableSubjects.contains(selectedSubject)) {
+                          selectedSubject = availableSubjects.first;
+                        }
+                      });
+                    }
                   },
                 ),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
-                  initialValue: selectedSubject,
+                  initialValue: availableSubjects.contains(selectedSubject) ? selectedSubject : availableSubjects.first,
+                  isExpanded: true,
                   dropdownColor: const Color(0xFF0F172A),
                   style: const TextStyle(color: Colors.white),
                   decoration: InputDecoration(
-                    labelText: 'المادة التعليمية',
+                    labelText: AlgerianEducationConstants.isUniversityYearLabel(selectedLevel)
+                        ? 'المقياس / المادة الجامعية'
+                        : 'المادة التعليمية',
                     filled: true,
                     fillColor: const Color(0xFF0F172A),
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                   ),
                   items: availableSubjects.map((sub) {
-                    return DropdownMenuItem(value: sub, child: Text(sub, style: const TextStyle(fontSize: 13)));
+                    return DropdownMenuItem(value: sub, child: Text(sub, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13)));
                   }).toList(),
                   onChanged: (val) {
                     if (val != null) setModalState(() => selectedSubject = val);

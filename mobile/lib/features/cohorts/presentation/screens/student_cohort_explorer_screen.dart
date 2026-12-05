@@ -31,6 +31,7 @@ class _StudentCohortExplorerScreenState extends State<StudentCohortExplorerScree
   final TextEditingController _searchController = TextEditingController();
   String? _selectedStream;
   String? _selectedLevel;
+  String _filterScope = 'all'; // 'all', 'secondary', 'university'
 
   @override
   void initState() {
@@ -142,7 +143,7 @@ class _StudentCohortExplorerScreenState extends State<StudentCohortExplorerScree
             style: const TextStyle(color: Colors.white, fontSize: 13),
             onSubmitted: (_) => _loadData(),
             decoration: InputDecoration(
-              hintText: 'ابحث باسم الأستاذ، المادة، أو عنوان الفوج...',
+              hintText: 'ابحث باسم الأستاذ، التخصص الجامعي، المقياس، أو الفوج...',
               hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.5)),
               prefixIcon: const Icon(Icons.search, color: Color(0xFF10B981), size: 20),
               suffixIcon: _searchController.text.isNotEmpty
@@ -163,22 +164,63 @@ class _StudentCohortExplorerScreenState extends State<StudentCohortExplorerScree
               contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 12),
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              _buildFilterChip('كل الأطوار', _filterScope == 'all', () {
+                setState(() {
+                  _filterScope = 'all';
+                  _selectedStream = null;
+                  _selectedLevel = null;
+                });
+                _loadData();
+              }),
+              _buildFilterChip('الثانوي (BAC)', _filterScope == 'secondary', () {
+                setState(() {
+                  _filterScope = 'secondary';
+                  _selectedStream = null;
+                  _selectedLevel = 'ثانوي';
+                });
+                _loadData();
+              }),
+              _buildFilterChip('الجامعي (MESRS)', _filterScope == 'university', () {
+                setState(() {
+                  _filterScope = 'university';
+                  _selectedStream = null;
+                  _selectedLevel = 'جامعي';
+                });
+                _loadData();
+              }),
+            ],
+          ),
+          const SizedBox(height: 8),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
               children: [
-                _buildFilterChip('الكل', _selectedStream == null, () {
+                _buildFilterChip('كل الشعب / التخصصات', _selectedStream == null, () {
                   setState(() => _selectedStream = null);
                   _loadData();
                 }),
-                ...AlgerianEducationConstants.secondaryStreams.map((st) {
-                  final shortName = st.split(' (').first;
-                  return _buildFilterChip(shortName, _selectedStream == shortName, () {
-                    setState(() => _selectedStream = shortName);
-                    _loadData();
-                  });
-                }),
+                if (_filterScope != 'university')
+                  ...AlgerianEducationConstants.secondaryStreams.map((st) {
+                    final shortName = st.split(' (').first;
+                    return _buildFilterChip(shortName, _selectedStream == shortName, () {
+                      setState(() => _selectedStream = shortName);
+                      _loadData();
+                    });
+                  }),
+                if (_filterScope != 'secondary')
+                  ...AlgerianEducationConstants.universitySpecialties.map((sp) {
+                    final shortName = sp.split(' (').first;
+                    return _buildFilterChip('🎓 $shortName', _selectedStream == shortName, () {
+                      setState(() {
+                        _selectedStream = shortName;
+                        if (_filterScope == 'all') _selectedLevel = null;
+                      });
+                      _loadData();
+                    });
+                  }),
               ],
             ),
           ),

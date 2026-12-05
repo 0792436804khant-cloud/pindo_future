@@ -88,12 +88,12 @@ class _StudentHomeTabState extends State<StudentHomeTab> {
     },
     {
       'id': 'university',
-      'title': 'الطور الجامعي (University & Grandes Écoles)',
-      'subtitle': 'الرياضيات الجامعية، الفيزياء، الخوارزميات، واللغات الأكاديمية',
-      'badge': 'الجامعي University',
+      'title': 'الطور الجامعي والمدارس العليا (MESRS)',
+      'subtitle': 'كل التخصصات ومقاييسها: إعلام آلي، طب، صيدلة، هندسة، اقتصاد، حقوق ولغات',
+      'badge': 'الجامعي • +25 تخصصاً',
       'color': const Color(0xFFF59E0B),
       'icon': Icons.account_balance_rounded,
-      'stats': 'أساتذة دكاترة • بحوث ومشاريع',
+      'stats': 'L1-L3 • ماستر • هندسة • طب',
     },
   ];
 

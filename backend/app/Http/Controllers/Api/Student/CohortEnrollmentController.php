@@ -31,15 +31,26 @@ class CohortEnrollmentController extends Controller
             ]);
 
         if ($request->filled('academic_level')) {
-            $query->where('academic_level', $request->query('academic_level'));
+            $lvl = mb_strtolower(trim((string) $request->query('academic_level')));
+            $query->whereRaw('LOWER(academic_level) LIKE ?', ['%' . $lvl . '%']);
         }
 
         if ($request->filled('stream')) {
-            $query->where('stream', $request->query('stream'));
+            $streamVariants = BilingualTaxonomyService::expandSearchVariants((string) $request->query('stream'));
+            $query->where(function ($q) use ($streamVariants) {
+                foreach ($streamVariants as $variant) {
+                    $q->orWhereRaw('LOWER(COALESCE(stream, \'\')) LIKE ?', ['%' . mb_strtolower($variant) . '%']);
+                }
+            });
         }
 
         if ($request->filled('subject')) {
-            $query->where('subject', 'like', '%' . $request->query('subject') . '%');
+            $subjectVariants = BilingualTaxonomyService::expandSearchVariants((string) $request->query('subject'));
+            $query->where(function ($q) use ($subjectVariants) {
+                foreach ($subjectVariants as $variant) {
+                    $q->orWhereRaw('LOWER(subject) LIKE ?', ['%' . mb_strtolower($variant) . '%']);
+                }
+            });
         }
 
         if ($request->filled('teacher_id')) {
@@ -52,12 +63,18 @@ class CohortEnrollmentController extends Controller
         }
 
         if ($request->filled('search')) {
-            $searchTerm = '%' . $request->query('search') . '%';
-            $query->where(function ($q) use ($searchTerm) {
-                $q->where('name', 'like', $searchTerm)
-                  ->orWhere('subject', 'like', $searchTerm)
-                  ->orWhere('description', 'like', $searchTerm)
-                  ->orWhereHas('teacher', fn ($t) => $t->where('name', 'like', $searchTerm));
+            $searchRaw = trim((string) $request->query('search'));
+            $variants = array_slice(BilingualTaxonomyService::expandSearchVariants($searchRaw), 0, 8);
+            $query->where(function ($q) use ($variants) {
+                foreach ($variants as $variant) {
+                    $searchTerm = '%' . mb_strtolower($variant) . '%';
+                    $q->orWhereRaw('LOWER(name) LIKE ?', [$searchTerm])
+                      ->orWhereRaw('LOWER(subject) LIKE ?', [$searchTerm])
+                      ->orWhereRaw('LOWER(COALESCE(stream, \'\')) LIKE ?', [$searchTerm])
+                      ->orWhereRaw('LOWER(academic_level) LIKE ?', [$searchTerm])
+                      ->orWhereRaw('LOWER(COALESCE(description, \'\')) LIKE ?', [$searchTerm])
+                      ->orWhereHas('teacher', fn ($t) => $t->whereRaw('LOWER(name) LIKE ?', [$searchTerm]));
+                }
             });
         }
 

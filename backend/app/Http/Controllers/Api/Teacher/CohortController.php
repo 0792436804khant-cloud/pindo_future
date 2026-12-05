@@ -44,9 +44,9 @@ class CohortController extends Controller
     {
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
-            'subject' => ['required', 'string', 'max:100'],
-            'academic_level' => ['required', 'string', 'max:50'],
-            'stream' => ['nullable', 'string', 'max:100'],
+            'subject' => ['required', 'string', 'max:180'],
+            'academic_level' => ['required', 'string', 'max:100'],
+            'stream' => ['nullable', 'string', 'max:180'],
             'max_students' => ['nullable', 'integer', 'min:1', 'max:5000'],
             'monthly_price' => ['nullable', 'numeric', 'min:0'],
             'live_sessions_price' => ['nullable', 'numeric', 'min:0'],
@@ -141,9 +141,9 @@ class CohortController extends Controller
 
         $validated = $request->validate([
             'name' => ['sometimes', 'string', 'max:255'],
-            'subject' => ['sometimes', 'string', 'max:100'],
-            'academic_level' => ['sometimes', 'string', 'max:50'],
-            'stream' => ['nullable', 'string', 'max:100'],
+            'subject' => ['sometimes', 'string', 'max:180'],
+            'academic_level' => ['sometimes', 'string', 'max:100'],
+            'stream' => ['nullable', 'string', 'max:180'],
             'max_students' => ['sometimes', 'integer', 'min:1', 'max:5000'],
             'monthly_price' => ['sometimes', 'numeric', 'min:0'],
             'live_sessions_price' => ['sometimes', 'numeric', 'min:0'],

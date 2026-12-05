@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Course;
 use App\Models\Enrollment;
 use App\Models\User;
+use App\Services\BilingualTaxonomyService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -65,11 +66,16 @@ class TeacherPublicController extends Controller
             }
 
             if ($subject && !empty($subjects)) {
+                $variants = BilingualTaxonomyService::expandSearchVariants((string) $subject);
                 $hasSubject = false;
                 foreach ($subjects as $s) {
-                    if (stripos($s, $subject) !== false || stripos($subject, $s) !== false) {
-                        $hasSubject = true;
-                        break;
+                    $sLower = mb_strtolower($s);
+                    foreach ($variants as $variant) {
+                        $vLower = mb_strtolower($variant);
+                        if (str_contains($sLower, $vLower) || str_contains($vLower, $sLower)) {
+                            $hasSubject = true;
+                            break 2;
+                        }
                     }
                 }
                 if (!$hasSubject) return false;

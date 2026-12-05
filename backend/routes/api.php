@@ -31,6 +31,10 @@ use Illuminate\Support\Facades\Route;
 // Diagnostics & Liveness
 Route::get('/health', [HealthController::class, 'check'])->name('api.v1.health');
 Route::get('/ping', fn () => response()->json(['message' => 'pong', 'timestamp' => now()->toIso8601String()]));
+Route::get('/taxonomy/university', fn () => response()->json([
+    'status' => 'success',
+    'data' => \App\Services\BilingualTaxonomyService::getUniversityCatalog(),
+]))->name('api.v1.taxonomy.university');
 
 // Authentication & Role-Based Access Control
 Route::prefix('auth')->group(function () {

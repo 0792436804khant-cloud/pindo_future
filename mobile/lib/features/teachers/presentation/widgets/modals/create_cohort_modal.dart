@@ -72,7 +72,7 @@ class _CreateCohortModalState extends State<CreateCohortModal> {
     _selectedLevel = _levels.first;
     _streams = AlgerianEducationConstants.streamsForYearLabel(_selectedLevel);
     _selectedStream = _streams.first;
-    _subjects = _buildSubjectOptions(_selectedLevel);
+    _subjects = _buildSubjectOptions(_selectedLevel, stream: _selectedStream);
     _selectedSubject = _subjects.first;
 
     _livePriceController.addListener(_refreshPricingPreview);
@@ -84,8 +84,11 @@ class _CreateCohortModalState extends State<CreateCohortModal> {
     if (mounted) setState(() {});
   }
 
-  List<String> _buildSubjectOptions(String level) {
-    final base = AlgerianEducationConstants.subjectsForYearLabel(level);
+  List<String> _buildSubjectOptions(String level, {String? stream}) {
+    final base = AlgerianEducationConstants.subjectsForLevelAndStream(
+      level,
+      stream: stream,
+    );
     final merged = <String>[...base];
     for (final s in widget.allowedTeachingSubjects) {
       final clean = s.trim();
@@ -98,13 +101,23 @@ class _CreateCohortModalState extends State<CreateCohortModal> {
 
   void _onLevelChanged(String newLevel) {
     final newStreams = AlgerianEducationConstants.streamsForYearLabel(newLevel);
-    final newSubjects = _buildSubjectOptions(newLevel);
+    final nextStream = newStreams.contains(_selectedStream) ? _selectedStream : newStreams.first;
+    final newSubjects = _buildSubjectOptions(newLevel, stream: nextStream);
     setState(() {
       _selectedLevel = newLevel;
       _streams = newStreams;
-      if (!_streams.contains(_selectedStream)) {
-        _selectedStream = _streams.first;
+      _selectedStream = nextStream;
+      _subjects = newSubjects;
+      if (!_subjects.contains(_selectedSubject)) {
+        _selectedSubject = _subjects.first;
       }
+    });
+  }
+
+  void _onStreamChanged(String newStream) {
+    final newSubjects = _buildSubjectOptions(_selectedLevel, stream: newStream);
+    setState(() {
+      _selectedStream = newStream;
       _subjects = newSubjects;
       if (!_subjects.contains(_selectedSubject)) {
         _selectedSubject = _subjects.first;
@@ -293,7 +306,11 @@ class _CreateCohortModalState extends State<CreateCohortModal> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        _buildLabel('المادة الدراسية'),
+                        _buildLabel(
+                          AlgerianEducationConstants.isUniversityYearLabel(_selectedLevel)
+                              ? 'المقياس / المادة الجامعية'
+                              : 'المادة الدراسية',
+                        ),
                         _buildDropdown(
                           value: _selectedSubject,
                           items: _subjects,
@@ -313,7 +330,7 @@ class _CreateCohortModalState extends State<CreateCohortModal> {
               ],
               const SizedBox(height: 14),
 
-              // الشعبة والحد الأقصى للطلاب
+              // الشعبة / التخصص الجامعي والحد الأقصى للطلاب
               Row(
                 children: [
                   Expanded(
@@ -321,11 +338,17 @@ class _CreateCohortModalState extends State<CreateCohortModal> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        _buildLabel('الشعبة الدراسية'),
+                        _buildLabel(
+                          AlgerianEducationConstants.isUniversityYearLabel(_selectedLevel)
+                              ? 'التخصص الجامعي (تتحدث المواد تلقائياً)'
+                              : 'الشعبة الدراسية',
+                        ),
                         _buildDropdown(
                           value: _selectedStream,
                           items: _streams,
-                          onChanged: (val) => setState(() => _selectedStream = val!),
+                          onChanged: (val) {
+                            if (val != null) _onStreamChanged(val);
+                          },
                         ),
                       ],
                     ),

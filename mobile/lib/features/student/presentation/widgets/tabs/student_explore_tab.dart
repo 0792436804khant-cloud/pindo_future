@@ -79,15 +79,15 @@ class _StudentExploreTabState extends State<StudentExploreTab> {
           ),
           const SizedBox(height: 20),
 
-          // Algerian Study Cohorts Banner (أفواج البكالوريا والمتوسط)
+          // Algerian Study Cohorts Banner (أفواج البكالوريا والمتوسط والجامعة)
           BentoCard(
             isHero: true,
-            title: 'أفواج البكالوريا والتعليم المتوسط (BAC & BEM 2026)',
-            subtitle: 'انضم إلى أفواج النخبة لشعبتك (علوم، رياضيات، تقني رياضي، آداب) مع أساتذة معتمدين في 58 ولاية.',
+            title: 'الأفواج الدراسية: البكالوريا، المتوسط والجامعة (MESRS)',
+            subtitle: 'انضم إلى أفواج النخبة لشعبتك أو تخصصك الجامعي (MI، طب، صيدلة، هندسة، حقوق، اقتصاد) في 58 ولاية.',
             icon: Icons.groups_rounded,
             accentColor: const Color(0xFF10B981),
             secondaryAccent: _brightCyan,
-            badgeText: '58 ولاية',
+            badgeText: '58 ولاية • LMD & BAC',
             badgeColor: const Color(0xFF10B981),
             onTap: widget.onOpenCohortsExplorer,
           ),
