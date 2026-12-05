@@ -55,6 +55,10 @@ class ClassroomController extends ChangeNotifier {
       _state == ClassroomUiState.connectingSfu;
   bool get isConnected =>
       _state == ClassroomUiState.connected && roomService.isConnected;
+  bool get isReconnecting =>
+      _state == ClassroomUiState.connected && roomService.isReconnecting;
+  bool get isConnectedOrReconnecting => isConnected || isReconnecting;
+  bool get usedRelayFallback => roomService.usedRelayFallback;
 
   Room? get room => roomService.room;
   LocalParticipant? get localParticipant => roomService.localParticipant;

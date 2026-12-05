@@ -830,17 +830,19 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
                           ? _buildConnectingView(controller)
                           : controller.state == ClassroomUiState.error
                               ? _buildErrorView(controller)
-                              : controller.isConnected
+                              : controller.isConnectedOrReconnecting
                                   ? _buildActiveRoomView(
                                       controller,
                                       isWideHeader: isWideHeader,
                                     )
-                                  : const SizedBox.shrink(),
+                                  : controller.state == ClassroomUiState.connected
+                                      ? _buildErrorView(controller)
+                                      : const SizedBox.shrink(),
                     ),
                   ),
 
                   // 1.1 Dynamic Anti-Piracy Watermark
-                  if (controller.isConnected)
+                  if (controller.isConnectedOrReconnecting)
                     EnhancedDynamicWatermark(
                       studentName: controller.connectionDetails?.watermarkText ?? 'طالب موثق',
                       studentId: controller.connectionDetails?.identity ?? 'STU_2026',
@@ -857,7 +859,7 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
                     ),
 
                   // 2.1 Teacher-ONLY Stage Mode Bar on compact screens (never visible to students!)
-                  if (!_isFullScreen && controller.isConnected && controller.canPublish && !isWideHeader)
+                  if (!_isFullScreen && controller.isConnectedOrReconnecting && controller.canPublish && !isWideHeader)
                     Positioned(
                       top: 62,
                       left: 10,
@@ -873,6 +875,45 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
                               controller.setStageMode(mode);
                             }
                           },
+                        ),
+                      ),
+                    ),
+
+                  // 2.15 Cellular/Wi-Fi Handoff Reconnecting Indicator
+                  if (controller.isReconnecting)
+                    Positioned(
+                      top: _isFullScreen ? 16 : (controller.canPublish && !isWideHeader ? 106 : 64),
+                      left: 16,
+                      right: 16,
+                      child: Center(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF59E0B).withValues(alpha: 0.94),
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.black,
+                                ),
+                              ),
+                              SizedBox(width: 8),
+                              Text(
+                                'تذبذب في الشبكة — جاري استعادة البث تلقائياً...',
+                                style: TextStyle(
+                                  color: Colors.black,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -928,7 +969,7 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
                     ),
 
                   // 3. Floating Bottom Controls Bar (Role-separated!)
-                  if (controller.isConnected && showChrome)
+                  if (controller.isConnectedOrReconnecting && showChrome)
                     Positioned(
                       bottom: _isFullScreen ? 14 : 12,
                       left: 10,
@@ -1001,7 +1042,7 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
                     ),
 
                   // 4. Slide-Out Classroom Chat Panel
-                  if (controller.isConnected && _isChatOpen)
+                  if (controller.isConnectedOrReconnecting && _isChatOpen)
                     Positioned(
                       top: 0,
                       bottom: 0,
@@ -1423,7 +1464,9 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
   Widget _buildConnectingView(ClassroomController controller) {
     final statusText = controller.state == ClassroomUiState.requestingToken
         ? 'جاري تجهيز تصريح الدخول الآمن...'
-        : 'جاري الاتصال الفائق السرعة بخادم البث المباشر...';
+        : controller.usedRelayFallback
+            ? 'تفعيل المسار البديل الآمن (TURN/TLS 443) لتجاوز قيود شبكة البيانات...'
+            : 'جاري الاتصال بخادم البث المباشر...';
 
     return Center(
       child: Column(

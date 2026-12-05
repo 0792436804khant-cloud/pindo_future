@@ -168,6 +168,7 @@ class LiveKitRoomService extends ChangeNotifier {
   bool _isScreenAnnotationEnabled = false;
   bool _isNoiseFilterStrict = true;
   bool _isAutoGainEnabled = false;
+  bool _usedRelayFallback = false;
   CameraPosition _cameraPosition = CameraPosition.front;
   LiveStreamQualityPreset _qualityPreset = LiveStreamQualityPreset.highHd;
   StudentPlaybackQuality _studentPlaybackQuality = StudentPlaybackQuality.autoAbr;
@@ -187,6 +188,9 @@ class LiveKitRoomService extends ChangeNotifier {
   String? get errorMessage => _errorMessage;
 
   bool get isConnected => _status == ClassroomConnectionStatus.connected && _room != null;
+  bool get isReconnecting => _status == ClassroomConnectionStatus.reconnecting && _room != null;
+  bool get isConnectedOrReconnecting => isConnected || isReconnecting;
+  bool get usedRelayFallback => _usedRelayFallback;
   bool get isCameraEnabled => _isCameraEnabled;
   bool get isMicrophoneEnabled => _isMicrophoneEnabled;
   bool get isScreenShareEnabled => _isScreenShareEnabled;
@@ -316,6 +320,25 @@ class LiveKitRoomService extends ChangeNotifier {
       screenShareEncoding: p.screenShareParameters.encoding,
       videoSimulcastLayers: p.cameraSimulcastLayers,
       screenShareSimulcastLayers: p.screenShareSimulcastLayers,
+      degradationPreference: DegradationPreference.balanced,
+    );
+  }
+
+  /// Attempt 1 tries direct STUN/UDP + TURN (`all`). If blocked by mobile carrier CGNAT/UDP firewall
+  /// (common on 3G/4G networks), Attempt 2 forces TURN relay over TCP/TLS 443 (`relay`).
+  @visibleForTesting
+  static ConnectOptions buildConnectOptionsForAttempt(
+    int attempt, {
+    required Timeouts timeouts,
+  }) {
+    final useRelayOnly = attempt >= 2;
+    return ConnectOptions(
+      autoSubscribe: true,
+      timeouts: timeouts,
+      rtcConfiguration: RTCConfiguration(
+        iceCandidatePoolSize: 4,
+        iceTransportPolicy: useRelayOnly ? RTCIceTransportPolicy.relay : RTCIceTransportPolicy.all,
+      ),
     );
   }
 
@@ -394,9 +417,17 @@ class LiveKitRoomService extends ChangeNotifier {
         iceRestart: Duration(seconds: 25),
       );
 
-      // 3. Connect to the LiveKit Cloud SFU Edge Cluster with automatic retry on transient timeout
+      // 3. Connect to the LiveKit Cloud SFU Edge Cluster:
+      // Attempt 1 uses direct STUN/UDP + TURN (`all`).
+      // Attempt 2 automatically enforces TURN Relay over TCP/TLS 443 (`relay`) to bypass strict
+      // mobile carrier CGNAT or UDP throttling on Algerian 3G/4G networks.
+      _usedRelayFallback = false;
       const maxAttempts = 2;
       for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+        if (attempt >= 2) {
+          _usedRelayFallback = true;
+          notifyListeners();
+        }
         _room = Room(roomOptions: roomOptions);
         _listener = _room!.createListener();
         _setupRoomEventListeners(_listener!);
@@ -405,8 +436,8 @@ class LiveKitRoomService extends ChangeNotifier {
           await _room!.connect(
             details.serverUrl,
             details.token,
-            connectOptions: const ConnectOptions(
-              autoSubscribe: true,
+            connectOptions: buildConnectOptionsForAttempt(
+              attempt,
               timeouts: connectTimeouts,
             ),
           );
@@ -421,7 +452,7 @@ class LiveKitRoomService extends ChangeNotifier {
           if (attempt >= maxAttempts) {
             rethrow;
           }
-          debugPrint('LiveKit connect attempt $attempt failed ($err); retrying cleanly...');
+          debugPrint('LiveKit connect attempt $attempt failed ($err); retrying via TURN/TLS relay...');
           await Future<void>.delayed(const Duration(milliseconds: 900));
         }
       }

@@ -28,23 +28,59 @@ class ApiClient {
     return headers;
   }
 
+  /// Executes an idempotent HTTP operation with automatic exponential-backoff
+  /// retry to survive transient 3G/4G tower handoffs and CGNAT micro-drops.
+  Future<http.Response> _executeWithCellularRetry(
+    Future<http.Response> Function() requestFn,
+    Uri uri, {
+    int maxRetries = ApiConstants.maxIdempotentRetries,
+  }) async {
+    for (int attempt = 0; attempt <= maxRetries; attempt++) {
+      try {
+        return await requestFn().timeout(ApiConstants.receiveTimeout);
+      } on TimeoutException {
+        if (attempt >= maxRetries) {
+          throw const NetworkException(
+            message: 'انتهت مهلة الاتصال بالخادم — يرجى التحقق من تغطية البيانات الخلوية (4G/3G) أو الوايفاي والمحاولة مجدداً.',
+          );
+        }
+      } on SocketException catch (e) {
+        if (attempt >= maxRetries) {
+          throw NetworkException(
+            message: 'تعذر الوصول إلى الخادم عبر الشبكة ($uri): $e',
+          );
+        }
+      } on HandshakeException catch (e) {
+        if (attempt >= maxRetries) {
+          throw NetworkException(
+            message: 'تعذر تأمين اتصال TLS مع الخادم ($uri): $e',
+          );
+        }
+      } on http.ClientException catch (e) {
+        if (attempt >= maxRetries) {
+          throw NetworkException(
+            message: 'انقطع الاتصال مؤقتاً أثناء تحميل البيانات من $uri ($e)',
+          );
+        }
+      }
+
+      await Future<void>.delayed(Duration(milliseconds: 500 * (attempt + 1)));
+    }
+    throw const NetworkException(
+      message: 'تعذر الاتصال بخدمات Pindo Future، يرجى المحاولة مجدداً.',
+    );
+  }
+
   Future<dynamic> get(String endpoint, {String? token}) async {
     final uri = Uri.parse('$baseUrl$endpoint');
 
     try {
-      final response = await client
-          .get(uri, headers: _headers(token))
-          .timeout(ApiConstants.connectTimeout);
+      final response = await _executeWithCellularRetry(
+        () => client.get(uri, headers: _headers(token)),
+        uri,
+      );
 
       return _handleResponse(response, uri);
-    } on SocketException catch (e) {
-      throw NetworkException(
-        message: 'Could not connect to $uri. Ensure backend is running ($e)',
-      );
-    } on TimeoutException {
-      throw const NetworkException(
-        message: 'Connection timed out while reaching Pindo Future API.',
-      );
     } on FormatException catch (e) {
       throw ServerException(
         message: 'Failed to decode API JSON response: ${e.message}',
@@ -71,7 +107,7 @@ class ApiClient {
             headers: _headers(token),
             body: body != null ? jsonEncode(body) : null,
           )
-          .timeout(ApiConstants.connectTimeout);
+          .timeout(ApiConstants.receiveTimeout);
 
       return _handleResponse(response, uri);
     } on SocketException catch (e) {
@@ -108,7 +144,7 @@ class ApiClient {
             headers: _headers(token),
             body: body != null ? jsonEncode(body) : null,
           )
-          .timeout(ApiConstants.connectTimeout);
+          .timeout(ApiConstants.receiveTimeout);
 
       return _handleResponse(response, uri);
     } on SocketException catch (e) {
@@ -136,7 +172,7 @@ class ApiClient {
     try {
       final response = await client
           .delete(uri, headers: _headers(token))
-          .timeout(ApiConstants.connectTimeout);
+          .timeout(ApiConstants.receiveTimeout);
 
       return _handleResponse(response, uri);
     } on SocketException catch (e) {
@@ -194,7 +230,7 @@ class ApiClient {
     }
   }
 
-  /// Resumable multi-GB chunked upload for 4-5+ hour live recordings (streams <= 8 MB per chunk with x3 retry).
+  /// Resumable multi-GB chunked upload for 4-5+ hour live recordings (streams <= 4 MB per chunk with x4 retry for cellular stability).
   Future<dynamic> uploadChunkedRecording({
     required String sessionId,
     required String filename,
@@ -208,7 +244,7 @@ class ApiClient {
     String saveMode = 'live_capture',
     bool isPublished = true,
     String? token,
-    int chunkSizeBytes = 8 * 1024 * 1024,
+    int chunkSizeBytes = 4 * 1024 * 1024,
     void Function(double progress, int uploadedBytes, int totalBytes)? onProgress,
   }) async {
     final safeTotal = math.max(1, totalSizeBytes);
@@ -246,7 +282,7 @@ class ApiClient {
 
       Object? lastError;
       bool chunkSucceeded = false;
-      for (int attempt = 0; attempt < 3; attempt++) {
+      for (int attempt = 0; attempt < 4; attempt++) {
         try {
           await postMultipartBytes(
             '/teacher/recordings/uploads/$uploadId/chunk',
@@ -261,7 +297,7 @@ class ApiClient {
           break;
         } catch (e) {
           lastError = e;
-          if (attempt < 2) {
+          if (attempt < 3) {
             await Future<void>.delayed(Duration(milliseconds: 600 * (attempt + 1)));
           }
         }
@@ -295,7 +331,7 @@ class ApiClient {
     String saveMode = 'uploaded_file',
     bool isPublished = true,
     String? token,
-    int chunkSizeBytes = 8 * 1024 * 1024,
+    int chunkSizeBytes = 4 * 1024 * 1024,
     void Function(double progress, int uploadedBytes, int totalBytes)? onProgress,
   }) async {
     final safeTotal = math.max(1, totalSizeBytes);

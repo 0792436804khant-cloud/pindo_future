@@ -114,7 +114,7 @@ class LiveUploadSpeedTestService {
     String? authToken,
     double min4kMbps = 15.0,
     double min1080Mbps = 6.0,
-    int payloadBytes = 384 * 1024, // 384 KB JSON-safe ASCII probe
+    int payloadBytes = 192 * 1024, // 192 KB JSON-safe ASCII probe (fast even over 3G/4G)
   }) async {
     final client = _externalClient ?? http.Client();
     final ownsClient = _externalClient == null;
@@ -138,7 +138,7 @@ class LiveUploadSpeedTestService {
       final sw = Stopwatch()..start();
       final response = await client
           .post(uri, headers: headers, body: encodedBody)
-          .timeout(const Duration(seconds: 6));
+          .timeout(const Duration(seconds: 7));
       sw.stop();
 
       if (response.statusCode < 200 || response.statusCode >= 300) {

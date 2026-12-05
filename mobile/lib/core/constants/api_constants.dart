@@ -23,7 +23,8 @@ class ApiConstants {
   static const String meEndpoint = '/auth/me';
   static const String deleteAccountEndpoint = '/auth/account';
 
-  // Connection timeout durations
-  static const Duration connectTimeout = Duration(seconds: 10);
-  static const Duration receiveTimeout = Duration(seconds: 10);
+  // Connection & cellular (3G/4G Mobilis/Djezzy/Ooredoo) resilient timeout durations
+  static const Duration connectTimeout = Duration(seconds: 25);
+  static const Duration receiveTimeout = Duration(seconds: 30);
+  static const int maxIdempotentRetries = 2;
 }
