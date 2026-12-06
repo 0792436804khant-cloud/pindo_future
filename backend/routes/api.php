@@ -152,6 +152,10 @@ Route::middleware('auth:sanctum')->prefix('sessions/{sessionId}')->group(functio
 // Signed Media Streaming Endpoint (Verified via HMAC signature + TTL)
 Route::get('/media/recordings/{recordingCode}/stream', [\App\Http\Controllers\Api\Student\CohortLibraryController::class, 'serveSignedStream'])->name('api.v1.media.recordings.stream');
 Route::get('/media/materials/{materialCode}/view', [\App\Http\Controllers\Api\Student\CohortLibraryController::class, 'serveSignedMaterial'])->name('api.v1.media.materials.view');
+Route::get('/media/receipts/{orderId}', [\App\Http\Controllers\Api\ReceiptMediaController::class, 'show'])
+    ->middleware('signed')
+    ->whereNumber('orderId')
+    ->name('api.v1.media.receipts.view');
 
 // Phase 5: Public Teacher Showcase, Deep Links & Course Discovery
 Route::get('/teachers', [TeacherPublicController::class, 'index'])->name('api.v1.teachers.index');

@@ -81,4 +81,28 @@ class Order extends Model
     {
         return $this->hasOne(TeacherEarning::class);
     }
+
+    /**
+     * Short-lived signed URL to view the payment receipt. Receipts are never linked publicly:
+     * direct /storage/receipts/* access is blocked by the web server router.
+     */
+    public function receiptViewUrl(int $minutes = 30): ?string
+    {
+        if (empty($this->receipt_image_path)) {
+            return null;
+        }
+
+        // Expiry snapped to a time bucket so the URL stays identical between dashboard polls
+        // (the admin panel refreshes every few seconds; a changing URL would re-download the image).
+        $bucket = max(60, $minutes * 60);
+        $expiresAt = \Illuminate\Support\Carbon::createFromTimestamp(
+            (int) (ceil(time() / $bucket) * $bucket) + $bucket
+        );
+
+        return \Illuminate\Support\Facades\URL::temporarySignedRoute(
+            'api.v1.media.receipts.view',
+            $expiresAt,
+            ['orderId' => $this->id]
+        );
+    }
 }

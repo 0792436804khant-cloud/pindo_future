@@ -481,7 +481,7 @@ class CohortEnrollmentController extends Controller
                 'amount' => (float) $order->amount,
                 'payment_method' => $order->payment_method,
                 'package_type' => $order->package_type,
-                'receipt_image_url' => asset('storage/' . $order->receipt_image_path),
+                'receipt_image_url' => $order->receiptViewUrl(),
             ],
         ], 201);
     }

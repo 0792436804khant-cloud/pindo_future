@@ -596,6 +596,23 @@ class LibraryController extends Controller
             'is_published' => 'nullable|boolean',
         ]);
 
+        $teacherId = (int) $request->user()->id;
+
+        // The session must belong to this teacher (admins may attach to any session).
+        $ownsSession = \App\Models\ClassroomSession::whereKey($validated['classroom_session_id'])
+            ->where('user_id', $teacherId)
+            ->exists();
+        if (! $ownsSession && ! $request->user()->hasRole(\App\Models\Role::ADMIN)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Classroom session not found or unauthorized.',
+            ], 404);
+        }
+
+        if ($error = $this->rejectForeignStoragePath($validated['video_storage_path'], $teacherId, SessionRecording::class, 'video_storage_path')) {
+            return $error;
+        }
+
         $recording = SessionRecording::create([
             'classroom_session_id' => $validated['classroom_session_id'],
             'cohort_id' => $cohort->id,
@@ -786,6 +803,10 @@ class LibraryController extends Controller
             'is_published' => 'nullable|boolean',
         ]);
 
+        if ($error = $this->rejectForeignStoragePath($validated['file_path'], (int) $request->user()->id, CohortMaterial::class, 'file_path')) {
+            return $error;
+        }
+
         $material = CohortMaterial::create([
             'cohort_id' => $cohort->id,
             'teacher_id' => $request->user()->id,
@@ -965,5 +986,44 @@ class LibraryController extends Controller
             'status' => 'success',
             'message' => 'Material removed from library.',
         ]);
+    }
+
+    /**
+     * Metadata-only publish endpoints accept a path or URL from the client. Refuse traversal,
+     * absolute paths and non-https schemes, and refuse referencing a file that already belongs
+     * to another teacher (which would let one teacher republish another's paid content).
+     *
+     * @param  class-string<\Illuminate\Database\Eloquent\Model>  $modelClass
+     */
+    protected function rejectForeignStoragePath(string $path, int $teacherId, string $modelClass, string $column): ?JsonResponse
+    {
+        $path = trim($path);
+        $isUrl = (bool) preg_match('#^https?://#i', $path);
+
+        $invalid = $path === ''
+            || (! $isUrl && (str_contains($path, '..') || str_starts_with($path, '/') || str_contains($path, '\\') || str_contains($path, ':')))
+            || ($isUrl && filter_var($path, FILTER_VALIDATE_URL) === false);
+
+        if ($invalid) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Invalid storage path. Provide a relative library path or an https link.',
+            ], 422);
+        }
+
+        if (! $isUrl) {
+            $ownedByAnother = $modelClass::where($column, $path)
+                ->where('teacher_id', '!=', $teacherId)
+                ->exists();
+
+            if ($ownedByAnother) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'This file belongs to another instructor and cannot be published here.',
+                ], 403);
+            }
+        }
+
+        return null;
     }
 }

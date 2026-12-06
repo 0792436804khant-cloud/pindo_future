@@ -210,7 +210,7 @@ class AdminPanelController extends Controller
                     'currency' => $order->currency,
                     'payment_method' => $order->payment_method ?? 'BaridiMob',
                     'tx_reference' => $order->tx_reference ?? ('BM_' . substr($order->order_number, -6)),
-                    'receipt_image' => $order->receipt_image_path ? asset('storage/' . $order->receipt_image_path) : null,
+                    'receipt_image' => $order->receiptViewUrl(),
                     'is_fraud_suspect' => $isDuplicate,
                     'submitted_at_human' => $order->created_at?->diffForHumans() ?? 'الآن',
                 ];

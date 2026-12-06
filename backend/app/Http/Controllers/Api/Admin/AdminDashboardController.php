@@ -385,7 +385,7 @@ class AdminDashboardController extends Controller
             'teacher_payout_dzd' => (float) ($pricing['teacher_net_amount'] ?? 0),
             'platform_commission_dzd' => (float) ($pricing['platform_fee'] ?? 0),
             'payment_method' => $order->payment_method ?? 'BaridiMob',
-            'receipt_url' => $order->receipt_image_path ? '/storage/' . ltrim($order->receipt_image_path, '/') : null,
+            'receipt_url' => $order->receiptViewUrl(),
             'receipt_name' => $order->payment_metadata['original_filename'] ?? basename((string) $order->receipt_image_path),
             'status' => $order->status,
             'rejection_reason' => $order->rejection_reason,

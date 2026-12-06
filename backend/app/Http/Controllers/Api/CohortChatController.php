@@ -15,6 +15,17 @@ use Illuminate\Support\Str;
 
 class CohortChatController extends Controller
 {
+    /** Only http(s) links or files previously stored by this API under /storage/. */
+    private const SAFE_URL_PATTERN = '#^(https?://[^\s<>"]+|/storage/chat_(media|files)/[A-Za-z0-9._-]+)$#i';
+
+    private const ALLOWED_IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp', 'gif'];
+
+    /** Documents, images and audio/video only: never HTML, SVG, scripts or executables. */
+    private const ALLOWED_FILE_EXTENSIONS = [
+        'pdf', 'doc', 'docx', 'ppt', 'pptx', 'xls', 'xlsx', 'txt', 'zip', 'rar',
+        'jpg', 'jpeg', 'png', 'webp', 'gif', 'mp3', 'm4a', 'ogg', 'wav', 'mp4',
+    ];
+
     /**
      * List all cohort chat rooms accessible to the authenticated teacher, student, or admin.
      * Includes persisted last message preview, unread count, members count, and live broadcast flag.
@@ -175,15 +186,21 @@ class CohortChatController extends Controller
         $user = $request->user();
         $cohort = $this->resolveAuthorizedCohort($cohortIdentifier, $user);
 
+        // Users often paste links without a scheme ("www.site.dz"): normalize to https before validating.
+        $rawLink = trim((string) $request->input('link_url', ''));
+        if ($rawLink !== '' && ! preg_match('#^(https?://|/)#i', $rawLink) && ! str_contains($rawLink, ':')) {
+            $request->merge(['link_url' => 'https://' . $rawLink]);
+        }
+
         $validated = $request->validate([
             'text' => ['nullable', 'string', 'max:5000'],
             'message_type' => ['nullable', 'in:text,image,link,file'],
-            'image_url' => ['nullable', 'string'],
-            'image_base64' => ['nullable', 'string'],
-            'file_base64' => ['nullable', 'string'],
+            'image_url' => ['nullable', 'string', 'max:500', 'regex:' . self::SAFE_URL_PATTERN],
+            'image_base64' => ['nullable', 'string', 'max:14000000'],
+            'file_base64' => ['nullable', 'string', 'max:28000000'],
             'image' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp,gif', 'max:10240'],
-            'file' => ['nullable', 'file', 'max:20480'],
-            'link_url' => ['nullable', 'string', 'max:500'],
+            'file' => ['nullable', 'file', 'mimes:' . implode(',', self::ALLOWED_FILE_EXTENSIONS), 'max:20480'],
+            'link_url' => ['nullable', 'string', 'max:500', 'regex:' . self::SAFE_URL_PATTERN],
             'link_title' => ['nullable', 'string', 'max:255'],
             'file_name' => ['nullable', 'string', 'max:255'],
             'file_size_bytes' => ['nullable', 'integer'],
@@ -208,8 +225,8 @@ class CohortChatController extends Controller
             }
             $decoded = base64_decode($raw, true);
             if ($decoded !== false && strlen($decoded) > 0) {
-                $ext = pathinfo($fileName ?: 'photo.jpg', PATHINFO_EXTENSION) ?: 'jpg';
-                $path = 'chat_media/' . Str::uuid() . '.' . strtolower($ext);
+                $ext = $this->resolveSafeUploadExtension($decoded, self::ALLOWED_IMAGE_EXTENSIONS);
+                $path = 'chat_media/' . Str::uuid() . '.' . $ext;
                 Storage::disk('public')->put($path, $decoded);
                 $imageUrl = '/storage/' . $path;
                 $fileSize = $fileSize ?: strlen($decoded);
@@ -230,8 +247,8 @@ class CohortChatController extends Controller
             }
             $decoded = base64_decode($raw, true);
             if ($decoded !== false && strlen($decoded) > 0) {
-                $ext = pathinfo($fileName ?: 'attachment.bin', PATHINFO_EXTENSION) ?: 'bin';
-                $path = 'chat_files/' . Str::uuid() . '.' . strtolower($ext);
+                $ext = $this->resolveSafeUploadExtension($decoded, self::ALLOWED_FILE_EXTENSIONS);
+                $path = 'chat_files/' . Str::uuid() . '.' . $ext;
                 Storage::disk('public')->put($path, $decoded);
                 $linkUrl = '/storage/' . $path;
                 $fileSize = $fileSize ?: strlen($decoded);
@@ -455,5 +472,36 @@ class CohortChatController extends Controller
             'read_by' => $readBy,
             'unread_by' => $unreadBy,
         ];
+    }
+
+    /**
+     * Derive the stored extension from the decoded bytes (never from the client file name)
+     * and refuse anything outside the allow-list, e.g. .php or .html disguised as attachments.
+     */
+    private function resolveSafeUploadExtension(string $bytes, array $allowed): string
+    {
+        $mime = (new \finfo(FILEINFO_MIME_TYPE))->buffer($bytes) ?: 'application/octet-stream';
+        $map = [
+            'image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp', 'image/gif' => 'gif',
+            'application/pdf' => 'pdf', 'text/plain' => 'txt',
+            'application/msword' => 'doc',
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.document' => 'docx',
+            'application/vnd.ms-powerpoint' => 'ppt',
+            'application/vnd.openxmlformats-officedocument.presentationml.presentation' => 'pptx',
+            'application/vnd.ms-excel' => 'xls',
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' => 'xlsx',
+            'application/zip' => 'zip', 'application/x-rar' => 'rar', 'application/vnd.rar' => 'rar',
+            'audio/mpeg' => 'mp3', 'audio/mp4' => 'm4a', 'audio/x-m4a' => 'm4a', 'audio/ogg' => 'ogg',
+            'audio/wav' => 'wav', 'audio/x-wav' => 'wav', 'video/mp4' => 'mp4',
+        ];
+
+        $ext = $map[$mime] ?? null;
+        if ($ext === null || ! in_array($ext, $allowed, true)) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'file' => ['نوع الملف غير مسموح به في المحادثة.'],
+            ]);
+        }
+
+        return $ext;
     }
 }
