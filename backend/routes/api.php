@@ -38,7 +38,10 @@ Route::get('/taxonomy/university', fn () => response()->json([
 
 // Authentication & Role-Based Access Control
 Route::prefix('auth')->group(function () {
-    Route::post('/register', [AuthController::class, 'register'])->name('api.v1.auth.register');
+    // Throttled per IP; generous enough for a class registering together behind one CGNAT address.
+    Route::post('/register', [AuthController::class, 'register'])
+        ->middleware('throttle:30,1')
+        ->name('api.v1.auth.register');
     Route::post('/login', [AuthController::class, 'login'])->name('api.v1.auth.login');
 
     Route::middleware('auth:sanctum')->group(function () {

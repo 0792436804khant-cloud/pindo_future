@@ -23,6 +23,8 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Str;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
@@ -53,15 +55,30 @@ class AdminPanelController extends Controller
             'password' => 'required|string',
         ]);
 
+        // Brute-force protection: 5 failures per email+IP and 20 per IP, locked for 15 minutes.
+        $emailKey = 'admin-web-login:' . Str::transliterate(Str::lower($credentials['email'])) . '|' . $request->ip();
+        $ipKey = 'admin-web-login-ip:' . $request->ip();
+
+        if (RateLimiter::tooManyAttempts($emailKey, 5) || RateLimiter::tooManyAttempts($ipKey, 20)) {
+            $seconds = max(RateLimiter::availableIn($emailKey), RateLimiter::availableIn($ipKey));
+            $minutes = (int) ceil($seconds / 60);
+
+            return back()->withErrors([
+                'email' => "تم تجاوز عدد المحاولات المسموح بها. حاول مجدداً بعد {$minutes} دقيقة.",
+            ])->withInput($request->only('email'));
+        }
+
         $user = User::where('email', $credentials['email'])->first();
 
-        if (!$user || !Hash::check($credentials['password'], $user->password)) {
-            return back()->withErrors(['email' => 'بيانات الدخول غير صحيحة'])->withInput();
+        if (!$user || !Hash::check($credentials['password'], $user->password) || $user->role !== Role::ADMIN) {
+            RateLimiter::hit($emailKey, 900);
+            RateLimiter::hit($ipKey, 900);
+
+            // Same message for wrong password and non-admin account: do not reveal which accounts exist.
+            return back()->withErrors(['email' => 'بيانات الدخول غير صحيحة'])->withInput($request->only('email'));
         }
 
-        if ($user->role !== Role::ADMIN) {
-            return back()->withErrors(['email' => 'هذا الحساب غير مصرح له بالدخول إلى لوحة التحكم الإدارية'])->withInput();
-        }
+        RateLimiter::clear($emailKey);
 
         Auth::login($user, $request->boolean('remember'));
         $request->session()->regenerate();

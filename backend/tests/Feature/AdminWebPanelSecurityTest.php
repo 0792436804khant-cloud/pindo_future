@@ -67,4 +67,37 @@ class AdminWebPanelSecurityTest extends TestCase
             ->assertStatus(200)
             ->assertJsonPath('status', 'success');
     }
+
+    public function test_admin_web_login_locks_out_after_repeated_failures(): void
+    {
+        User::create([
+            'name' => 'Locked Admin',
+            'email' => 'locked.admin@pindofuture.com',
+            'password' => bcrypt('CorrectPass123!'),
+            'role' => Role::ADMIN,
+        ]);
+
+        for ($i = 0; $i < 5; $i++) {
+            $this->post('/admin/login', ['email' => 'locked.admin@pindofuture.com', 'password' => 'wrong-' . $i]);
+        }
+
+        // Even the correct password is refused while locked out.
+        $this->post('/admin/login', ['email' => 'locked.admin@pindofuture.com', 'password' => 'CorrectPass123!'])
+            ->assertSessionHasErrors('email');
+        $this->assertGuest();
+    }
+
+    public function test_non_admin_account_gets_generic_error_on_admin_login(): void
+    {
+        User::create([
+            'name' => 'Plain Student',
+            'email' => 'plain.student@pindofuture.com',
+            'password' => bcrypt('StudentPass123!'),
+            'role' => Role::STUDENT,
+        ]);
+
+        $this->post('/admin/login', ['email' => 'plain.student@pindofuture.com', 'password' => 'StudentPass123!'])
+            ->assertSessionHasErrors(['email' => 'بيانات الدخول غير صحيحة']);
+        $this->assertGuest();
+    }
 }
