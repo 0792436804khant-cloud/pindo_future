@@ -36,18 +36,31 @@ android {
         versionName = flutter.versionName
     }
 
+    // Signing secrets live only in android/key.properties (git-ignored). No fallback values here:
+    // a password committed to the repository would let anyone holding the keystore sign updates.
+    val hasReleaseKeystore = keystorePropertiesFile.exists() &&
+        listOf("keyAlias", "keyPassword", "storeFile", "storePassword")
+            .all { !keystoreProperties.getProperty(it).isNullOrBlank() }
+
     signingConfigs {
-        create("release") {
-            keyAlias = keystoreProperties.getProperty("keyAlias") ?: "pindo_key"
-            keyPassword = keystoreProperties.getProperty("keyPassword") ?: "pindoFuture2026!"
-            storeFile = file(keystoreProperties.getProperty("storeFile") ?: "pindo-release-key.jks")
-            storePassword = keystoreProperties.getProperty("storePassword") ?: "pindoFuture2026!"
+        if (hasReleaseKeystore) {
+            create("release") {
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+                storeFile = file(keystoreProperties.getProperty("storeFile"))
+                storePassword = keystoreProperties.getProperty("storePassword")
+            }
         }
     }
 
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = if (hasReleaseKeystore) {
+                signingConfigs.getByName("release")
+            } else {
+                logger.warn("android/key.properties missing or incomplete: release build is signed with the DEBUG key and cannot be published.")
+                signingConfigs.getByName("debug")
+            }
             isMinifyEnabled = false
             isShrinkResources = false
             proguardFiles(
