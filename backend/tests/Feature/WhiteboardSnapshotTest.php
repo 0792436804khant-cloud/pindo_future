@@ -4,6 +4,8 @@ namespace Tests\Feature;
 
 use App\Models\ClassroomSession;
 use App\Models\ClassroomWhiteboardSnapshot;
+use App\Models\CohortMember;
+use App\Models\StudyCohort;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -117,7 +119,8 @@ class WhiteboardSnapshotTest extends TestCase
     public function test_can_retrieve_latest_whiteboard_snapshot(): void
     {
         // 1. When no snapshot exists
-        $emptyResponse = $this->getJson("/api/v1/sessions/{$this->session->session_id}/whiteboard/latest");
+        $emptyResponse = $this->withHeader('Authorization', 'Bearer ' . $this->studentToken)
+            ->getJson("/api/v1/sessions/{$this->session->session_id}/whiteboard/latest");
         $emptyResponse->assertStatus(200)
             ->assertJson([
                 'status' => 'success',
@@ -136,7 +139,8 @@ class WhiteboardSnapshotTest extends TestCase
             'version' => 1,
         ]);
 
-        $response = $this->getJson("/api/v1/sessions/{$this->session->session_id}/whiteboard/latest");
+        $response = $this->withHeader('Authorization', 'Bearer ' . $this->studentToken)
+            ->getJson("/api/v1/sessions/{$this->session->session_id}/whiteboard/latest");
         $response->assertStatus(200)
             ->assertJson([
                 'status' => 'success',
@@ -170,7 +174,8 @@ class WhiteboardSnapshotTest extends TestCase
             ->assertJsonPath('snapshot.version', 2);
 
         // Verify latest returns version 2
-        $latest = $this->getJson("/api/v1/sessions/{$this->session->session_id}/whiteboard/latest");
+        $latest = $this->withHeader('Authorization', 'Bearer ' . $this->studentToken)
+            ->getJson("/api/v1/sessions/{$this->session->session_id}/whiteboard/latest");
         $latest->assertStatus(200)
             ->assertJsonPath('snapshot.version', 2)
             ->assertJsonPath('snapshot.snapshot_title', 'Part 2');
@@ -196,7 +201,8 @@ class WhiteboardSnapshotTest extends TestCase
             'version' => 2,
         ]);
 
-        $response = $this->getJson("/api/v1/sessions/{$this->session->session_id}/whiteboard/history");
+        $response = $this->withHeader('Authorization', 'Bearer ' . $this->studentToken)
+            ->getJson("/api/v1/sessions/{$this->session->session_id}/whiteboard/history");
         $response->assertStatus(200)
             ->assertJsonStructure([
                 'status',
@@ -210,5 +216,60 @@ class WhiteboardSnapshotTest extends TestCase
         $this->assertCount(2, $snapshots);
         $this->assertEquals(2, $snapshots[0]['version']); // Descending version order
         $this->assertEquals(1, $snapshots[1]['version']);
+    }
+
+    public function test_guest_cannot_read_whiteboard_notes(): void
+    {
+        $this->getJson("/api/v1/sessions/{$this->session->session_id}/whiteboard/latest")->assertStatus(401);
+        $this->getJson("/api/v1/sessions/{$this->session->session_id}/whiteboard/history")->assertStatus(401);
+    }
+
+    public function test_unknown_session_whiteboard_is_404(): void
+    {
+        $this->withHeader('Authorization', 'Bearer ' . $this->studentToken)
+            ->getJson('/api/v1/sessions/SES_DOES_NOT_EXIST/whiteboard/latest')
+            ->assertStatus(404);
+    }
+
+    public function test_only_cohort_members_can_read_cohort_whiteboard(): void
+    {
+        $cohort = StudyCohort::create([
+            'teacher_id' => $this->teacher->id,
+            'name' => 'Whiteboard cohort',
+            'subject' => 'Math',
+            'academic_level' => '3AS',
+            'included_sessions_count' => 4,
+            'is_active' => true,
+        ]);
+        $this->session->update(['cohort_id' => $cohort->id]);
+
+        ClassroomWhiteboardSnapshot::create([
+            'session_id' => $this->session->session_id,
+            'author_id' => $this->teacher->id,
+            'snapshot_title' => 'Private notes',
+            'vector_data' => [],
+            'stroke_count' => 0,
+            'version' => 1,
+        ]);
+
+        $url = "/api/v1/sessions/{$this->session->session_id}/whiteboard";
+
+        // Not a member yet: no access to the notes or the history.
+        $this->withHeader('Authorization', 'Bearer ' . $this->studentToken)->getJson("{$url}/latest")->assertStatus(403);
+        $this->withHeader('Authorization', 'Bearer ' . $this->studentToken)->getJson("{$url}/history")->assertStatus(403);
+
+        CohortMember::create([
+            'cohort_id' => $cohort->id,
+            'student_id' => $this->student->id,
+            'status' => 'active',
+            'sessions_quota' => 4,
+            'sessions_attended' => 0,
+            'joined_at' => now(),
+        ]);
+
+        $this->withHeader('Authorization', 'Bearer ' . $this->studentToken)->getJson("{$url}/latest")
+            ->assertStatus(200)
+            ->assertJsonPath('snapshot.snapshot_title', 'Private notes');
+        $this->withHeader('Authorization', 'Bearer ' . $this->teacherToken)->getJson("{$url}/history")->assertStatus(200);
     }
 }

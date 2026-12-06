@@ -223,7 +223,7 @@ class ClassroomController extends ChangeNotifier {
         sessionId: effectiveSessionId,
         title: title,
         strokes: whiteboardStrokes,
-        token: token,
+        token: token ?? await AuthLocalDataSourceImpl().getToken(),
       );
       return snapshot;
     } catch (e) {
@@ -245,7 +245,7 @@ class ClassroomController extends ChangeNotifier {
     try {
       return await getWhiteboardSnapshotsUseCase!.getHistory(
         sessionId: effectiveSessionId,
-        token: token,
+        token: token ?? await AuthLocalDataSourceImpl().getToken(),
       );
     } catch (e) {
       debugPrint('Error loading whiteboard history: $e');

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Http\Controllers\Concerns\AuthorizesClassroomParticipants;
 use App\Http\Controllers\Controller;
 use App\Models\AppNotification;
 use App\Models\ClassroomAttendance;
@@ -17,47 +18,7 @@ use Illuminate\Support\Facades\Auth;
 
 class ClassroomInteractionController extends Controller
 {
-    /**
-     * Protect minor students inside cohort/course sessions: block un-enrolled strangers from reading or posting chat.
-     */
-    private function authorizeSessionParticipant(ClassroomSession $session): void
-    {
-        $user = Auth::user();
-        if (! $user) {
-            abort(401, 'Authentication required.');
-        }
-
-        if ($user->id === $session->user_id || $user->hasRole(Role::ADMIN)) {
-            return;
-        }
-
-        if ($session->cohort_id) {
-            $isMember = CohortMember::where('cohort_id', $session->cohort_id)
-                ->where('student_id', $user->id)
-                ->where('status', 'active')
-                ->exists();
-            $hasCreditUsage = CreditLedger::where('student_id', $user->id)
-                ->where('classroom_session_id', $session->id)
-                ->exists();
-
-            abort_unless(
-                $isMember || $hasCreditUsage,
-                403,
-                'غير مصرح لك بدخول محادثة أو حضور هذه الحصة لعدم وجود اشتراك فعال في الفوج.'
-            );
-            return;
-        }
-
-        $session->loadMissing('lesson.module.course');
-        $course = $session->lesson?->module?->course;
-        if ($course) {
-            $isEnrolled = Enrollment::where('user_id', $user->id)
-                ->where('course_id', $course->id)
-                ->where('status', Enrollment::STATUS_ACTIVE)
-                ->exists();
-            abort_unless($isEnrolled, 403, 'Enrollment required for this session.');
-        }
-    }
+    use AuthorizesClassroomParticipants;
 
     /**
      * Retrieve messages for a given session.

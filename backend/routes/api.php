@@ -243,13 +243,11 @@ Route::middleware(['auth:sanctum', 'teacher'])->prefix('teacher')->group(functio
 });
 
 // Phase 8: Interactive Whiteboard & Screen Sharing Engine
-Route::prefix('sessions/{sessionId}/whiteboard')->group(function () {
+// Reads are participant-only (lecture notes of minors' sessions are not public).
+Route::middleware('auth:sanctum')->prefix('sessions/{sessionId}/whiteboard')->group(function () {
     Route::get('/latest', [\App\Http\Controllers\Api\WhiteboardSnapshotController::class, 'getLatest'])->name('api.v1.sessions.whiteboard.latest');
     Route::get('/history', [\App\Http\Controllers\Api\WhiteboardSnapshotController::class, 'history'])->name('api.v1.sessions.whiteboard.history');
-
-    Route::middleware('auth:sanctum')->group(function () {
-        Route::post('/snapshots', [\App\Http\Controllers\Api\WhiteboardSnapshotController::class, 'store'])->name('api.v1.sessions.whiteboard.store');
-    });
+    Route::post('/snapshots', [\App\Http\Controllers\Api\WhiteboardSnapshotController::class, 'store'])->name('api.v1.sessions.whiteboard.store');
 });
 
 // Admin Control Panel (Protected: auth:sanctum + admin)

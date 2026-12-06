@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Http\Controllers\Concerns\AuthorizesClassroomParticipants;
 use App\Http\Controllers\Controller;
 use App\Models\ClassroomSession;
 use App\Models\ClassroomWhiteboardSnapshot;
@@ -10,11 +11,15 @@ use Illuminate\Http\Request;
 
 class WhiteboardSnapshotController extends Controller
 {
+    use AuthorizesClassroomParticipants;
+
     /**
      * Get the latest active whiteboard vector state for a classroom session.
      */
     public function getLatest(string $sessionId): JsonResponse
     {
+        $this->authorizeReadAccess($sessionId);
+
         $snapshot = ClassroomWhiteboardSnapshot::where('session_id', $sessionId)
             ->with('author:id,name,role')
             ->orderBy('version', 'desc')
@@ -117,6 +122,8 @@ class WhiteboardSnapshotController extends Controller
      */
     public function history(string $sessionId): JsonResponse
     {
+        $this->authorizeReadAccess($sessionId);
+
         $snapshots = ClassroomWhiteboardSnapshot::where('session_id', $sessionId)
             ->with('author:id,name')
             ->orderBy('version', 'desc')
@@ -138,5 +145,17 @@ class WhiteboardSnapshotController extends Controller
             'session_id' => $sessionId,
             'snapshots' => $snapshots,
         ]);
+    }
+
+    /**
+     * Whiteboard notes belong to the session: same audience as its chat (instructor, admins,
+     * active cohort members / enrolled students). Unknown sessions are a 404, not an empty board.
+     */
+    private function authorizeReadAccess(string $sessionId): void
+    {
+        $session = ClassroomSession::where('session_id', $sessionId)->first();
+        abort_unless($session, 404, 'Classroom session not found.');
+
+        $this->authorizeSessionParticipant($session);
     }
 }
