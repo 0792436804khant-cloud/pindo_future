@@ -20,7 +20,6 @@ import '../../../../parent/data/repositories/parent_repository_impl.dart';
 import '../../../../parent/domain/entities/child_overview_entity.dart';
 import '../../../../parent/presentation/controllers/parent_controller.dart';
 import '../../../../student/presentation/widgets/modals/algerian_payment_sheet_modal.dart';
-import '../../../../../core/config/platform_payment_config.dart';
 
 class ParentDashboardScreen extends StatefulWidget {
   final User user;

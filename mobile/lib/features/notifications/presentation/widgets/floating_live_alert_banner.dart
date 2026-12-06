@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:pindo_future_mobile/core/widgets/glassmorphism.dart';
 import 'package:pindo_future_mobile/features/notifications/data/models/app_notification_model.dart';
@@ -15,7 +14,6 @@ class FloatingLiveAlertBanner extends StatelessWidget {
     required this.onDismiss,
   });
 
-  static const Color _brightCyan = Color(0xFF00E5FF);
   static const Color _electricPurple = Color(0xFF7C4DFF);
   static const Color _neonRed = Color(0xFFEF4444);
 

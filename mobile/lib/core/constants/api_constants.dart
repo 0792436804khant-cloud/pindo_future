@@ -12,6 +12,14 @@ class ApiConstants {
     return productionBaseUrl;
   }
 
+  /// Public web origin of the backend (website, teacher showcase pages, PWA), e.g.
+  /// https://pindofuture-production.up.railway.app. Derived from the API base URL so
+  /// shared links always point to a host that actually serves them.
+  static String get webOrigin => defaultBaseUrl.replaceFirst(RegExp(r'/api/v1/?$'), '');
+
+  /// Shareable teacher showcase deep link (served by GET /teacher/{teacherId}).
+  static String teacherShowcaseUrl(String teacherId) => '$webOrigin/teacher/$teacherId';
+
   // Diagnostic endpoints
   static const String healthEndpoint = '/health';
   static const String pingEndpoint = '/ping';

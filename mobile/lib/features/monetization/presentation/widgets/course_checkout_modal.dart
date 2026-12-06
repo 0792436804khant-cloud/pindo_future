@@ -52,13 +52,6 @@ class _CourseCheckoutModalState extends State<CourseCheckoutModal> {
   int _selectedTab = 0;
 
   final _voucherCodeController = TextEditingController();
-  final _cardNumberController = TextEditingController();
-  final _expMonthController = TextEditingController();
-  final _expYearController = TextEditingController();
-  final _cvcController = TextEditingController();
-  final _nameController = TextEditingController();
-
-  final _cardFormKey = GlobalKey<FormState>();
   final _voucherFormKey = GlobalKey<FormState>();
 
   bool _isSuccess = false;
@@ -73,11 +66,6 @@ class _CourseCheckoutModalState extends State<CourseCheckoutModal> {
   @override
   void dispose() {
     _voucherCodeController.dispose();
-    _cardNumberController.dispose();
-    _expMonthController.dispose();
-    _expYearController.dispose();
-    _cvcController.dispose();
-    _nameController.dispose();
     super.dispose();
   }
 
@@ -87,24 +75,6 @@ class _CourseCheckoutModalState extends State<CourseCheckoutModal> {
     final success = await widget.monetizationController.redeemCourseVoucher(
       courseId: widget.courseId,
       voucherCode: _voucherCodeController.text.trim(),
-    );
-
-    if (success && mounted) {
-      setState(() => _isSuccess = true);
-      widget.onPaymentSuccess();
-    }
-  }
-
-  Future<void> _submitCardPayment() async {
-    if (!(_cardFormKey.currentState?.validate() ?? false)) return;
-
-    final success = await widget.monetizationController.processCourseCheckout(
-      courseId: widget.courseId,
-      cardNumber: _cardNumberController.text.trim(),
-      expMonth: int.tryParse(_expMonthController.text.trim()) ?? 12,
-      expYear: int.tryParse(_expYearController.text.trim()) ?? 2028,
-      cvc: _cvcController.text.trim(),
-      cardholderName: _nameController.text.trim(),
     );
 
     if (success && mounted) {
@@ -389,118 +359,36 @@ class _CourseCheckoutModalState extends State<CourseCheckoutModal> {
     );
   }
 
+  /// No real card acquirer (SATIM / CIB) is integrated yet, so the app never collects card
+  /// numbers. The server also refuses the simulated card checkout in production.
   Widget _buildCardForm(MonetizationController ctrl) {
-    return Form(
-      key: _cardFormKey,
-      child: Column(
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF59E0B).withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFF59E0B).withValues(alpha: 0.4)),
+      ),
+      child: const Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          TextFormField(
-            controller: _cardNumberController,
-            keyboardType: TextInputType.number,
-            style: const TextStyle(color: Colors.white, fontSize: 14),
-            decoration: InputDecoration(
-              labelText: 'Card Number (Edahabia / CIB / Bank)',
-              labelStyle: const TextStyle(color: Colors.white70, fontSize: 13),
-              prefixIcon: const Icon(Icons.credit_card, color: Colors.white60, size: 20),
-              filled: true,
-              fillColor: Colors.white.withValues(alpha: 0.06),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-            ),
-            validator: (v) => (v == null || v.replaceAll(' ', '').length < 13) ? 'Enter valid card number' : null,
-          ),
-          const SizedBox(height: 10),
-
           Row(
             children: [
+              Icon(Icons.info_outline, color: Color(0xFFFBBF24), size: 20),
+              SizedBox(width: 8),
               Expanded(
-                child: TextFormField(
-                  controller: _expMonthController,
-                  keyboardType: TextInputType.number,
-                  style: const TextStyle(color: Colors.white, fontSize: 14),
-                  decoration: InputDecoration(
-                    labelText: 'MM',
-                    labelStyle: const TextStyle(color: Colors.white70, fontSize: 12),
-                    filled: true,
-                    fillColor: Colors.white.withValues(alpha: 0.06),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                  ),
-                  validator: (v) => (v == null || int.tryParse(v) == null) ? 'MM' : null,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: TextFormField(
-                  controller: _expYearController,
-                  keyboardType: TextInputType.number,
-                  style: const TextStyle(color: Colors.white, fontSize: 14),
-                  decoration: InputDecoration(
-                    labelText: 'YYYY',
-                    labelStyle: const TextStyle(color: Colors.white70, fontSize: 12),
-                    filled: true,
-                    fillColor: Colors.white.withValues(alpha: 0.06),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                  ),
-                  validator: (v) => (v == null || int.tryParse(v) == null) ? 'YYYY' : null,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: TextFormField(
-                  controller: _cvcController,
-                  keyboardType: TextInputType.number,
-                  obscureText: true,
-                  style: const TextStyle(color: Colors.white, fontSize: 14),
-                  decoration: InputDecoration(
-                    labelText: 'CVC',
-                    labelStyle: const TextStyle(color: Colors.white70, fontSize: 12),
-                    filled: true,
-                    fillColor: Colors.white.withValues(alpha: 0.06),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                  ),
-                  validator: (v) => (v == null || v.length < 3) ? 'CVC' : null,
+                child: Text(
+                  'الدفع بالبطاقة الذهبية / CIB غير متاح حالياً',
+                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13.5),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 10),
-
-          TextFormField(
-            controller: _nameController,
-            style: const TextStyle(color: Colors.white, fontSize: 14),
-            decoration: InputDecoration(
-              labelText: 'Cardholder Name',
-              labelStyle: const TextStyle(color: Colors.white70, fontSize: 13),
-              prefixIcon: const Icon(Icons.person, color: Colors.white60, size: 20),
-              filled: true,
-              fillColor: Colors.white.withValues(alpha: 0.06),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-            ),
-            validator: (v) => (v == null || v.trim().isEmpty) ? 'Enter cardholder name' : null,
-          ),
-          const SizedBox(height: 16),
-
-          SizedBox(
-            width: double.infinity,
-            height: 48,
-            child: ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF0D9488),
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-              ),
-              onPressed: ctrl.isProcessingPayment ? null : _submitCardPayment,
-              child: ctrl.isProcessingPayment
-                  ? const SizedBox(
-                      width: 22,
-                      height: 22,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                    )
-                  : Text(
-                      'Pay ${widget.price.toStringAsFixed(0)} DZD & Enroll',
-                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
-                    ),
-            ),
+          SizedBox(height: 8),
+          Text(
+            'يمكنك التفعيل برمز اشتراك تسلّمه المنصة، أو الدفع عبر بريدي موب / CCP وإرسال الوصل من صفحة الفوج ليتم التفعيل بعد المصادقة.',
+            style: TextStyle(color: Colors.white70, fontSize: 12.5, height: 1.5),
           ),
         ],
       ),

@@ -1,10 +1,8 @@
-import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:pindo_future_mobile/features/student/data/models/student_dashboard_model.dart';
 import 'package:pindo_future_mobile/features/student/presentation/widgets/modals/support_ticket_modal.dart';
 import '../modals/subscription_package_modal.dart';
-import '../modals/algerian_payment_sheet_modal.dart';
 
 class StudentMyAccountTab extends StatefulWidget {
   final StudentDashboardData dashboardData;

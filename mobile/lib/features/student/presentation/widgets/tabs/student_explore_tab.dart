@@ -21,7 +21,6 @@ class StudentExploreTab extends StatefulWidget {
 class _StudentExploreTabState extends State<StudentExploreTab> {
   final _searchController = TextEditingController();
   static const Color _brightCyan = Color(0xFF00E5FF);
-  static const Color _electricPurple = Color(0xFF7C4DFF);
 
   @override
   void dispose() {

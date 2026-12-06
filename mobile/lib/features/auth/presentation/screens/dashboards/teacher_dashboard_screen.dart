@@ -21,9 +21,7 @@ import 'package:pindo_future_mobile/features/classroom/presentation/screens/live
 import 'package:pindo_future_mobile/features/classroom/services/livekit_room_service.dart';
 import 'package:pindo_future_mobile/features/courses/data/datasources/course_remote_datasource.dart';
 import 'package:pindo_future_mobile/features/courses/data/repositories/course_repository_impl.dart';
-import 'package:pindo_future_mobile/features/courses/domain/entities/teacher_showcase_entity.dart';
 import 'package:pindo_future_mobile/features/courses/presentation/controllers/course_controller.dart';
-import 'package:pindo_future_mobile/features/courses/presentation/screens/teacher_course_builder_screen.dart';
 import 'package:pindo_future_mobile/features/courses/presentation/screens/teacher_showcase_screen.dart';
 import 'package:pindo_future_mobile/features/monetization/data/datasources/monetization_remote_datasource.dart';
 import 'package:pindo_future_mobile/features/monetization/data/repositories/monetization_repository_impl.dart';

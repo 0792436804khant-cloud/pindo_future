@@ -1,8 +1,8 @@
-import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:pindo_future_mobile/core/constants/api_constants.dart';
 import 'package:pindo_future_mobile/features/teachers/data/models/teacher_dashboard_model.dart';
 import '../modals/teacher_support_modal.dart';
 import '../modals/teacher_story_viewer_modal.dart';
@@ -668,7 +668,7 @@ class _TeacherAccountTabState extends State<TeacherAccountTab> {
   @override
   Widget build(BuildContext context) {
     final profile = _currentProfile;
-    final deepLink = 'https://pindofuture.com/teacher/${profile.teacherId}';
+    final deepLink = ApiConstants.teacherShowcaseUrl(profile.teacherId);
 
     return SingleChildScrollView(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
