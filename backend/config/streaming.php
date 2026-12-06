@@ -15,9 +15,12 @@ return [
     'provider' => env('SFU_PROVIDER', 'livekit'),
 
     'livekit' => [
-        'url' => env('LIVEKIT_URL', 'wss://livekit.pindofuture.com'),
-        'api_key' => env('LIVEKIT_API_KEY', 'devkey_pindo_future'),
-        'api_secret' => env('LIVEKIT_API_SECRET', 'secret_pindo_future_webrtc_cluster_key_123'),
+        // Dev defaults match the local docker-compose LiveKit (--dev). In production they are
+        // intentionally empty: tokens are refused until real credentials are configured, so a
+        // missing env var can never fall back to a publicly known signing secret.
+        'url' => env('LIVEKIT_URL', env('APP_ENV') === 'production' ? null : 'ws://127.0.0.1:7880'),
+        'api_key' => env('LIVEKIT_API_KEY', env('APP_ENV') === 'production' ? null : 'devkey_pindo_future'),
+        'api_secret' => env('LIVEKIT_API_SECRET', env('APP_ENV') === 'production' ? null : 'secret_pindo_future_webrtc_cluster_key_123'),
         'token_ttl' => (int) env('LIVEKIT_TOKEN_TTL', 32400), // 9 hours in seconds (supports 4-5+ hour marathon classes)
     ],
 

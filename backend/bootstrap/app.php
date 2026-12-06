@@ -27,5 +27,13 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions) {
-        //
+        // Live streaming credentials missing/weak: fail closed with a clear 503 instead of a 500.
+        $exceptions->render(function (\App\Services\Streaming\StreamingNotConfiguredException $e) {
+            report($e);
+
+            return response()->json([
+                'status' => 'error',
+                'message' => 'خدمة البث المباشر غير مهيأة حالياً على الخادم. يرجى التواصل مع الإدارة.',
+            ], 503);
+        });
     })->create();

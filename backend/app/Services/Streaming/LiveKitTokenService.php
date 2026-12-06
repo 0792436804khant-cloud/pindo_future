@@ -19,9 +19,9 @@ class LiveKitTokenService
         ?string $serverUrl = null,
         ?int $tokenTtl = null
     ) {
-        $this->apiKey = $apiKey ?? config('streaming.livekit.api_key', 'devkey_pindo_future');
-        $this->apiSecret = $apiSecret ?? config('streaming.livekit.api_secret', 'secret_pindo_future_webrtc_cluster_key_123');
-        $this->serverUrl = $serverUrl ?? config('streaming.livekit.url', 'wss://livekit.pindofuture.com');
+        $this->apiKey = (string) ($apiKey ?? config('streaming.livekit.api_key') ?? '');
+        $this->apiSecret = (string) ($apiSecret ?? config('streaming.livekit.api_secret') ?? '');
+        $this->serverUrl = (string) ($serverUrl ?? config('streaming.livekit.url') ?? '');
         $this->tokenTtl = $tokenTtl ?? config('streaming.livekit.token_ttl', 21600);
     }
 
@@ -173,6 +173,8 @@ class LiveKitTokenService
         array $grants,
         array $metadata = []
     ): string {
+        $this->assertConfigured();
+
         $issuedAt = time();
         $notBefore = $issuedAt - 10; // 10s clock drift allowance
         $expiresAt = $issuedAt + $this->tokenTtl;
@@ -213,6 +215,8 @@ class LiveKitTokenService
      */
     public function validateToken(string $token): array
     {
+        $this->assertConfigured();
+
         $parts = explode('.', $token);
         if (count($parts) !== 3) {
             throw new InvalidArgumentException('Malformed JWT token structure.');
@@ -263,5 +267,24 @@ class LiveKitTokenService
         }
 
         return base64_decode(strtr($data, '-_', '+/'));
+    }
+
+    public function isConfigured(): bool
+    {
+        return $this->apiKey !== '' && strlen($this->apiSecret) >= 32 && $this->serverUrl !== '';
+    }
+
+    /**
+     * Never sign tokens with a missing or weak secret.
+     *
+     * @throws StreamingNotConfiguredException
+     */
+    protected function assertConfigured(): void
+    {
+        if (! $this->isConfigured()) {
+            throw new StreamingNotConfiguredException(
+                'LiveKit is not configured: set LIVEKIT_URL, LIVEKIT_API_KEY and LIVEKIT_API_SECRET (32+ chars).'
+            );
+        }
     }
 }

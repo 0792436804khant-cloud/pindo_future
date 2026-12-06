@@ -101,6 +101,19 @@ class ClassroomRegressionTest extends TestCase
         $this->assertSame('m105', $messages[99]['message']);
     }
 
+    public function test_token_issuance_fails_closed_when_livekit_secret_missing(): void
+    {
+        config(['streaming.livekit.api_secret' => null]);
+
+        $teacher = $this->makeUser(Role::TEACHER);
+        $session = $this->cohortSession($teacher, ClassroomSession::STATUS_ACTIVE);
+
+        $this->actingAs($teacher, 'sanctum')
+            ->postJson("/api/v1/sessions/{$session->session_id}/token")
+            ->assertStatus(503)
+            ->assertJsonMissingPath('token');
+    }
+
     public function test_whiteboard_snapshot_requires_existing_session(): void
     {
         $teacher = $this->makeUser(Role::TEACHER);
