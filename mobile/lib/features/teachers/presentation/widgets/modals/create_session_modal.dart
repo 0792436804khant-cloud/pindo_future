@@ -504,7 +504,7 @@ class _CreateSessionModalState extends State<CreateSessionModal> {
                 ),
                 child: SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  activeColor: _brightCyan,
+                  activeThumbColor: _brightCyan,
                   title: const Text(
                     'تسجيل البث تلقائياً ونشره في المكتبة للتلاميذ',
                     style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
@@ -521,14 +521,14 @@ class _CreateSessionModalState extends State<CreateSessionModal> {
               ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                activeColor: _brightCyan,
+                activeThumbColor: _brightCyan,
                 title: const Text('السماح بالمحادثة النصية أثناء الشرح', style: TextStyle(color: Colors.white, fontSize: 13)),
                 value: _allowChat,
                 onChanged: (val) => setState(() => _allowChat = val),
               ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                activeColor: _brightCyan,
+                activeThumbColor: _brightCyan,
                 title: const Text('كتم ميكروفونات الطلاب تلقائياً عند الدخول', style: TextStyle(color: Colors.white, fontSize: 13)),
                 value: _muteOnEntry,
                 onChanged: (val) => setState(() => _muteOnEntry = val),

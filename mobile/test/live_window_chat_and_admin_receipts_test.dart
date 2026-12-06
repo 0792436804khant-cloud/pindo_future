@@ -310,7 +310,7 @@ void main() {
     final expectedHhMm =
         '${expectedLocal.hour.toString().padLeft(2, '0')}:${expectedLocal.minute.toString().padLeft(2, '0')}';
 
-    final item = TeacherScheduleItem.fromJson({
+    final item = TeacherScheduleItem.fromJson(const {
       'id': 10,
       'session_id': 'SES_TZ_TEST',
       'title': 'اختبار التوقيت',

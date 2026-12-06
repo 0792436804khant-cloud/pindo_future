@@ -387,9 +387,9 @@ class _TeacherScheduleTabState extends State<TeacherScheduleTab> {
                     textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: 6),
-                  Text(
+                  const Text(
                     'اضغط على «برمجة حصة» لجدولة موعد جديد أو اختر يوماً آخر من الرزنامة.',
-                    style: const TextStyle(color: Colors.white38, fontSize: 12),
+                    style: TextStyle(color: Colors.white38, fontSize: 12),
                     textAlign: TextAlign.center,
                   ),
                 ],

@@ -49,7 +49,6 @@ class _AttendanceExcelSheetModalState extends State<AttendanceExcelSheetModal> {
   String? _error;
 
   int _includedSessionsCount = 8;
-  int _extraSessionsCount = 0;
   bool _extraSessionsIsPaid = false;
   double _extraSessionPriceDzd = 0;
 
@@ -137,9 +136,6 @@ class _AttendanceExcelSheetModalState extends State<AttendanceExcelSheetModal> {
           _includedSessionsCount = (quotaMap['included_sessions_count'] is num)
               ? (quotaMap['included_sessions_count'] as num).toInt().clamp(1, 100)
               : 8;
-          _extraSessionsCount = (quotaMap['extra_sessions_count'] is num)
-              ? (quotaMap['extra_sessions_count'] as num).toInt()
-              : 0;
           _extraSessionsIsPaid = quotaMap['extra_sessions_is_paid'] == true || quotaMap['extra_sessions_is_paid'] == 1;
           _extraSessionPriceDzd = (quotaMap['extra_session_price_dzd'] is num)
               ? (quotaMap['extra_session_price_dzd'] as num).toDouble()

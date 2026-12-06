@@ -577,11 +577,11 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
                 ),
               ),
               const SizedBox(width: 8),
-              Flexible(
+              const Flexible(
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
                   alignment: Alignment.centerLeft,
-                  child: const Text(
+                  child: Text(
                     'SYSTEM SECURE • 30,000 CAPACITY LIVE SFU',
                     style: TextStyle(
                       color: Color(0xFF34D399),

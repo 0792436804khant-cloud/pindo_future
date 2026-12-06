@@ -46,7 +46,7 @@ class _FakeAuthRepository implements AuthRepository {
 
 void main() {
   group('Admin Command Center Widget Tests', () {
-    final testUser = User(
+    const testUser = User(
       id: 1,
       name: 'System Root Admin',
       email: 'admin@pindofuture.com',

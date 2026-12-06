@@ -10,7 +10,7 @@ void main() {
       type: 'live_session_started',
       title: '🔴 الحصة المباشرة بدأت الآن!',
       body: 'الأستاذ أحمد بلحاج بدأ البث المباشر لمادة الرياضيات.',
-      data: {
+      data: const {
         'session_id': 'SES-TEST-LIVE-123',
         'is_live': true,
       },

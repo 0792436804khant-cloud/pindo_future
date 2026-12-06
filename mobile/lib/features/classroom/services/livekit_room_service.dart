@@ -287,9 +287,14 @@ class LiveKitRoomService extends ChangeNotifier {
       highPassFilter: _isNoiseFilterStrict,
       voiceIsolation: _isNoiseFilterStrict,
       typingNoiseDetection: _isNoiseFilterStrict,
+      // Experimental in livekit_client, pinned in pubspec.lock: re-check on every SDK upgrade.
+      // ignore: experimental_member_use
       echoCancellationMode: AudioProcessingMode.automatic,
+      // ignore: experimental_member_use
       noiseSuppressionMode: AudioProcessingMode.automatic,
+      // ignore: experimental_member_use
       autoGainControlMode: AudioProcessingMode.automatic,
+      // ignore: experimental_member_use
       highPassFilterMode: AudioProcessingMode.automatic,
     );
   }
@@ -880,6 +885,8 @@ class LiveKitRoomService extends ChangeNotifier {
           .firstOrNull;
       final track = micPub?.track;
       if (track is LocalAudioTrack) {
+        // Live toggle of noise filters without republishing the mic (experimental SDK API).
+        // ignore: experimental_member_use
         await track.setAudioProcessingOptions(_buildAudioOptions().processing);
       } else {
         await _room!.localParticipant?.setMicrophoneEnabled(false);

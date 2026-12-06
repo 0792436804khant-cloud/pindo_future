@@ -171,7 +171,6 @@ class _TeacherAccountTabState extends State<TeacherAccountTab> {
     );
   }
 
-  void _changeAvatarPhoto() => _showProfilePhotoOptions();
 
   void _showProfilePhotoOptions() {
     final hasStories = _stories.isNotEmpty;

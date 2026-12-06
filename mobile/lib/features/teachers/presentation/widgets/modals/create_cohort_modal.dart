@@ -418,7 +418,7 @@ class _CreateCohortModalState extends State<CreateCohortModal> {
 
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
-                      activeColor: _brightCyan,
+                      activeThumbColor: _brightCyan,
                       title: const Text(
                         'إتاحة مكتبة التسجيلات الإلكترونية للطلاب',
                         style: TextStyle(color: Colors.white, fontSize: 13),
@@ -586,7 +586,7 @@ class _CreateCohortModalState extends State<CreateCohortModal> {
                     const SizedBox(height: 8),
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
-                      activeColor: Colors.amber,
+                      activeThumbColor: Colors.amber,
                       title: const Text(
                         'الحصص الإضافية مدفوعة للمشتركين؟',
                         style: TextStyle(color: Colors.white, fontSize: 13),
@@ -633,7 +633,7 @@ class _CreateCohortModalState extends State<CreateCohortModal> {
 
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                activeColor: _brightCyan,
+                activeThumbColor: _brightCyan,
                 title: const Text('فتح التسجيل الفوري في الفوج', style: TextStyle(color: Colors.white, fontSize: 13.5)),
                 subtitle: const Text('يظهر الفوج مباشرة في قسم اكتشف للطلاب', style: TextStyle(color: Colors.white54, fontSize: 11.5)),
                 value: _isOpenRegistration,

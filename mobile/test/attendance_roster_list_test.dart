@@ -44,10 +44,10 @@ void main() {
 
   testWidgets('TeacherNotificationsSheet handles long reminder titles in RTL without overflow', (tester) async {
     await tester.pumpWidget(
-      MaterialApp(
+      const MaterialApp(
         home: Scaffold(
           body: TeacherNotificationsSheet(
-            notifications: const [
+            notifications: [
               TeacherNotificationItem(
                 id: '1',
                 title: '⏰ تذكير بحصة مجدولة طويلة جداً للتأكد من عدم خروج النص عن الحواف: درس 5 في الفيزياء',

@@ -409,7 +409,7 @@ class _TeacherCohortLibraryModalState extends State<TeacherCohortLibraryModal>
                 const SizedBox(height: 8),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  activeColor: const Color(0xFF10B981),
+                  activeThumbColor: const Color(0xFF10B981),
                   title: const Text(
                     'منشور وظاهر للتلاميذ المشتركين',
                     style: TextStyle(color: Colors.white, fontSize: 12.5),
@@ -546,7 +546,7 @@ class _TeacherCohortLibraryModalState extends State<TeacherCohortLibraryModal>
                 const SizedBox(height: 8),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  activeColor: const Color(0xFF10B981),
+                  activeThumbColor: const Color(0xFF10B981),
                   title: const Text(
                     'منشور في مكتبة التلاميذ',
                     style: TextStyle(color: Colors.white, fontSize: 12.5),

@@ -522,7 +522,7 @@ class _TeacherStoryViewerModalState extends State<TeacherStoryViewerModal>
                                   const SizedBox(width: 8),
                                   const Text('•', style: TextStyle(color: Colors.white38, fontSize: 11)),
                                   const SizedBox(width: 8),
-                                  Icon(Icons.visibility_outlined, size: 12, color: Colors.white60),
+                                  const Icon(Icons.visibility_outlined, size: 12, color: Colors.white60),
                                   const SizedBox(width: 3),
                                   Text(
                                     '${story.viewsCount}',
