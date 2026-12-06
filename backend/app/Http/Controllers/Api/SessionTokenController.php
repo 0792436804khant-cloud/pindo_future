@@ -69,6 +69,7 @@ class SessionTokenController extends Controller
         $user = $request->user('sanctum') ?? $request->user();
 
         $isHost = $user && ($user->id === $session->user_id || $user->hasRole(Role::ADMIN));
+        $chargeCreditForCohortSession = false;
 
         // Phase 5 Access Gate: Check if session is tied to a Course Curriculum Lesson
         $session->loadMissing('lesson.module.course');
@@ -177,30 +178,9 @@ class SessionTokenController extends Controller
                 }
             }
 
-            // Atomically deduct single session credit during 18:00 join storms without race-condition double charges
-            if ($creditBalance > 0) {
-                \Illuminate\Support\Facades\DB::transaction(function () use ($user, $session) {
-                    $alreadyCharged = \App\Models\CreditLedger::where('student_id', $user->id)
-                        ->where('classroom_session_id', $session->id)
-                        ->where('type', 'usage')
-                        ->lockForUpdate()
-                        ->exists();
-
-                    if (! $alreadyCharged) {
-                        $freshBalance = \App\Models\CreditLedger::getStudentBalance($user->id);
-                        if ($freshBalance > 0) {
-                            \App\Models\CreditLedger::create([
-                                'student_id' => $user->id,
-                                'classroom_session_id' => $session->id,
-                                'type' => 'usage',
-                                'credits_amount' => -1,
-                                'balance_after' => $freshBalance - 1,
-                                'notes' => "Attended cohort session: {$session->title}",
-                            ]);
-                        }
-                    }
-                });
-            }
+            // Credit is charged only after every gate passes (including "session not started"),
+            // so a student who taps "join" early is never charged for a class they could not enter.
+            $chargeCreditForCohortSession = $creditBalance > 0;
         }
 
         // If session is scheduled, only host can enter to prepare equipment
@@ -209,6 +189,31 @@ class SessionTokenController extends Controller
                 'status' => 'error',
                 'message' => 'The classroom session has not started yet. Please wait for the instructor.',
             ], 422);
+        }
+
+        // Atomically deduct a single session credit during 18:00 join storms without double charges.
+        if ($chargeCreditForCohortSession) {
+            \Illuminate\Support\Facades\DB::transaction(function () use ($user, $session) {
+                $alreadyCharged = \App\Models\CreditLedger::where('student_id', $user->id)
+                    ->where('classroom_session_id', $session->id)
+                    ->where('type', 'usage')
+                    ->lockForUpdate()
+                    ->exists();
+
+                if (! $alreadyCharged) {
+                    $freshBalance = \App\Models\CreditLedger::getStudentBalance($user->id);
+                    if ($freshBalance > 0) {
+                        \App\Models\CreditLedger::create([
+                            'student_id' => $user->id,
+                            'classroom_session_id' => $session->id,
+                            'type' => 'usage',
+                            'credits_amount' => -1,
+                            'balance_after' => $freshBalance - 1,
+                            'notes' => "Attended cohort session: {$session->title}",
+                        ]);
+                    }
+                }
+            });
         }
 
         if ($isHost) {

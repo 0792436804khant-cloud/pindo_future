@@ -66,7 +66,14 @@ class WhiteboardSnapshotController extends Controller
         $classroomSession = ClassroomSession::where('session_id', $sessionId)->first();
         $user = $request->user();
 
-        if ($classroomSession && $classroomSession->user_id !== $user->id && ! $user->hasRole(\App\Models\Role::ADMIN)) {
+        if (! $classroomSession) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Classroom session not found.',
+            ], 404);
+        }
+
+        if ($classroomSession->user_id !== $user->id && ! $user->hasRole(\App\Models\Role::ADMIN)) {
             return response()->json([
                 'status' => 'error',
                 'message' => 'Only the session instructor can publish whiteboard snapshots.',

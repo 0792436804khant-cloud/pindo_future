@@ -75,11 +75,15 @@ class ClassroomInteractionController extends Controller
 
         $this->authorizeSessionParticipant($session);
 
+        // Latest 100 messages (long 4-5h sessions exceed 100), returned in chronological order.
         $messages = ClassroomMessage::with('user:id,name,role,teacher_id')
             ->where('session_id', $sessionId)
-            ->orderBy('created_at', 'asc')
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
             ->limit(100)
             ->get()
+            ->reverse()
+            ->values()
             ->map(function ($msg) {
                 return [
                     'id' => $msg->id,
