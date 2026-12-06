@@ -209,7 +209,17 @@ class AdminDashboardController extends Controller
 
         $pricing = $cohort->resolvePackagePricing($order->package_type ?? StudyCohort::PACKAGE_FULL_BUNDLE);
 
-        DB::transaction(function () use ($order, $cohort, $pricing) {
+        $alreadyApproved = false;
+
+        DB::transaction(function () use ($order, $cohort, $pricing, &$alreadyApproved) {
+            // Row lock: two concurrent approvals must not double-credit quota or earnings.
+            $lockedStatus = Order::whereKey($order->id)->lockForUpdate()->value('status');
+            if ($lockedStatus === Order::STATUS_COMPLETED) {
+                $alreadyApproved = true;
+
+                return;
+            }
+
             $order->update([
                 'status' => Order::STATUS_COMPLETED,
                 'paid_at' => now(),
@@ -282,6 +292,14 @@ class AdminDashboardController extends Controller
                 ]);
             }
         });
+
+        if ($alreadyApproved) {
+            return response()->json([
+                'status' => 'notice',
+                'message' => 'تم تفعيل هذا الوصل مسبقاً.',
+                'data' => $this->formatPendingReceipt($order->fresh(['user', 'cohort.teacher'])),
+            ]);
+        }
 
         Cache::forget("teacher:dashboard:{$cohort->teacher_id}");
         Cache::forget("student:dashboard:{$order->user_id}");

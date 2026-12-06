@@ -121,6 +121,22 @@ class TeacherPayoutService
             $bankRib,
             $holderName
         ) {
+            // Lock the teacher's available earnings first so concurrent requests serialize,
+            // then re-check the balance inside the lock (prevents double withdrawal races).
+            $availableEarnings = TeacherEarning::where('teacher_id', $teacher->id)
+                ->where('status', TeacherEarning::STATUS_AVAILABLE)
+                ->orderBy('created_at', 'asc')
+                ->orderBy('id', 'asc')
+                ->lockForUpdate()
+                ->get();
+
+            $availableBalance = round((float) $availableEarnings->sum(fn (TeacherEarning $e) => (float) $e->net_amount), 2);
+            if ($requestedAmount - $availableBalance > 0.001) {
+                throw new \DomainException(
+                    "المبلغ المطلوب ({$requestedAmount} دج) يتجاوز رصيدك المتاح للسحب ({$availableBalance} دج)."
+                );
+            }
+
             $payout = TeacherPayout::create([
                 'teacher_id' => $teacher->id,
                 'amount' => $requestedAmount,
@@ -134,18 +150,41 @@ class TeacherPayoutService
                 'account_holder_name' => $holderName,
             ]);
 
-            $availableEarnings = TeacherEarning::where('teacher_id', $teacher->id)
-                ->where('status', TeacherEarning::STATUS_AVAILABLE)
-                ->orderBy('created_at', 'asc')
-                ->lockForUpdate()
-                ->get();
-
+            // Reserve exactly the requested amount. When an earning is larger than what is still
+            // needed, split it so the unrequested remainder stays available to the teacher.
             $accumulated = 0.0;
             foreach ($availableEarnings as $earning) {
-                if ($accumulated >= $requestedAmount) {
+                $stillNeeded = round($requestedAmount - $accumulated, 2);
+                if ($stillNeeded <= 0) {
                     break;
                 }
-                $accumulated += (float) $earning->net_amount;
+
+                $net = round((float) $earning->net_amount, 2);
+                if ($net - $stillNeeded > 0.001) {
+                    $remainder = $earning->replicate();
+                    $remainder->forceFill([
+                        'gross_amount' => 0,
+                        'platform_fee' => 0,
+                        'live_gross_amount' => 0,
+                        'library_gross_amount' => 0,
+                        'live_platform_fee' => 0,
+                        'library_platform_fee' => 0,
+                        'net_amount' => round($net - $stillNeeded, 2),
+                        'status' => TeacherEarning::STATUS_AVAILABLE,
+                        'payout_id' => null,
+                    ])->save();
+
+                    $earning->forceFill([
+                        'net_amount' => $stillNeeded,
+                        'status' => TeacherEarning::STATUS_PENDING,
+                        'payout_id' => $payout->id,
+                    ])->save();
+                    $accumulated += $stillNeeded;
+
+                    break;
+                }
+
+                $accumulated += $net;
                 $earning->update([
                     'status' => TeacherEarning::STATUS_PENDING,
                     'payout_id' => $payout->id,

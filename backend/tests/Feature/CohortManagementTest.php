@@ -8,6 +8,8 @@ use App\Models\Role;
 use App\Models\StudyCohort;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -295,33 +297,44 @@ class CohortManagementTest extends TestCase
             ->assertJsonPath('data.cohorts.0.name', 'فوج الاجتماعيات الممتاز')
             ->assertJsonPath('data.teacher.teaching_years.0', '3AS (BAC)');
 
-        // Student 1 chooses live_only (2000 -> 15% fee = 300, net = 1700)
+        // Direct join of a paid cohort is refused: payment must be proven by a receipt first.
         $this->actingAs($student1)->postJson("/api/v1/student/cohorts/{$cohortId}/join", [
             'package_type' => StudyCohort::PACKAGE_LIVE_ONLY,
-        ])->assertStatus(201)
-            ->assertJsonPath('pricing_breakdown.platform_fee', 300)
-            ->assertJsonPath('pricing_breakdown.teacher_net_amount', 1700)
-            ->assertJsonPath('membership.live_access', true)
-            ->assertJsonPath('membership.library_access', false);
+        ])->assertStatus(402)
+            ->assertJsonPath('requires_payment', true);
+        $this->assertSame(0, \App\Models\TeacherEarning::where('teacher_id', $teacher->id)->count());
 
+        Storage::fake('public');
+        $admin = $this->createUser(Role::ADMIN);
+
+        // Student 1 chooses live_only (2000 -> 15% fee = 300, net = 1700)
         // Student 2 chooses library_only (1000 -> 10% fee = 100, net = 900)
-        $this->actingAs($student2)->postJson("/api/v1/student/cohorts/{$cohortId}/join", [
-            'package_type' => StudyCohort::PACKAGE_LIBRARY_ONLY,
-        ])->assertStatus(201)
-            ->assertJsonPath('pricing_breakdown.platform_fee', 100)
-            ->assertJsonPath('pricing_breakdown.teacher_net_amount', 900)
-            ->assertJsonPath('membership.live_access', false)
-            ->assertJsonPath('membership.library_access', true);
-
         // Student 3 chooses full_bundle (2700 - (15% of 2000 + 10% of 1000) = 2700 - 400 = 2300)
-        $this->actingAs($student3)->postJson("/api/v1/student/cohorts/{$cohortId}/join", [
-            'package_type' => StudyCohort::PACKAGE_FULL_BUNDLE,
-        ])->assertStatus(201)
-            ->assertJsonPath('pricing_breakdown.gross_amount', 2700)
-            ->assertJsonPath('pricing_breakdown.platform_fee', 400)
-            ->assertJsonPath('pricing_breakdown.teacher_net_amount', 2300)
-            ->assertJsonPath('membership.live_access', true)
-            ->assertJsonPath('membership.library_access', true);
+        $expectations = [
+            [$student1, StudyCohort::PACKAGE_LIVE_ONLY, 300, 1700, true, false],
+            [$student2, StudyCohort::PACKAGE_LIBRARY_ONLY, 100, 900, false, true],
+            [$student3, StudyCohort::PACKAGE_FULL_BUNDLE, 400, 2300, true, true],
+        ];
+
+        foreach ($expectations as [$student, $package, $fee, $net, $live, $library]) {
+            $orderId = $this->actingAs($student)->post("/api/v1/student/cohorts/{$cohortId}/subscribe-receipt", [
+                'receipt' => UploadedFile::fake()->image("receipt_{$student->id}.jpg"),
+                'payment_method' => 'BaridiMob',
+                'package_type' => $package,
+            ], ['Accept' => 'application/json'])
+                ->assertStatus(201)
+                ->json('data.order_id');
+
+            $this->actingAs($admin)->postJson("/api/v1/admin/receipts/{$orderId}/approve")
+                ->assertStatus(200)
+                ->assertJsonPath('data.platform_commission_dzd', $fee)
+                ->assertJsonPath('data.teacher_payout_dzd', $net);
+
+            $member = CohortMember::where('cohort_id', $cohortId)->where('student_id', $student->id)->first();
+            $this->assertSame('active', $member->status);
+            $this->assertSame($live, (bool) $member->live_access);
+            $this->assertSame($library, (bool) $member->library_access);
+        }
 
         // Verify accurate revenue breakdown on teacher earnings endpoint
         $this->actingAs($teacher)->getJson('/api/v1/teacher/earnings')

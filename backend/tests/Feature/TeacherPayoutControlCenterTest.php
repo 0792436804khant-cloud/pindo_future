@@ -173,4 +173,42 @@ class TeacherPayoutControlCenterTest extends TestCase
         $this->assertEquals(TeacherEarning::STATUS_AVAILABLE, $earning->fresh()->status);
         $this->assertNull($earning->fresh()->payout_id);
     }
+
+    public function test_partial_payout_keeps_unrequested_remainder_available(): void
+    {
+        $admin = $this->makeUser(Role::ADMIN, 'مسؤول المركز');
+        $teacher = $this->makeUser(Role::TEACHER, 'الأستاذ سمير');
+        $this->seedAvailableEarning($teacher, 8000.0);
+
+        $payoutId = $this->actingAs($teacher, 'sanctum')
+            ->postJson('/api/v1/teacher/payouts/request', [
+                'amount' => 3000,
+                'payout_method' => 'ccp',
+                'ccp_account' => '0011223344 Clé 55',
+            ])
+            ->assertStatus(201)
+            ->json('payout.id');
+
+        $available = fn () => (float) TeacherEarning::where('teacher_id', $teacher->id)
+            ->where('status', TeacherEarning::STATUS_AVAILABLE)->sum('net_amount');
+        $this->assertEqualsWithDelta(5000.0, $available(), 0.001);
+        $this->assertEqualsWithDelta(3000.0, (float) TeacherEarning::where('payout_id', $payoutId)->sum('net_amount'), 0.001);
+
+        // A second request larger than what is left is refused.
+        $this->actingAs($teacher, 'sanctum')
+            ->postJson('/api/v1/teacher/payouts/request', [
+                'amount' => 6000,
+                'payout_method' => 'ccp',
+                'ccp_account' => '0011223344 Clé 55',
+            ])
+            ->assertStatus(422);
+
+        $this->actingAs($admin)->postJson("/admin/api/payouts/{$payoutId}/approve")->assertOk();
+
+        $this->assertEqualsWithDelta(3000.0, (float) TeacherEarning::where('teacher_id', $teacher->id)
+            ->where('status', TeacherEarning::STATUS_PAID_OUT)->sum('net_amount'), 0.001);
+        $this->assertEqualsWithDelta(5000.0, $available(), 0.001);
+        // Total net earned is preserved (no money created or lost by the split).
+        $this->assertEqualsWithDelta(8000.0, (float) TeacherEarning::where('teacher_id', $teacher->id)->sum('net_amount'), 0.001);
+    }
 }

@@ -30,6 +30,10 @@ class PaymentGatewayService
      */
     public function chargeCourse(User $student, Course $course, array $paymentDetails): Order
     {
+        if (! $this->cardPaymentsEnabled()) {
+            throw new Exception('الدفع بالبطاقة غير متاح حالياً. يرجى استعمال الدفع بوصل بريدي موب / CCP.');
+        }
+
         $amount = (float) $course->price;
 
         if ($amount < 0) {
@@ -151,15 +155,27 @@ class PaymentGatewayService
     {
         $code = strtoupper(trim($voucherCode));
 
-        // Accept standard platform academic voucher formats (e.g. PINDO2026, BAC2026, VOUCH-XXXX)
-        if (strlen($code) < 4) {
-            throw new Exception('Invalid voucher code. Please enter a valid activation code.');
+        // Only platform-issued codes (configured in PAYMENT_VOUCHER_CODES) are accepted.
+        $issuedCodes = (array) config('payments.voucher_codes', []);
+        if (strlen($code) < 4 || ! in_array($code, $issuedCodes, true)) {
+            throw new Exception('رمز التفعيل غير صالح. يرجى التأكد من الرمز المسلّم من طرف المنصة.');
+        }
+
+        $alreadyRedeemed = Order::where('user_id', $student->id)
+            ->where('course_id', $course->id)
+            ->where('payment_method', 'activation_voucher')
+            ->where('status', Order::STATUS_COMPLETED)
+            ->exists();
+        if ($alreadyRedeemed) {
+            throw new Exception('تم استعمال رمز تفعيل لهذه الدورة مسبقاً على حسابك.');
         }
 
         $amount = (float) $course->price;
         $chargeId = 'vouch_' . strtolower(Str::random(20));
 
-        return DB::transaction(function () use ($student, $course, $amount, $code, $chargeId) {
+        $voucherPlatformFee = round($amount * (self::PLATFORM_FEE_PERCENTAGE / 100), 2);
+
+        return DB::transaction(function () use ($student, $course, $amount, $code, $chargeId, $voucherPlatformFee) {
             $existingEnrollment = Enrollment::where('user_id', $student->id)
                 ->where('course_id', $course->id)
                 ->first();
@@ -185,8 +201,8 @@ class PaymentGatewayService
                 'order_id' => $order->id,
                 'course_id' => $course->id,
                 'gross_amount' => $amount,
-                'platform_fee' => 0.00,
-                'net_amount' => $amount,
+                'platform_fee' => $voucherPlatformFee,
+                'net_amount' => round($amount - $voucherPlatformFee, 2),
                 'status' => TeacherEarning::STATUS_AVAILABLE,
             ]);
 
@@ -219,5 +235,13 @@ class PaymentGatewayService
 
             return $order->load(['course.teacher', 'earning']);
         });
+    }
+
+    /**
+     * Whether the (simulated) card checkout is allowed in this environment.
+     */
+    public function cardPaymentsEnabled(): bool
+    {
+        return (bool) config('payments.card_simulator_enabled', false);
     }
 }

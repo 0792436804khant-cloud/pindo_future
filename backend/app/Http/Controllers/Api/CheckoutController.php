@@ -65,6 +65,7 @@ class CheckoutController extends Controller
                     'total' => $total,
                 ],
                 'already_enrolled' => $isEnrolled,
+                'card_payments_enabled' => $this->paymentGateway->cardPaymentsEnabled(),
             ],
         ]);
     }
@@ -74,6 +75,15 @@ class CheckoutController extends Controller
      */
     public function processCharge(Request $request, int $courseId): JsonResponse
     {
+        // Refuse before touching any card data: no real acquirer is integrated yet.
+        if (! $this->paymentGateway->cardPaymentsEnabled()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'الدفع بالبطاقة غير متاح حالياً. يرجى استعمال الدفع بوصل بريدي موب / CCP.',
+                'card_payments_enabled' => false,
+            ], 422);
+        }
+
         $validated = $request->validate([
             'card_number' => 'required|string',
             'exp_month' => 'required|integer|min:1|max:12',

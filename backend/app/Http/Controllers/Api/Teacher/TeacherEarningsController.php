@@ -191,7 +191,15 @@ class TeacherEarningsController extends Controller
             ], 422);
         }
 
-        $payout = $this->payoutService->submitRequest($teacher, $validated);
+        try {
+            $payout = $this->payoutService->submitRequest($teacher, $validated);
+        } catch (\DomainException $e) {
+            // Balance changed concurrently (re-checked under row lock inside the service).
+            return response()->json([
+                'status' => 'error',
+                'message' => $e->getMessage(),
+            ], 422);
+        }
 
         return response()->json([
             'status' => 'success',

@@ -171,14 +171,26 @@ class CohortEnrollmentController extends Controller
 
         $pricing = $cohort->resolvePackagePricing($packageType);
 
-        $member = DB::transaction(function () use ($cohort, $student, $pricing, $validated) {
+        // Paid packages must go through the receipt verification flow (subscribe-receipt + admin approval).
+        // Direct join is reserved for genuinely free cohorts so no access or teacher earnings are granted unpaid.
+        if ((float) $pricing['gross_amount'] > 0) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'هذا الفوج مدفوع. يرجى إرسال وصل الدفع (بريدي موب / CCP) ليتم تفعيل اشتراكك بعد مصادقة الإدارة.',
+                'requires_payment' => true,
+                'amount_dzd' => (float) $pricing['gross_amount'],
+                'package_type' => $pricing['package_type'],
+            ], 402);
+        }
+
+        $member = DB::transaction(function () use ($cohort, $student, $pricing) {
             $includedQuota = max(1, (int) ($cohort->included_sessions_count ?? 8));
             $member = CohortMember::create([
                 'cohort_id' => $cohort->id,
                 'student_id' => $student->id,
                 'status' => 'active',
                 'package_type' => $pricing['package_type'],
-                'price_paid_dzd' => $pricing['gross_amount'],
+                'price_paid_dzd' => 0,
                 'live_access' => $pricing['live_access'],
                 'library_access' => $pricing['library_access'],
                 'sessions_quota' => $includedQuota,
@@ -188,36 +200,6 @@ class CohortEnrollmentController extends Controller
                 'joined_at' => now(),
                 'ends_at' => now()->addMonth(),
             ]);
-
-            if ($pricing['gross_amount'] > 0) {
-                $order = Order::create([
-                    'user_id' => $student->id,
-                    'cohort_id' => $cohort->id,
-                    'package_type' => $pricing['package_type'],
-                    'amount' => $pricing['gross_amount'],
-                    'currency' => 'DZD',
-                    'status' => Order::STATUS_COMPLETED,
-                    'payment_method' => $validated['payment_method'] ?? 'BaridiMob',
-                    'tx_reference' => $validated['tx_reference'] ?? null,
-                    'paid_at' => now(),
-                    'subscription_ends_at' => now()->addMonth(),
-                ]);
-
-                TeacherEarning::create([
-                    'teacher_id' => $cohort->teacher_id,
-                    'order_id' => $order->id,
-                    'cohort_id' => $cohort->id,
-                    'package_type' => $pricing['package_type'],
-                    'live_gross_amount' => $pricing['live_gross_amount'],
-                    'library_gross_amount' => $pricing['library_gross_amount'],
-                    'live_platform_fee' => $pricing['live_platform_fee'],
-                    'library_platform_fee' => $pricing['library_platform_fee'],
-                    'gross_amount' => $pricing['gross_amount'],
-                    'platform_fee' => $pricing['platform_fee'],
-                    'net_amount' => $pricing['teacher_net_amount'],
-                    'status' => TeacherEarning::STATUS_AVAILABLE,
-                ]);
-            }
 
             $cohort->recalculateEnrolledCount();
 
