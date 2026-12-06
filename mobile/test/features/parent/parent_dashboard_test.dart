@@ -5,6 +5,7 @@ import 'package:pindo_future_mobile/features/auth/domain/entities/user.dart';
 import 'package:pindo_future_mobile/features/auth/presentation/controllers/auth_controller.dart';
 import 'package:pindo_future_mobile/features/auth/presentation/screens/dashboards/parent_dashboard_screen.dart';
 import 'package:pindo_future_mobile/features/parent/domain/entities/child_academic_course_entity.dart';
+import 'package:pindo_future_mobile/features/parent/domain/entities/child_attendance_record_entity.dart';
 import 'package:pindo_future_mobile/features/parent/domain/entities/child_overview_entity.dart';
 import 'package:pindo_future_mobile/features/parent/domain/entities/child_schedule_entity.dart';
 import 'package:pindo_future_mobile/features/parent/domain/entities/guardian_note_entity.dart';
@@ -107,7 +108,7 @@ class MockParentRepository implements ParentRepository {
   @override
   Future<Map<String, dynamic>> getAttendance(String token, int studentId) async => {
         'summary': {'total_watch_hours': 23.6, 'total_watch_minutes': 1420.0, 'total_sessions_attended': 18},
-        'records': [],
+        'records': <ChildAttendanceRecordEntity>[],
       };
 
   @override
@@ -125,7 +126,7 @@ class MockParentRepository implements ParentRepository {
 
   @override
   Future<List<GuardianNoteEntity>> getNotes(String token, int studentId) async => [
-        GuardianNoteEntity(
+        const GuardianNoteEntity(
           id: 1,
           title: 'إشادة بمواظبة التلميذ وتفاعله',
           content: 'أحمد يظهر انضباطاً ممتازاً وفهماً سريعاً للأفكار الرياضية الصعبة خلال البث المباشر.',
@@ -172,7 +173,7 @@ class FakeAuthController extends ChangeNotifier implements AuthController {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  final testParentUser = const User(
+  const testParentUser = User(
     id: 10,
     name: 'عبد القادر قادري',
     email: 'parent.kadri@pindo.dz',
@@ -188,29 +189,23 @@ void main() {
       controller = ParentController(repository: mockRepo, authToken: 'test_token');
     });
 
-    test('ParentController loads realistic fallback children when offline/empty', () async {
+    test('ParentController loads the real linked children from the repository', () async {
       await controller.loadChildren();
 
       expect(controller.children.length, 2);
       expect(controller.children.first.name, 'أحمد أمين قادري');
-      expect(controller.children.first.relationship, contains('BAC 2026'));
-      expect(controller.children.last.name, 'ياسمين قادري');
       expect(controller.selectedChild?.id, 1);
       expect(controller.academics.isNotEmpty, isTrue);
+      expect(controller.errorMessage, isNull);
     });
 
-    test('Live absence radar triggers alert when live session is >= 15 min and child absent', () async {
+    test('Network failure shows an error and never invents children', () async {
+      mockRepo.shouldThrow = true;
       await controller.loadChildren();
 
-      expect(controller.isLiveSessionNow, isTrue);
-      expect(controller.isChildAttendingNow, isFalse);
-      expect(controller.liveMinutesElapsed, 18);
-      expect(controller.isAbsenceAlertTriggered, isTrue);
-
-      // Parent toggles presence (e.g. simulated presence or after student enters)
-      controller.toggleChildLivePresence();
-      expect(controller.isChildAttendingNow, isTrue);
-      expect(controller.isAbsenceAlertTriggered, isFalse);
+      expect(controller.children, isEmpty);
+      expect(controller.selectedChild, isNull);
+      expect(controller.errorMessage, contains('تعذر تحميل'));
     });
 
     test('Linking child via Family Code (PINDO-FAM-XXXX) adds child to portal', () async {
@@ -240,9 +235,9 @@ void main() {
 
   group('Parent Dashboard Screen Widget & Direct Payment Tests', () {
     testWidgets('ParentDashboardScreen renders RTL Arabic header and child selector', (tester) async {
-      tester.binding.window.physicalSizeTestValue = const Size(1200, 1600);
-      tester.binding.window.devicePixelRatioTestValue = 1.0;
-      addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
+      tester.view.physicalSize = const Size(1200, 1600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
 
       final mockRepo = MockParentRepository();
       final controller = ParentController(repository: mockRepo, authToken: 'test_token');
@@ -273,8 +268,9 @@ void main() {
       expect(find.textContaining('أحمد أمين قادري'), findsWidgets);
       expect(find.textContaining('ياسمين قادري'), findsWidgets);
 
-      // Live absence alert banner
-      expect(find.textContaining('تنبيه غياب فوري'), findsOneWidget);
+      // No fabricated live-absence alert (there is no live attendance feed for parents)
+      expect(find.textContaining('تنبيه غياب فوري'), findsNothing);
+      expect(find.textContaining('محاكاة'), findsNothing);
 
       // 5 Arabic Tab Bar
       expect(find.text('حصص واشتراكات الابن'), findsOneWidget);
@@ -288,9 +284,9 @@ void main() {
     });
 
     testWidgets('Tapping direct BaridiMob payment button opens AlgerianPaymentSheetModal with official RIP', (tester) async {
-      tester.binding.window.physicalSizeTestValue = const Size(1200, 1600);
-      tester.binding.window.devicePixelRatioTestValue = 1.0;
-      addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
+      tester.view.physicalSize = const Size(1200, 1600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
 
       final mockRepo = MockParentRepository();
       final controller = ParentController(repository: mockRepo, authToken: 'test_token');
@@ -343,9 +339,9 @@ void main() {
     });
 
     testWidgets('Link child dialog sends linkingCode for PINDO-FAM-0002 rather than email', (tester) async {
-      tester.binding.window.physicalSizeTestValue = const Size(1200, 1600);
-      tester.binding.window.devicePixelRatioTestValue = 1.0;
-      addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
+      tester.view.physicalSize = const Size(1200, 1600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
 
       final repo = MockParentRepository();
       final ctrl = ParentController(repository: repo, authToken: 'test_token');

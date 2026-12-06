@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:pindo_future_mobile/core/utils/session_window_helper.dart';
 
 class StudentEnrolledCohortItem {
@@ -162,7 +163,7 @@ class StudentDashboardData {
       todaySchedule: const [],
       recentRecordings: const [],
       attendance: const StudentAttendanceSummary(
-        attendanceRate: 100,
+        attendanceRate: 0,
         attendedSessions: 0,
         totalSessions: 0,
       ),
@@ -170,6 +171,9 @@ class StudentDashboardData {
     );
   }
 
+  /// Demo fixture for widget tests only. Never show it to a real user: it contains an invented
+  /// subscription, sessions and attendance. Screens start from [StudentDashboardData.empty].
+  @visibleForTesting
   factory StudentDashboardData.fallback(String studentName, String studentEmail) {
     return StudentDashboardData(
       student: StudentProfile(
@@ -373,14 +377,14 @@ class StudentSubscriptionSummary {
 
   factory StudentSubscriptionSummary.fromJson(Map<String, dynamic> json) {
     return StudentSubscriptionSummary(
-      packageName: json['package_name']?.toString() ?? 'باقة الدروس + المكتبة',
+      packageName: json['package_name']?.toString() ?? 'لا يوجد اشتراك نشط',
       remainingCredits: json['remaining_credits'] is num ? (json['remaining_credits'] as num).toInt() : 0,
       remainingSessions: json['remaining_sessions'] is num ? (json['remaining_sessions'] as num).toInt() : 0,
       sessionsAttended: json['sessions_attended'] is num ? (json['sessions_attended'] as num).toInt() : 0,
       sessionsQuota: json['sessions_quota'] is num ? (json['sessions_quota'] as num).toInt() : 0,
       activeCohortsCount: json['active_cohorts_count'] is num ? (json['active_cohorts_count'] as num).toInt() : 0,
       libraryAccess: json['library_access'] == true,
-      status: json['status']?.toString() ?? 'active',
+      status: json['status']?.toString() ?? 'inactive',
       expiresAt: json['expires_at']?.toString() ?? '',
     );
   }
@@ -488,7 +492,7 @@ class StudentAttendanceSummary {
 
   factory StudentAttendanceSummary.fromJson(Map<String, dynamic> json) {
     return StudentAttendanceSummary(
-      attendanceRate: json['attendance_rate'] as int? ?? 95,
+      attendanceRate: json['attendance_rate'] as int? ?? 0,
       attendedSessions: json['attended_sessions'] as int? ?? 0,
       totalSessions: json['total_sessions'] as int? ?? 0,
     );

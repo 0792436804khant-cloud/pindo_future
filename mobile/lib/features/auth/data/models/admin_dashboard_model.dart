@@ -34,6 +34,31 @@ class AdminDashboardModel {
     );
   }
 
+  /// Initial state before the first real response: zeros and empty queues, never invented data.
+  factory AdminDashboardModel.empty() {
+    return const AdminDashboardModel(
+      kpis: AdminKpis(
+        totalStudentsCount: 0,
+        totalTeachersCount: 0,
+        verifiedTeachersCount: 0,
+        pendingVerificationsCount: 0,
+        totalCohortsCount: 0,
+        activeLiveSessionsCount: 0,
+        grossRevenue: 0.0,
+        platformCommission: 0.0,
+        teacherNetEarnings: 0.0,
+        pendingPayoutsCount: 0,
+        pendingPayoutsAmount: 0.0,
+        sfuClusterCapacity: 0,
+        sfuClusterStatus: '—',
+      ),
+      pendingVerifications: [],
+      pendingPayouts: [],
+    );
+  }
+
+  /// Demo fixture for widget tests only (invented teachers, payouts and revenue).
+  @visibleForTesting
   factory AdminDashboardModel.mockFallback() {
     return const AdminDashboardModel(
       kpis: AdminKpis(

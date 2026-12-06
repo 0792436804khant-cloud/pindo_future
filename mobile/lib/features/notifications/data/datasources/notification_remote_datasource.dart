@@ -30,9 +30,10 @@ class NotificationRemoteDataSourceImpl implements NotificationRemoteDataSource {
             .map((item) => AppNotificationModel.fromJson(item as Map<String, dynamic>))
             .toList();
       }
-      return AppNotificationModel.mockFallbackList();
+      return const <AppNotificationModel>[];
     } catch (_) {
-      return AppNotificationModel.mockFallbackList();
+      // An invented "live session started" alert would send students to a class that does not exist.
+      return const <AppNotificationModel>[];
     }
   }
 

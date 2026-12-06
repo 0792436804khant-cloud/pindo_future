@@ -39,7 +39,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   @override
   void initState() {
     super.initState();
-    _dashboard = AdminDashboardModel.mockFallback();
+    _dashboard = AdminDashboardModel.empty();
     _fetchDashboardData();
   }
 
@@ -61,9 +61,17 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         return;
       }
     } catch (_) {
-      // Graceful fallback to mock data
+      // Fall through: never replace real queues with invented ones.
     }
-    if (mounted) setState(() => _isLoading = false);
+    if (mounted) {
+      setState(() => _isLoading = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('تعذر تحميل لوحة الإدارة من الخادم. الأرقام المعروضة ليست محدثة، أعد المحاولة.'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+    }
   }
 
   Future<void> _approveTeacher(int teacherId, String teacherName) async {
@@ -72,7 +80,14 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       final authLocal = AuthLocalDataSourceImpl();
       final token = await authLocal.getToken();
       await apiClient.post('/admin/teachers/$teacherId/verify', body: {}, token: token);
-    } catch (_) {}
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تعذر اعتماد الأستاذ «$teacherName»: $e'), backgroundColor: Colors.redAccent),
+        );
+      }
+      return;
+    }
 
     if (mounted) {
       setState(() {
@@ -96,6 +111,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           ),
           pendingVerifications: _dashboard.pendingVerifications.where((t) => t.id != teacherId).toList(),
           pendingPayouts: _dashboard.pendingPayouts,
+          pendingReceipts: _dashboard.pendingReceipts,
         );
       });
 
@@ -114,7 +130,17 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       final authLocal = AuthLocalDataSourceImpl();
       final token = await authLocal.getToken();
       await apiClient.post('/admin/payouts/$payoutId/approve', body: {}, token: token);
-    } catch (_) {}
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('لم يُسجَّل تأكيد التسوية للأستاذ «$teacherName»: $e'),
+            backgroundColor: Colors.redAccent,
+          ),
+        );
+      }
+      return;
+    }
 
     if (mounted) {
       setState(() {

@@ -56,7 +56,7 @@ class StudentDashboardScreen extends StatefulWidget {
 class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
   int _currentTabIndex = 0;
   late StudentDashboardData _dashboardData;
-  bool _isLoading = false;
+  bool _hasLoadedOnce = false;
   Timer? _notificationSyncTimer;
 
   final ApiClient _apiClient = ApiClient();
@@ -64,7 +64,7 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
   @override
   void initState() {
     super.initState();
-    _dashboardData = StudentDashboardData.fallback(widget.user.name, widget.user.email);
+    _dashboardData = StudentDashboardData.empty(widget.user.name, widget.user.email);
     _loadDashboardData();
     _notificationSyncTimer = Timer.periodic(const Duration(seconds: 60), (_) {
       if (mounted) _loadDashboardData();
@@ -78,7 +78,6 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
   }
 
   Future<void> _loadDashboardData() async {
-    setState(() => _isLoading = true);
     try {
       final token = widget.user.token ?? await AuthLocalDataSourceImpl().getToken();
       final response = await _apiClient.get('/student/dashboard', token: token);
@@ -89,17 +88,23 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
         if (mounted) {
           setState(() {
             _dashboardData = StudentDashboardData.fromJson(response['data'] as Map<String, dynamic>);
-            _isLoading = false;
+            _hasLoadedOnce = true;
           });
         }
         return;
       }
     } catch (_) {
-      // Graceful fallback to guaranteed pre-seeded data
+      // Fall through: keep the last real data (or the empty state) and tell the student.
     }
 
-    if (mounted) {
-      setState(() => _isLoading = false);
+    // Only warn when nothing real has been loaded yet; later 60s refresh failures stay silent.
+    if (mounted && !_hasLoadedOnce) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('تعذر تحميل بياناتك من الخادم. تحقق من الاتصال، سيُعاد المحاولة تلقائياً.'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
     }
   }
 

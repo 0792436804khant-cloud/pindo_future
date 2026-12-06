@@ -140,6 +140,8 @@ class TeacherDashboardModel {
     );
   }
 
+  /// Demo fixture for widget tests only. Screens start from [TeacherDashboardModel.empty].
+  @visibleForTesting
   factory TeacherDashboardModel.mockFallback({
     String teacherName = 'الأستاذ محمد أمين بن عيسى',
     String teacherId = 'TCH_DZ_2027',

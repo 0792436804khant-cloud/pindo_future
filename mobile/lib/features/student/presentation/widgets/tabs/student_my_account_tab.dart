@@ -452,11 +452,6 @@ class _StudentMyAccountTabState extends State<StudentMyAccountTab> {
                       student.email,
                       style: const TextStyle(color: Colors.white70, fontSize: 12),
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'الطور الثانوي • شعبة علوم تجريبية / رياضي (BAC 2025)',
-                      style: const TextStyle(color: Color(0xFFFDE68A), fontSize: 11, fontWeight: FontWeight.w600),
-                    ),
                   ],
                 ),
               ),
@@ -959,7 +954,7 @@ class _StudentMyAccountTabState extends State<StudentMyAccountTab> {
         Switch.adaptive(
           value: value,
           onChanged: onChanged,
-          activeColor: _brightCyan,
+          activeThumbColor: _brightCyan,
           activeTrackColor: _brightCyan.withValues(alpha: 0.35),
         ),
       ],

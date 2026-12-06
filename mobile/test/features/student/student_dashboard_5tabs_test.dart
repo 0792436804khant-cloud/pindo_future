@@ -137,8 +137,9 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.textContaining('حصصي والدروس المباشرة'), findsWidgets);
-      expect(find.textContaining('محادثة الفوج'), findsWidgets);
-      expect(find.textContaining('جدول الحصص الكامل وتفاصيل الاشتراكات'), findsWidgets);
+      // A student with no loaded cohort sees the honest empty state, not an invented demo cohort.
+      expect(find.textContaining('لم تنضم إلى أي فوج دراسي بعد'), findsOneWidget);
+      expect(find.textContaining('محادثة الفوج'), findsNothing);
 
       // Switch to Pillar 1 (واجهة الاشتراكات والدفع)
       await tester.tap(find.text('الاشتراكات'));
@@ -146,7 +147,9 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.textContaining('اشتراكاتي وباقات الدفع'), findsWidgets);
       expect(find.textContaining('دفع الاشتراك / تغيير الباقة'), findsWidgets);
-      expect(find.textContaining('تجديد الاشتراك ⚡'), findsWidgets);
+      // No subscription loaded: honest "no active subscription" state instead of a fake renewable plan.
+      expect(find.textContaining('لا توجد اشتراكات نشطة حالياً'), findsOneWidget);
+      expect(find.textContaining('تجديد الاشتراك ⚡'), findsNothing);
 
       // Switch to Tab 3 (مكتبتي)
       await tester.tap(find.text('مكتبتي'));

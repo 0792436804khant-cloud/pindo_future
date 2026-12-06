@@ -1,4 +1,5 @@
 import '../../../../core/network/api_client.dart';
+import '../../../auth/data/datasources/auth_local_datasource.dart';
 import '../../domain/entities/whiteboard_stroke_entity.dart';
 import '../models/whiteboard_snapshot_model.dart';
 
@@ -21,6 +22,7 @@ abstract class WhiteboardRemoteDataSource {
   });
 }
 
+/// All whiteboard endpoints require a Sanctum token: callers may omit it, then the stored one is used.
 class WhiteboardRemoteDataSourceImpl implements WhiteboardRemoteDataSource {
   final ApiClient apiClient;
 
@@ -42,7 +44,7 @@ class WhiteboardRemoteDataSourceImpl implements WhiteboardRemoteDataSource {
     final response = await apiClient.post(
       '/sessions/$sessionId/whiteboard/snapshots',
       body: payload,
-      token: token,
+      token: token ?? await AuthLocalDataSourceImpl().getToken(),
     );
 
     final snapshotJson = response['snapshot'] as Map<String, dynamic>? ?? {};
@@ -56,7 +58,7 @@ class WhiteboardRemoteDataSourceImpl implements WhiteboardRemoteDataSource {
   }) async {
     final response = await apiClient.get(
       '/sessions/$sessionId/whiteboard/latest',
-      token: token,
+      token: token ?? await AuthLocalDataSourceImpl().getToken(),
     );
 
     final hasSnapshot = response['has_snapshot'] as bool? ?? false;
@@ -75,7 +77,7 @@ class WhiteboardRemoteDataSourceImpl implements WhiteboardRemoteDataSource {
   }) async {
     final response = await apiClient.get(
       '/sessions/$sessionId/whiteboard/history',
-      token: token,
+      token: token ?? await AuthLocalDataSourceImpl().getToken(),
     );
 
     final rawSnapshots = response['snapshots'] as List<dynamic>? ?? [];

@@ -59,6 +59,8 @@ class AppNotificationModel {
 
   String? get sessionId => data['session_id'] as String?;
 
+  /// Demo fixture for widget tests only.
+  @visibleForTesting
   static List<AppNotificationModel> mockFallbackList() {
     final now = DateTime.now();
     return [
@@ -67,7 +69,7 @@ class AppNotificationModel {
         type: 'live_session_started',
         title: '🔴 الحصة المباشرة بدأت الآن!',
         body: 'الأستاذ أحمد بلحاج بدأ البث المباشر لحصة: مراجعة الدوال الأسية وحل التمارين النموذجية.',
-        data: {
+        data: const {
           'session_id': 'SES-MATH-BAC-2027',
           'teacher_name': 'الأستاذ أحمد بلحاج',
           'is_live': true,
@@ -82,7 +84,7 @@ class AppNotificationModel {
         type: 'payment_confirmed',
         title: 'تم تأكيد اشتراكك بنجاح',
         body: 'تم استلام وتأكيد حوالة بريدي موب وتفعيل اشتراكك في فوج العلوم التجريبية.',
-        data: {
+        data: const {
           'cohort_id': 12,
           'amount': 4500,
         },
@@ -96,7 +98,7 @@ class AppNotificationModel {
         type: 'recording_ready',
         title: 'تسجيل جديد متاح في مكتبتك',
         body: 'أصبح تسجيل درس «المتتاليات العددية بالتفصيل» متاحاً للمشاهدة الآمنة الآن.',
-        data: {
+        data: const {
           'recording_id': 45,
           'duration_minutes': 85,
         },
