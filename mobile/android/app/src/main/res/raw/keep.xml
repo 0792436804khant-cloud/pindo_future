@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Notification sounds and icons are referenced by name from Dart/FCM, not from code: keep them. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@raw/live_alert,@drawable/ic_stat_pindo" />

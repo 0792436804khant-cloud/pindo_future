@@ -35,7 +35,8 @@ import 'package:pindo_future_mobile/features/student/presentation/widgets/tabs/s
 import 'package:pindo_future_mobile/features/student/presentation/widgets/tabs/student_subscriptions_tab.dart';
 import 'package:pindo_future_mobile/features/student/presentation/widgets/tabs/student_library_tab.dart';
 import 'package:pindo_future_mobile/features/student/presentation/widgets/tabs/student_my_account_tab.dart';
-import 'package:pindo_future_mobile/features/student/presentation/widgets/modals/student_notifications_sheet.dart';
+import 'package:pindo_future_mobile/core/notifications/notification_center.dart';
+import 'package:pindo_future_mobile/features/notifications/presentation/widgets/notification_bell.dart';
 import '../../../../chat/presentation/widgets/cohort_chats_hub_modal.dart';
 import '../../../../chat/services/cohort_chat_service.dart';
 
@@ -60,6 +61,7 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
   Timer? _notificationSyncTimer;
 
   final ApiClient _apiClient = ApiClient();
+  static final Listenable _noNotifications = ChangeNotifier();
 
   @override
   void initState() {
@@ -69,11 +71,15 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
     _notificationSyncTimer = Timer.periodic(const Duration(seconds: 60), (_) {
       if (mounted) _loadDashboardData();
     });
+    // "Join now" from a live-class alert (banner, tray or browser notification) opens the classroom.
+    NotificationCenter.instance?.joinLiveHandler = _joinClassroom;
   }
 
   @override
   void dispose() {
     _notificationSyncTimer?.cancel();
+    final center = NotificationCenter.instance;
+    if (center != null && center.joinLiveHandler == _joinClassroom) center.joinLiveHandler = null;
     super.dispose();
   }
 
@@ -335,37 +341,7 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
               currentUserRole: 'student',
             ),
           ),
-          IconButton(
-            tooltip: 'الإشعارات والتنبيهات',
-            icon: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                const Icon(Icons.notifications_outlined, color: Colors.white70, size: 21),
-                if (_dashboardData.notifications.any((n) => !n.isRead))
-                  Positioned(
-                    top: -1,
-                    right: -1,
-                    child: Container(
-                      width: 8,
-                      height: 8,
-                      decoration: const BoxDecoration(
-                        color: Color(0xFF00E5FF),
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-            onPressed: () async {
-              StudentNotificationsSheet.show(context, _dashboardData.notifications);
-              try {
-                final token = widget.user.token ?? await AuthLocalDataSourceImpl().getToken();
-                if (token != null && token.isNotEmpty) {
-                  await _apiClient.post('/notifications/read-all', body: {}, token: token);
-                }
-              } catch (_) {}
-            },
-          ),
+          const NotificationBell(),
           IconButton(
             tooltip: 'الإعدادات والأمان',
             icon: const Icon(Icons.settings_outlined, color: Colors.white70, size: 20),
@@ -448,10 +424,13 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
                 child: Center(
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 800),
-                    child: StudentBottomNavBar(
-                      currentIndex: _currentTabIndex,
-                      onTap: (index) => setState(() => _currentTabIndex = index),
-                      unreadNotificationsCount: _dashboardData.notifications.where((n) => !n.isRead).length,
+                    child: ListenableBuilder(
+                      listenable: NotificationCenter.instance ?? _noNotifications,
+                      builder: (context, _) => StudentBottomNavBar(
+                        currentIndex: _currentTabIndex,
+                        onTap: (index) => setState(() => _currentTabIndex = index),
+                        unreadNotificationsCount: NotificationCenter.instance?.unreadCount ?? 0,
+                      ),
                     ),
                   ),
                 ),

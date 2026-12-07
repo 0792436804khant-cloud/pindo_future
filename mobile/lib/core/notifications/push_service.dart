@@ -1,0 +1,108 @@
+import 'dart:async';
+
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
+// The backend sends through the FCM HTTP v1 `message.token` field, which takes the classic
+// registration token. register()/onRegistered return a Firebase Installation ID instead,
+// so the token API is kept on purpose.
+// ignore_for_file: deprecated_member_use
+
+import 'package:flutter/foundation.dart';
+import 'package:pindo_future_mobile/features/notifications/data/datasources/notification_remote_datasource.dart';
+
+/// Firebase Cloud Messaging on Android: registers the phone with the backend so notifications
+/// arrive (with the class ring) even when the app is closed or the screen is off.
+///
+/// Firebase is optional: without android/app/google-services.json the app still works with
+/// in-app polling, and [isEnabled] stays false.
+class PushService {
+  PushService._();
+  static final PushService instance = PushService._();
+
+  bool _firebaseReady = false;
+  bool _firebaseTried = false;
+  String? _token;
+  StreamSubscription<String>? _refreshSub;
+  StreamSubscription<RemoteMessage>? _messageSub;
+  StreamSubscription<RemoteMessage>? _openSub;
+
+  bool get isEnabled => _firebaseReady;
+
+  static bool get _supported => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  Future<bool> _ensureFirebase() async {
+    if (_firebaseTried) return _firebaseReady;
+    _firebaseTried = true;
+    if (!_supported) return false;
+    try {
+      if (Firebase.apps.isEmpty) await Firebase.initializeApp();
+      _firebaseReady = true;
+    } catch (e) {
+      debugPrint('Push disabled (Firebase not configured): $e');
+      _firebaseReady = false;
+    }
+    return _firebaseReady;
+  }
+
+  /// Registers this device for the signed-in user and wires message callbacks.
+  Future<void> start({
+    required NotificationRemoteDataSource dataSource,
+    required Future<void> Function() onForegroundMessage,
+    required void Function(Map<String, dynamic> data) onOpened,
+  }) async {
+    if (!await _ensureFirebase()) return;
+    final messaging = FirebaseMessaging.instance;
+
+    try {
+      // The system shows pushes itself while the app is in the background; in the foreground
+      // the app rings through its own local notification, so don't let FCM show a second one.
+      await messaging.setForegroundNotificationPresentationOptions(alert: false, badge: true, sound: false);
+
+      _token = await messaging.getToken();
+      if (_token != null) await dataSource.registerDevice(_token!, 'android');
+
+      await _refreshSub?.cancel();
+      _refreshSub = messaging.onTokenRefresh.listen((token) async {
+        _token = token;
+        try {
+          await dataSource.registerDevice(token, 'android');
+        } catch (_) {}
+      });
+
+      await _messageSub?.cancel();
+      _messageSub = FirebaseMessaging.onMessage.listen((_) => onForegroundMessage());
+
+      await _openSub?.cancel();
+      _openSub = FirebaseMessaging.onMessageOpenedApp.listen((m) => onOpened(Map<String, dynamic>.from(m.data)));
+
+      final initial = await messaging.getInitialMessage();
+      if (initial != null) onOpened(Map<String, dynamic>.from(initial.data));
+    } catch (e) {
+      debugPrint('Push registration failed: $e');
+    }
+  }
+
+  /// Must run while the auth token is still valid (before logout clears it).
+  Future<void> unregister(NotificationRemoteDataSource dataSource) async {
+    await stop();
+    final token = _token;
+    if (token == null) return;
+    try {
+      await dataSource.unregisterDevice(token);
+    } catch (_) {}
+    try {
+      // A fresh token next time: the old one can never deliver to the next account on this phone.
+      await FirebaseMessaging.instance.deleteToken();
+    } catch (_) {}
+    _token = null;
+  }
+
+  Future<void> stop() async {
+    await _refreshSub?.cancel();
+    await _messageSub?.cancel();
+    await _openSub?.cancel();
+    _refreshSub = null;
+    _messageSub = null;
+    _openSub = null;
+  }
+}

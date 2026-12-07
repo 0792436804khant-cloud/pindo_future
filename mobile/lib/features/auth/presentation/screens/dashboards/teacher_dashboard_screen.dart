@@ -28,7 +28,7 @@ import 'package:pindo_future_mobile/features/monetization/data/repositories/mone
 import 'package:pindo_future_mobile/features/monetization/presentation/controllers/monetization_controller.dart';
 import 'package:pindo_future_mobile/features/monetization/presentation/screens/teacher_earnings_screen.dart';
 import 'package:pindo_future_mobile/features/teachers/data/models/teacher_dashboard_model.dart';
-import 'package:pindo_future_mobile/features/teachers/presentation/widgets/modals/teacher_notifications_sheet.dart';
+import 'package:pindo_future_mobile/features/notifications/presentation/widgets/notification_bell.dart';
 import 'package:pindo_future_mobile/features/teachers/presentation/widgets/tabs/teacher_account_tab.dart';
 import 'package:pindo_future_mobile/features/teachers/presentation/widgets/tabs/teacher_finance_tab.dart';
 import 'package:pindo_future_mobile/features/teachers/presentation/widgets/tabs/teacher_groups_tab.dart';
@@ -264,16 +264,6 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
 
   void _onTabSelected(int index) {
     setState(() => _currentTabIndex = index);
-  }
-
-  Future<void> _openNotificationsModal() async {
-    TeacherNotificationsSheet.show(context, _dashboard.notifications);
-    try {
-      final token = _currentUser.token ?? await AuthLocalDataSourceImpl().getToken();
-      if (token != null && token.isNotEmpty) {
-        await ApiClient().post('/notifications/read-all', body: {}, token: token);
-      }
-    } catch (_) {}
   }
 
   void _openProfileEditorModal() {
@@ -576,38 +566,23 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
             ),
           ),
 
-          // Notifications Bell Button
+          // Notifications Bell Button (live unread counter, shared notification center)
           Padding(
             padding: const EdgeInsets.only(right: 6.0),
-            child: GlassmorphicScaleButton(
-              tooltip: 'الإشعارات والتنبيهات',
-              onPressed: _openNotificationsModal,
-              child: Stack(
-                alignment: Alignment.topRight,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: Colors.white.withValues(alpha: 0.08),
-                      border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
-                    ),
-                    child: const Icon(Icons.notifications_outlined, color: Colors.white70, size: 19),
+            child: NotificationBell(
+              iconSize: 19,
+              frameBuilder: (context, icon, onPressed) => GlassmorphicScaleButton(
+                tooltip: 'الإشعارات والتنبيهات',
+                onPressed: onPressed ?? () {},
+                child: Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.white.withValues(alpha: 0.08),
+                    border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
                   ),
-                  if (_dashboard.notifications.any((n) => !n.isRead))
-                    Positioned(
-                      top: 4,
-                      right: 4,
-                      child: Container(
-                        width: 8,
-                        height: 8,
-                        decoration: const BoxDecoration(
-                          color: _brightCyan,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                    ),
-                ],
+                  child: icon,
+                ),
               ),
             ),
           ),

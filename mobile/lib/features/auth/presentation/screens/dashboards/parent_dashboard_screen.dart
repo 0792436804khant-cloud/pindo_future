@@ -10,6 +10,7 @@ import '../../../../auth/data/datasources/auth_local_datasource.dart';
 import '../../../../auth/domain/entities/user.dart';
 import '../../../../auth/presentation/controllers/auth_controller.dart';
 import '../../widgets/user_account_settings_modal.dart';
+import '../../../../notifications/presentation/widgets/notification_bell.dart';
 import '../../../../courses/data/datasources/course_remote_datasource.dart';
 import '../../../../courses/data/repositories/course_repository_impl.dart';
 import '../../../../courses/presentation/controllers/course_controller.dart';
@@ -172,6 +173,7 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
                 tooltip: 'تحديث البيانات',
                 onPressed: () => ctrl.loadChildren(),
               ),
+              const NotificationBell(iconSize: 24),
               IconButton(
                 icon: const Icon(Icons.settings_outlined, color: Colors.white70),
                 tooltip: 'إعدادات الحساب والأمان',
