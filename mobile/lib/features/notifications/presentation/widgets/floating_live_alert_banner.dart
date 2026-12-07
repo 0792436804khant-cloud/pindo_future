@@ -6,12 +6,14 @@ class FloatingLiveAlertBanner extends StatelessWidget {
   final AppNotificationModel notification;
   final VoidCallback onJoinLive;
   final VoidCallback onDismiss;
+  final String actionLabel;
 
   const FloatingLiveAlertBanner({
     super.key,
     required this.notification,
     required this.onJoinLive,
     required this.onDismiss,
+    this.actionLabel = 'انضم الآن',
   });
 
   static const Color _electricPurple = Color(0xFF7C4DFF);
@@ -106,7 +108,7 @@ class FloatingLiveAlertBanner extends StatelessWidget {
                       color: Colors.white70,
                       fontSize: 11.5,
                     ),
-                    maxLines: 1,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ],
@@ -126,15 +128,15 @@ class FloatingLiveAlertBanner extends StatelessWidget {
                 ),
                 elevation: 4,
               ),
-              child: const Row(
+              child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    'انضم الآن',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                    actionLabel,
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
                   ),
-                  SizedBox(width: 4),
-                  Icon(Icons.arrow_forward_rounded, size: 14),
+                  const SizedBox(width: 4),
+                  const Icon(Icons.arrow_forward_rounded, size: 14),
                 ],
               ),
             ),

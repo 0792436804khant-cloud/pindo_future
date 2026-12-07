@@ -289,10 +289,15 @@ class CohortAttendanceController extends Controller
             ->findOrFail($sessionId);
 
         if ($session->classroom_session_id) {
-            ClassroomSession::where('id', $session->classroom_session_id)
+            $linked = ClassroomSession::where('id', $session->classroom_session_id)
                 ->where('cohort_id', $cohort->id)
                 ->where('status', ClassroomSession::STATUS_SCHEDULED)
-                ->update(['status' => ClassroomSession::STATUS_CANCELLED]);
+                ->first();
+            if ($linked) {
+                // Model update (not a bulk query) so the cancellation retires old notices, then announce it.
+                $linked->update(['status' => ClassroomSession::STATUS_CANCELLED]);
+                app(NotificationService::class)->notifySessionCancelled($linked, $teacher->name, null, $cohort->name);
+            }
         }
 
         $session->delete();

@@ -2,10 +2,24 @@ import 'package:pindo_future_mobile/core/network/api_client.dart';
 import 'package:pindo_future_mobile/features/auth/data/datasources/auth_local_datasource.dart';
 import 'package:pindo_future_mobile/features/notifications/data/models/app_notification_model.dart';
 
+/// One page of the notification center as returned by GET /notifications.
+class NotificationPage {
+  final List<AppNotificationModel> items;
+  final int unreadCount;
+  final int latestId;
+
+  const NotificationPage({required this.items, required this.unreadCount, required this.latestId});
+}
+
 abstract class NotificationRemoteDataSource {
-  Future<List<AppNotificationModel>> getNotifications();
-  Future<void> markAsRead(int id);
+  /// Newest first. With [afterId], only notifications created after it (incremental polling).
+  Future<NotificationPage> fetch({int? afterId});
+  Future<int?> markAsRead(int id);
   Future<void> markAllAsRead();
+  Future<int?> dismiss(int id);
+  Future<void> clearRead();
+  Future<bool> registerDevice(String fcmToken, String platform);
+  Future<void> unregisterDevice(String fcmToken);
   Future<int> broadcastSessionLive(String sessionId);
 }
 
@@ -18,49 +32,70 @@ class NotificationRemoteDataSourceImpl implements NotificationRemoteDataSource {
     required this.authLocalDataSource,
   });
 
-  @override
-  Future<List<AppNotificationModel>> getNotifications() async {
-    try {
-      final token = await authLocalDataSource.getToken();
-      final response = await apiClient.get('/notifications', token: token);
+  Future<String?> _token() => authLocalDataSource.getToken();
 
-      if (response is Map<String, dynamic> && response['data'] is List) {
-        final list = response['data'] as List;
-        return list
-            .map((item) => AppNotificationModel.fromJson(item as Map<String, dynamic>))
-            .toList();
-      }
-      return const <AppNotificationModel>[];
-    } catch (_) {
-      // An invented "live session started" alert would send students to a class that does not exist.
-      return const <AppNotificationModel>[];
+  @override
+  Future<NotificationPage> fetch({int? afterId}) async {
+    final query = (afterId != null && afterId > 0) ? '?after_id=$afterId' : '';
+    final response = await apiClient.get('/notifications$query', token: await _token());
+    if (response is! Map<String, dynamic>) {
+      return const NotificationPage(items: [], unreadCount: 0, latestId: 0);
     }
+    final raw = response['data'] is List ? response['data'] as List : const [];
+    return NotificationPage(
+      items: raw
+          .whereType<Map>()
+          .map((item) => AppNotificationModel.fromJson(Map<String, dynamic>.from(item)))
+          .toList(),
+      unreadCount: (response['unread_count'] as num?)?.toInt() ?? 0,
+      latestId: (response['latest_id'] as num?)?.toInt() ?? 0,
+    );
   }
 
   @override
-  Future<void> markAsRead(int id) async {
-    try {
-      final token = await authLocalDataSource.getToken();
-      await apiClient.post('/notifications/$id/read', body: {}, token: token);
-    } catch (_) {}
+  Future<int?> markAsRead(int id) async {
+    final response = await apiClient.post('/notifications/$id/read', body: {}, token: await _token());
+    return response is Map ? (response['unread_count'] as num?)?.toInt() : null;
   }
 
   @override
   Future<void> markAllAsRead() async {
-    try {
-      final token = await authLocalDataSource.getToken();
-      await apiClient.post('/notifications/read-all', body: {}, token: token);
-    } catch (_) {}
+    await apiClient.post('/notifications/read-all', body: {}, token: await _token());
+  }
+
+  @override
+  Future<int?> dismiss(int id) async {
+    final response = await apiClient.delete('/notifications/$id', token: await _token());
+    return response is Map ? (response['unread_count'] as num?)?.toInt() : null;
+  }
+
+  @override
+  Future<void> clearRead() async {
+    await apiClient.delete('/notifications/read', token: await _token());
+  }
+
+  @override
+  Future<bool> registerDevice(String fcmToken, String platform) async {
+    final response = await apiClient.post(
+      '/devices',
+      body: {'token': fcmToken, 'platform': platform},
+      token: await _token(),
+    );
+    return response is Map && response['push_enabled'] == true;
+  }
+
+  @override
+  Future<void> unregisterDevice(String fcmToken) async {
+    await apiClient.post('/devices/unregister', body: {'token': fcmToken}, token: await _token());
   }
 
   @override
   Future<int> broadcastSessionLive(String sessionId) async {
     try {
-      final token = await authLocalDataSource.getToken();
       final response = await apiClient.post(
         '/sessions/$sessionId/notify-live',
         body: {},
-        token: token,
+        token: await _token(),
       );
       if (response is Map<String, dynamic> && response['recipients_count'] is int) {
         return response['recipients_count'] as int;

@@ -17,36 +17,60 @@ class NotificationController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
+        $validated = $request->validate([
+            // Incremental polling: only notifications newer than the last one the app already has.
+            'after_id' => ['sometimes', 'integer', 'min:0'],
+            'limit' => ['sometimes', 'integer', 'min:1', 'max:100'],
+        ]);
+
         $user = $request->user();
+        $afterId = (int) ($validated['after_id'] ?? 0);
 
         $unreadCount = AppNotification::forUser($user->id)
             ->unread()
             ->count();
 
         $notifications = AppNotification::forUser($user->id)
-            ->orderBy('created_at', 'desc')
-            ->limit(50)
+            ->when($afterId > 0, fn ($q) => $q->where('id', '>', $afterId))
+            ->orderBy('id', 'desc')
+            ->limit((int) ($validated['limit'] ?? 50))
             ->get()
-            ->map(function (AppNotification $n) {
-                return [
-                    'id' => $n->id,
-                    'type' => $n->type,
-                    'title' => $n->title,
-                    'body' => $n->body,
-                    'data' => $n->data ?? [],
-                    'is_read' => !is_null($n->read_at),
-                    'read_at' => $n->read_at?->toIso8601String(),
-                    'created_at' => $n->created_at->toIso8601String(),
-                    'time_ago' => $n->created_at->diffForHumans(),
-                ];
-            });
+            ->map(fn (AppNotification $n) => $n->toApiArray());
 
         return response()->json([
             'status' => 'success',
             'unread_count' => $unreadCount,
+            'latest_id' => (int) (AppNotification::forUser($user->id)->max('id') ?? 0),
             'total_count' => $notifications->count(),
             'data' => $notifications,
         ]);
+    }
+
+    /**
+     * Dismiss (delete) one notification from the user's center.
+     */
+    public function destroy(Request $request, int $id): JsonResponse
+    {
+        $deleted = AppNotification::where('id', $id)
+            ->where('user_id', $request->user()->id)
+            ->delete();
+
+        abort_unless($deleted > 0, 404, 'Notification not found.');
+
+        return response()->json([
+            'status' => 'success',
+            'unread_count' => AppNotification::forUser($request->user()->id)->unread()->count(),
+        ]);
+    }
+
+    /**
+     * Clear all read notifications of the user.
+     */
+    public function clearRead(Request $request): JsonResponse
+    {
+        $deleted = AppNotification::forUser($request->user()->id)->whereNotNull('read_at')->delete();
+
+        return response()->json(['status' => 'success', 'deleted_count' => $deleted]);
     }
 
     /**
@@ -64,6 +88,7 @@ class NotificationController extends Controller
 
         return response()->json([
             'status' => 'success',
+            'unread_count' => AppNotification::forUser($user->id)->unread()->count(),
             'message' => 'Notification marked as read.',
             'id' => $notification->id,
             'read_at' => $notification->read_at?->toIso8601String(),

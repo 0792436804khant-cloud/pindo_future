@@ -57,8 +57,15 @@ php artisan config:cache
 php artisan route:cache
 
 # Background workers (restart automatically if they exit).
+# 1) Urgent: live-class alerts, push notifications, attendance. Never stuck behind a long video job.
 (while true; do
-    php artisan queue:work --queue=media-processing,default --tries=3 --backoff=5 --sleep=3 --max-time=3600 || true
+    php artisan queue:work --queue=high-priority,attendance --tries=3 --backoff=5 --sleep=1 --max-time=3600 || true
+    sleep 3
+done) &
+
+# 2) Everything else, urgent queues first when idle.
+(while true; do
+    php artisan queue:work --queue=high-priority,attendance,default,media-processing --tries=3 --backoff=5 --sleep=3 --max-time=3600 || true
     sleep 3
 done) &
 

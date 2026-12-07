@@ -143,9 +143,19 @@ class AuthController extends ChangeNotifier {
     }
   }
 
+  /// Runs while the session token is still valid, just before logging out
+  /// (e.g. unregistering this phone from push notifications).
+  Future<void> Function()? beforeLogout;
+
   /// Log out user
   Future<void> logout() async {
     try {
+      final hook = beforeLogout;
+      if (hook != null) {
+        try {
+          await hook().timeout(const Duration(seconds: 5));
+        } catch (_) {}
+      }
       await logoutUseCase();
     } finally {
       _currentUser = null;

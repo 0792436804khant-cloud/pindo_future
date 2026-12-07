@@ -16,6 +16,12 @@ class SendUpcomingSessionRemindersCommand extends Command
         $count = $notificationService->dispatchUpcomingSessionReminders();
         $this->info("Dispatched {$count} upcoming session reminder notifications.");
 
+        // Same 60-second loop also clears notices of sessions that are over, cancelled or deleted.
+        $retired = $notificationService->pruneObsoleteSessionNotifications();
+        if ($retired > 0) {
+            $this->info("Retired {$retired} obsolete session notifications.");
+        }
+
         return Command::SUCCESS;
     }
 }

@@ -5,8 +5,8 @@ namespace App\Http\Controllers\Api\Teacher;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Teacher\CreateSessionRequest;
 use App\Http\Resources\ClassroomSessionResource;
-use App\Models\AppNotification;
 use App\Models\ClassroomSession;
+use App\Services\NotificationService;
 use App\Models\CohortAttendanceSession;
 use App\Models\CohortMember;
 use App\Models\CourseLesson;
@@ -205,6 +205,7 @@ class SessionController extends Controller
 
         $oldCohort = $session->cohort;
         $targetCohort = $oldCohort;
+        $previousScheduledAt = $session->scheduled_at?->copy();
 
         if (array_key_exists('cohort_id', $validated) && $validated['cohort_id'] !== null) {
             $targetCohort = $teacher->cohorts()->find($validated['cohort_id']);
@@ -285,21 +286,14 @@ class SessionController extends Controller
 
         if ($targetCohort) {
             $syncService->syncCohortSessions($targetCohort);
-            $localFormatted = $scheduledAt->copy()->timezone('Africa/Algiers')->format('Y-m-d H:i');
-            $studentIds = $targetCohort->members()->where('status', 'active')->pluck('student_id')->unique();
-            foreach ($studentIds as $studentId) {
-                AppNotification::create([
-                    'user_id' => $studentId,
-                    'type' => 'session',
-                    'title' => "تحديث موعد الحصة: {$targetCohort->name}",
-                    'body' => "قام الأستاذ {$teacher->name} بتحديث تفاصيل حصة \"{$session->title}\" لتصبح بتاريخ {$localFormatted}.",
-                    'data' => [
-                        'session_id' => $session->session_id,
-                        'cohort_id' => $targetCohort->id,
-                        'scheduled_at' => $scheduledAt->toIso8601String(),
-                    ],
-                ]);
-            }
+        }
+
+        // Only a real change of time (or of cohort) is worth a notification. It replaces every older
+        // notice about this session so nobody keeps a reminder with the previous time.
+        $timeChanged = ! $previousScheduledAt || ! $previousScheduledAt->equalTo($session->scheduled_at);
+        $cohortChanged = $oldCohort?->id !== $targetCohort?->id;
+        if (($timeChanged || $cohortChanged) && ! $session->isEnded()) {
+            app(NotificationService::class)->notifySessionRescheduled($session, $teacher->name, $targetCohort?->name);
         }
 
         $session->invalidateRelatedCaches();
@@ -335,12 +329,13 @@ class SessionController extends Controller
         }
 
         $cohort = $session->cohort;
-        $sessionTitle = $session->title;
-        $sessionUuid = $session->session_id;
         $wasEnded = $session->isEnded();
-        $studentIds = $cohort
-            ? $cohort->members()->where('status', 'active')->pluck('student_id')->unique()
-            : collect();
+        $notifications = app(NotificationService::class);
+        // Resolve recipients before the row (and its lesson link) disappears.
+        $audience = $notifications->sessionAudience($session);
+        $studentIds = $audience['students'];
+        $sessionSnapshot = $session->replicate();
+        $sessionSnapshot->session_id = $session->session_id;
 
         DB::transaction(function () use ($session) {
             CohortAttendanceSession::where('classroom_session_id', $session->id)->delete();
@@ -352,20 +347,9 @@ class SessionController extends Controller
 
         if ($cohort) {
             $syncService->syncCohortSessions($cohort);
-            if (! $wasEnded) {
-                foreach ($studentIds as $studentId) {
-                    AppNotification::create([
-                        'user_id' => $studentId,
-                        'type' => 'session',
-                        'title' => "إلغاء حصة: {$cohort->name}",
-                        'body' => "قام الأستاذ {$teacher->name} بإلغاء وحذف الحصة المجدولة \"{$sessionTitle}\".",
-                        'data' => [
-                            'session_id' => $sessionUuid,
-                            'cohort_id' => $cohort->id,
-                        ],
-                    ]);
-                }
-            }
+        }
+        if (! $wasEnded) {
+            $notifications->notifySessionCancelled($sessionSnapshot, $teacher->name, $audience, $cohort?->name);
         }
 
         $cache->invalidateTeacher((int) $teacher->id);

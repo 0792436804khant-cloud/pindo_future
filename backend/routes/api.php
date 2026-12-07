@@ -270,6 +270,15 @@ Route::middleware('auth:sanctum')->prefix('notifications')->group(function () {
     Route::get('/', [\App\Http\Controllers\Api\NotificationController::class, 'index'])->name('api.v1.notifications.index');
     Route::post('/{id}/read', [\App\Http\Controllers\Api\NotificationController::class, 'markAsRead'])->name('api.v1.notifications.read');
     Route::post('/read-all', [\App\Http\Controllers\Api\NotificationController::class, 'markAllAsRead'])->name('api.v1.notifications.read_all');
+    Route::delete('/read', [\App\Http\Controllers\Api\NotificationController::class, 'clearRead'])->name('api.v1.notifications.clear_read');
+    Route::delete('/{id}', [\App\Http\Controllers\Api\NotificationController::class, 'destroy'])->whereNumber('id')->name('api.v1.notifications.destroy');
+});
+
+// Push notification devices (Firebase Cloud Messaging tokens)
+Route::middleware(['auth:sanctum', 'throttle:30,1'])->prefix('devices')->group(function () {
+    Route::post('/', [\App\Http\Controllers\Api\DeviceTokenController::class, 'store'])->name('api.v1.devices.store');
+    Route::delete('/', [\App\Http\Controllers\Api\DeviceTokenController::class, 'destroy'])->name('api.v1.devices.destroy');
+    Route::post('/unregister', [\App\Http\Controllers\Api\DeviceTokenController::class, 'destroy'])->name('api.v1.devices.unregister');
 });
 
 Route::middleware('auth:sanctum')->post('/sessions/{sessionId}/notify-live', [\App\Http\Controllers\Api\NotificationController::class, 'broadcastSessionLive'])->name('api.v1.sessions.notify_live');

@@ -16,6 +16,7 @@ import 'features/auth/presentation/screens/dashboards/parent_dashboard_screen.da
 import 'features/auth/presentation/screens/dashboards/student_dashboard_screen.dart';
 import 'features/auth/presentation/screens/dashboards/teacher_dashboard_screen.dart';
 import 'features/auth/presentation/screens/login_screen.dart';
+import 'features/notifications/presentation/widgets/notification_scope.dart';
 import 'features/splash/presentation/screens/splash_screen.dart';
 
 void main() {
@@ -112,28 +113,24 @@ class _PindoFutureAppState extends State<PindoFutureApp> {
     // 2. Role-Based Routing for Authenticated User
     if (controller.isAuthenticated && controller.currentUser != null) {
       final user = controller.currentUser!;
+      final Widget dashboard;
       switch (user.role) {
         case UserRole.admin:
-          return AdminDashboardScreen(
-            user: user,
-            authController: controller,
-          );
+          dashboard = AdminDashboardScreen(user: user, authController: controller);
         case UserRole.teacher:
-          return TeacherDashboardScreen(
-            user: user,
-            authController: controller,
-          );
+          dashboard = TeacherDashboardScreen(user: user, authController: controller);
         case UserRole.student:
-          return StudentDashboardScreen(
-            user: user,
-            authController: controller,
-          );
+          dashboard = StudentDashboardScreen(user: user, authController: controller);
         case UserRole.parent:
-          return ParentDashboardScreen(
-            user: user,
-            authController: controller,
-          );
+          dashboard = ParentDashboardScreen(user: user, authController: controller);
       }
+      // One notification session per signed-in account (polling, push, live banner).
+      return NotificationScope(
+        key: ValueKey('notifications_${user.id}_${user.role.name}'),
+        user: user,
+        authController: controller,
+        child: dashboard,
+      );
     }
 
     // 3. Unauthenticated: Show Login Screen
