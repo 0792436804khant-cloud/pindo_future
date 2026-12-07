@@ -278,6 +278,7 @@ Route::middleware('auth:sanctum')->prefix('notifications')->group(function () {
 Route::middleware(['auth:sanctum', 'throttle:30,1'])->prefix('devices')->group(function () {
     Route::post('/', [\App\Http\Controllers\Api\DeviceTokenController::class, 'store'])->name('api.v1.devices.store');
     Route::delete('/', [\App\Http\Controllers\Api\DeviceTokenController::class, 'destroy'])->name('api.v1.devices.destroy');
+    Route::post('/unregister', [\App\Http\Controllers\Api\DeviceTokenController::class, 'destroy'])->name('api.v1.devices.unregister');
 });
 
 Route::middleware('auth:sanctum')->post('/sessions/{sessionId}/notify-live', [\App\Http\Controllers\Api\NotificationController::class, 'broadcastSessionLive'])->name('api.v1.sessions.notify_live');

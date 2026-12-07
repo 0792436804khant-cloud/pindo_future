@@ -232,6 +232,13 @@ class NotificationDeliveryTest extends TestCase
         $this->assertSame(0, DeviceToken::count());
 
         $this->actingAs($this->student)->postJson('/api/v1/devices', ['token' => 'short'])->assertStatus(422);
+
+        // The app unregisters with POST (its HTTP client sends no body on DELETE); only the owner can remove it.
+        $this->actingAs($this->student)->postJson('/api/v1/devices', ['token' => $token])->assertCreated();
+        $this->actingAs($this->parent)->postJson('/api/v1/devices/unregister', ['token' => $token])->assertOk();
+        $this->assertSame(1, DeviceToken::count());
+        $this->actingAs($this->student)->postJson('/api/v1/devices/unregister', ['token' => $token])->assertOk();
+        $this->assertSame(0, DeviceToken::count());
     }
 
     public function test_no_push_job_is_queued_when_firebase_is_not_configured(): void
