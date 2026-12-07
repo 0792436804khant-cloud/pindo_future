@@ -9,7 +9,9 @@ use App\Models\Enrollment;
 use App\Models\ParentStudent;
 use App\Models\StudyCohort;
 use App\Models\User;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use App\Jobs\SendPushNotificationJob;
 
 class NotificationService
 {
@@ -64,7 +66,7 @@ class NotificationService
             ];
         })->toArray();
 
-        AppNotification::insert($notifications);
+        $this->insertMany($notifications);
 
         return count($notifications);
     }
@@ -152,7 +154,7 @@ class NotificationService
         }
 
         if (!empty($notifications)) {
-            AppNotification::insert($notifications);
+            $this->insertMany($notifications);
         }
 
         return count($notifications);
@@ -187,7 +189,7 @@ class NotificationService
         foreach ($recentNotifications as $n) {
             $d = is_array($n->data) ? $n->data : [];
             if (! empty($d['session_id']) && ! empty($d['reminder_window'])) {
-                $sentLookup["{$n->user_id}:{$d['session_id']}:{$d['reminder_window']}"] = true;
+                $sentLookup["{$n->user_id}:{$d['session_id']}:{$d['reminder_window']}:".($d['scheduled_at'] ?? '')] = true;
             }
         }
 
@@ -199,16 +201,17 @@ class NotificationService
         foreach ($upcomingSessions as $session) {
             $minutesLeft = max(1, (int) $now->diffInMinutes($session->scheduled_at, false));
             $window = $minutesLeft <= 60 ? 'pre_1h' : 'pre_24h';
+            $at = $session->scheduled_at->toIso8601String();
 
             $teacherName = $session->teacher?->name ?? 'الأستاذ';
             $cohortName = $session->cohort?->name ?? 'الفوج الدراسي';
-            $timeFormatted = $session->scheduled_at->format('Y-m-d H:i');
+            $timeFormatted = $this->formatLocal($session->scheduled_at);
             $remainingLabel = $minutesLeft <= 60
                 ? "بعد {$minutesLeft} دقيقة"
                 : 'خلال أقل من 24 ساعة';
 
             // 1. Teacher Reminder
-            $teacherKey = "{$session->user_id}:{$session->session_id}:{$window}";
+            $teacherKey = "{$session->user_id}:{$session->session_id}:{$window}:{$at}";
             if ((! $onlyForUserId || $onlyForUserId === $session->user_id) && ! isset($sentLookup[$teacherKey])) {
                 $sentLookup[$teacherKey] = true;
                 $rowsToInsert[] = [
@@ -248,7 +251,7 @@ class NotificationService
             }
 
             foreach ($uniqueStudentIds as $studentId) {
-                $sKey = "{$studentId}:{$session->session_id}:{$window}";
+                $sKey = "{$studentId}:{$session->session_id}:{$window}:{$at}";
                 if ((! $onlyForUserId || $onlyForUserId === (int) $studentId) && ! isset($sentLookup[$sKey])) {
                     $sentLookup[$sKey] = true;
                     $rowsToInsert[] = [
@@ -275,7 +278,7 @@ class NotificationService
                 ->unique();
 
             foreach ($parentIds as $parentId) {
-                $pKey = "{$parentId}:{$session->session_id}:{$window}";
+                $pKey = "{$parentId}:{$session->session_id}:{$window}:{$at}";
                 if ((! $onlyForUserId || $onlyForUserId === (int) $parentId) && ! isset($sentLookup[$pKey])) {
                     $sentLookup[$pKey] = true;
                     $rowsToInsert[] = [
@@ -297,7 +300,7 @@ class NotificationService
         }
 
         if (! empty($rowsToInsert)) {
-            AppNotification::insert($rowsToInsert);
+            $this->insertMany($rowsToInsert);
             foreach (array_keys($teachersToInvalidate) as $tId) {
                 $cache->invalidateTeacher((int) $tId);
             }
@@ -307,5 +310,220 @@ class NotificationService
         }
 
         return count($rowsToInsert);
+    }
+
+    /**
+     * Bulk-insert notification rows and push them to devices, grouped by identical content
+     * so a cohort-wide alert costs one queued job instead of one per student.
+     *
+     * @param  array<int, array<string, mixed>>  $rows  rows with JSON-encoded 'data'
+     */
+    public function insertMany(array $rows): void
+    {
+        if (empty($rows)) {
+            return;
+        }
+
+        AppNotification::insert($rows);
+
+        $groups = [];
+        foreach ($rows as $row) {
+            $key = md5($row['type'].'|'.$row['title'].'|'.$row['body'].'|'.($row['data'] ?? ''));
+            $groups[$key] ??= ['row' => $row, 'users' => []];
+            $groups[$key]['users'][] = (int) $row['user_id'];
+        }
+
+        foreach ($groups as $group) {
+            $row = $group['row'];
+            $data = is_string($row['data'] ?? null) ? (json_decode($row['data'], true) ?: []) : (array) ($row['data'] ?? []);
+            SendPushNotificationJob::dispatchIfEnabled($group['users'], (string) $row['title'], (string) $row['body'], (string) $row['type'], $data);
+        }
+    }
+
+    /**
+     * Format a stored (UTC) datetime in the users' timezone for notification texts.
+     */
+    public function formatLocal(Carbon|\DateTimeInterface $at, string $format = 'Y-m-d H:i'): string
+    {
+        return Carbon::instance($at)->copy()->timezone(config('notifications.display_timezone', 'Africa/Algiers'))->format($format);
+    }
+
+    /**
+     * Remove every reminder / "live now" / schedule notice that points to a session, so users
+     * never see an outdated time or an alert for a class that was moved, cancelled or is over.
+     */
+    public function retireSessionNotifications(string $sessionId): int
+    {
+        return AppNotification::forSession($sessionId)
+            ->whereIn('type', AppNotification::SESSION_BOUND_TYPES)
+            ->delete();
+    }
+
+    /**
+     * Active students of the session (cohort members and/or course enrollees) and their linked parents.
+     *
+     * @return array{students: Collection<int,int>, parents: Collection<int,int>}
+     */
+    public function sessionAudience(ClassroomSession $session): array
+    {
+        $studentIds = collect();
+        if ($session->cohort_id) {
+            $studentIds = $studentIds->merge(
+                CohortMember::where('cohort_id', $session->cohort_id)->where('status', 'active')->pluck('student_id')
+            );
+        }
+        $courseId = $session->lesson?->module?->course_id;
+        if ($courseId) {
+            $studentIds = $studentIds->merge(
+                Enrollment::where('course_id', $courseId)->where('status', Enrollment::STATUS_ACTIVE)->pluck('user_id')
+            );
+        }
+        $studentIds = $studentIds->map(fn ($id) => (int) $id)->unique()->values();
+
+        $parentIds = $studentIds->isEmpty()
+            ? collect()
+            : ParentStudent::whereIn('student_id', $studentIds)->where('status', 'active')->pluck('parent_id')->map(fn ($id) => (int) $id)->unique()->values();
+
+        return ['students' => $studentIds, 'parents' => $parentIds];
+    }
+
+    /**
+     * A session's date/time changed: drop the outdated notices, tell students and parents the new
+     * time, and let the reminder loop schedule fresh 24h/1h reminders for the new slot.
+     */
+    public function notifySessionRescheduled(ClassroomSession $session, string $teacherName, ?string $cohortName = null): int
+    {
+        $this->retireSessionNotifications($session->session_id);
+
+        if (! $session->scheduled_at) {
+            return 0;
+        }
+
+        $when = $this->formatLocal($session->scheduled_at);
+        $label = $cohortName ?: ($session->cohort?->name ?? 'الحصة');
+        $data = json_encode([
+            'session_id' => $session->session_id,
+            'cohort_id' => $session->cohort_id,
+            'scheduled_at' => $session->scheduled_at->toIso8601String(),
+            'action' => 'open_session',
+        ], JSON_UNESCAPED_UNICODE);
+
+        $audience = $this->sessionAudience($session);
+        $now = now();
+        $rows = [];
+        foreach ($audience['students'] as $studentId) {
+            $rows[] = [
+                'user_id' => $studentId,
+                'type' => AppNotification::TYPE_SESSION_RESCHEDULED,
+                'title' => "تغيير موعد الحصة: {$label}",
+                'body' => "قام الأستاذ {$teacherName} بتغيير موعد حصة \"{$session->title}\" إلى {$when}.",
+                'data' => $data, 'created_at' => $now, 'updated_at' => $now,
+            ];
+        }
+        foreach ($audience['parents'] as $parentId) {
+            $rows[] = [
+                'user_id' => $parentId,
+                'type' => AppNotification::TYPE_SESSION_RESCHEDULED,
+                'title' => "تغيير موعد حصة ابنكم: {$label}",
+                'body' => "أصبحت حصة \"{$session->title}\" مع الأستاذ {$teacherName} بتاريخ {$when}.",
+                'data' => $data, 'created_at' => $now, 'updated_at' => $now,
+            ];
+        }
+        $this->insertMany($rows);
+
+        if ($session->scheduled_at->isFuture() && $session->scheduled_at->lte(now()->addHours(24))) {
+            $this->dispatchUpcomingSessionReminders();
+        }
+
+        return count($rows);
+    }
+
+    /**
+     * A not-yet-held session was cancelled or deleted: retire its notices and announce the cancellation.
+     *
+     * @param  array{students: Collection<int,int>, parents: Collection<int,int>}|null  $audience  pass it when the session row is already gone
+     */
+    public function notifySessionCancelled(ClassroomSession $session, string $teacherName, ?array $audience = null, ?string $cohortName = null): int
+    {
+        $this->retireSessionNotifications($session->session_id);
+
+        $audience ??= $this->sessionAudience($session);
+        $label = $cohortName ?: ($session->cohort?->name ?? 'الحصة');
+        $when = $session->scheduled_at ? ' المقررة بتاريخ '.$this->formatLocal($session->scheduled_at) : '';
+        $data = json_encode([
+            'session_id' => $session->session_id,
+            'cohort_id' => $session->cohort_id,
+            'action' => 'none',
+        ], JSON_UNESCAPED_UNICODE);
+
+        $now = now();
+        $rows = [];
+        foreach ($audience['students'] as $studentId) {
+            $rows[] = [
+                'user_id' => $studentId,
+                'type' => AppNotification::TYPE_SESSION_CANCELLED,
+                'title' => "إلغاء حصة: {$label}",
+                'body' => "ألغى الأستاذ {$teacherName} حصة \"{$session->title}\"{$when}.",
+                'data' => $data, 'created_at' => $now, 'updated_at' => $now,
+            ];
+        }
+        foreach ($audience['parents'] as $parentId) {
+            $rows[] = [
+                'user_id' => $parentId,
+                'type' => AppNotification::TYPE_SESSION_CANCELLED,
+                'title' => "إلغاء حصة ابنكم: {$label}",
+                'body' => "تم إلغاء حصة \"{$session->title}\"{$when} مع الأستاذ {$teacherName}.",
+                'data' => $data, 'created_at' => $now, 'updated_at' => $now,
+            ];
+        }
+        $this->insertMany($rows);
+
+        return count($rows);
+    }
+
+    /**
+     * Housekeeping run by the reminders loop: delete notices of sessions that are over, cancelled,
+     * deleted or whose slot passed without starting, so bells do not keep old alerts forever.
+     */
+    public function pruneObsoleteSessionNotifications(): int
+    {
+        $grace = (int) config('notifications.retire_grace_minutes', 30);
+        $now = now();
+
+        $sessionIds = AppNotification::whereIn('type', AppNotification::SESSION_BOUND_TYPES)
+            ->where('created_at', '>=', $now->copy()->subDays(30))
+            ->get(['data'])
+            ->map(fn (AppNotification $n) => is_array($n->data) ? ($n->data['session_id'] ?? null) : null)
+            ->filter()
+            ->unique()
+            ->values();
+
+        if ($sessionIds->isEmpty()) {
+            return 0;
+        }
+
+        $sessions = ClassroomSession::whereIn('session_id', $sessionIds)->get()->keyBy('session_id');
+        $retired = 0;
+
+        foreach ($sessionIds as $sessionId) {
+            $session = $sessions->get($sessionId);
+            $obsolete = false;
+
+            if (! $session || $session->status === ClassroomSession::STATUS_CANCELLED) {
+                $obsolete = true;
+            } elseif ($session->status === ClassroomSession::STATUS_ENDED) {
+                $endedAt = $session->ended_at ?? $session->updated_at;
+                $obsolete = $endedAt === null || $endedAt->copy()->addMinutes($grace)->lte($now);
+            } elseif ($session->status === ClassroomSession::STATUS_SCHEDULED && $session->scheduled_at) {
+                $duration = (int) (($session->settings['duration_minutes'] ?? null) ?: 120);
+                $obsolete = $session->scheduled_at->copy()->addMinutes($duration + $grace)->lte($now);
+            }
+
+            if ($obsolete) {
+                $retired += $this->retireSessionNotifications($sessionId);
+            }
+        }
+
+        return $retired;
     }
 }

@@ -215,26 +215,11 @@ class StudentDashboardController extends Controller
                     ->take(10)
                     ->get()
                     ->map(function (AppNotification $n) {
-                        return [
-                            'id' => $n->id,
-                            'title' => $n->title,
-                            'body' => $n->body,
-                            'type' => $n->type,
-                            'time' => $n->created_at?->diffForHumans() ?? 'مؤخراً',
-                            'is_read' => $n->read_at !== null,
-                        ];
-                    })->toArray();
+                        $api = $n->toApiArray();
 
-                if (empty($notifications) && $nextSessionData) {
-                    $notifications[] = [
-                        'id' => 1,
-                        'title' => 'تذكير بموعد الحصة القادمة',
-                        'body' => 'حصة ' . ($nextSessionData['subject'] ?? 'المادة') . ' تبدأ قريباً في الفوج التعليمي.',
-                        'type' => 'reminder',
-                        'time' => 'مؤخراً',
-                        'is_read' => false,
-                    ];
-                }
+                        return $api + ['time' => $api['time_ago']];
+                    })
+                    ->toArray();
 
                 $hasActiveSub = $activeCohortsCount > 0 || $remainingCredits > 0;
                 $hasLibrarySub = ! empty($libraryCohortIds);

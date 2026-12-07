@@ -172,27 +172,11 @@ class TeacherDashboardController extends Controller
             ->latest()
             ->limit(10)
             ->get()
-            ->map(function ($n) {
-                return [
-                    'id' => (string) $n->id,
-                    'title' => $n->title,
-                    'body' => $n->body,
-                    'type' => $n->type,
-                    'time' => $n->created_at?->diffForHumans() ?? 'مؤخراً',
-                    'is_read' => $n->read_at !== null,
-                ];
-            })->toArray();
+            ->map(function (\App\Models\AppNotification $n) {
+                $api = $n->toApiArray();
 
-        if (empty($notifications) && $upcomingSessionData) {
-            $notifications[] = [
-                'id' => 'alert_upcoming',
-                'title' => 'تذكير بالحصة المجدولة',
-                'body' => 'لديك حصة قادمة: ' . $upcomingSessionData['title'],
-                'type' => 'session',
-                'time' => 'مؤخراً',
-                'is_read' => false,
-            ];
-        }
+                return ['id' => (string) $n->id, 'time' => $api['time_ago']] + $api;
+            })->toArray();
 
         // 9. Cohorts Summary
         $cohortsList = $cohorts->map(function ($c) {

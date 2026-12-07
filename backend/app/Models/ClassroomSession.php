@@ -75,6 +75,18 @@ class ClassroomSession extends Model
                 $session->session_id = self::generateUniqueSessionId();
             }
         });
+
+        // Reminders and "live now" alerts lose their meaning once the class is over or gone.
+        static::updated(function (ClassroomSession $session) {
+            if ($session->wasChanged('status')
+                && in_array($session->status, [self::STATUS_ENDED, self::STATUS_CANCELLED], true)) {
+                app(\App\Services\NotificationService::class)->retireSessionNotifications($session->session_id);
+            }
+        });
+
+        static::deleted(function (ClassroomSession $session) {
+            app(\App\Services\NotificationService::class)->retireSessionNotifications($session->session_id);
+        });
     }
 
     /**
