@@ -66,6 +66,12 @@ class _InteractiveWhiteboardCanvasState extends State<InteractiveWhiteboardCanva
   Timer? _laserFade;
   Size _boardSize = Size.zero;
   bool _isSavingSnapshot = false;
+
+  /// Notifies only when the toolbar is collapsed or expanded (the layout depends on it).
+  final ValueNotifier<bool> _toolsLayout = ValueNotifier(false);
+
+  /// Where the teacher dragged the collapsed tools; null = default corner.
+  Offset? _floatingToolsAt;
   WhiteboardBackground? _lastBackground;
 
   WhiteboardSession get _board => widget.controller.whiteboard;
@@ -80,7 +86,10 @@ class _InteractiveWhiteboardCanvasState extends State<InteractiveWhiteboardCanva
     );
     _lastBackground = _board.background;
     _board.addListener(_onBoardChanged);
+    _tools.addListener(_syncToolsLayout);
   }
+
+  void _syncToolsLayout() => _toolsLayout.value = _tools.collapsed;
 
   @override
   void didUpdateWidget(covariant InteractiveWhiteboardCanvas oldWidget) {
@@ -96,7 +105,9 @@ class _InteractiveWhiteboardCanvasState extends State<InteractiveWhiteboardCanva
     _board.removeListener(_onBoardChanged);
     _liveTimer?.cancel();
     _laserFade?.cancel();
+    _tools.removeListener(_syncToolsLayout);
     _tools.dispose();
+    _toolsLayout.dispose();
     _zoom.dispose();
     _active.dispose();
     _activeEraser.dispose();
@@ -573,7 +584,7 @@ class _InteractiveWhiteboardCanvasState extends State<InteractiveWhiteboardCanva
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: _board,
+      listenable: Listenable.merge([_board, _toolsLayout]),
       builder: (context, _) => LayoutBuilder(
         builder: (context, constraints) {
           final viewport = Size(constraints.maxWidth, constraints.maxHeight);
@@ -654,16 +665,65 @@ class _InteractiveWhiteboardCanvasState extends State<InteractiveWhiteboardCanva
 
   Widget _buildOverlay(Size viewport) {
     final layers = _buildBoardLayers(viewport);
+    final collapsed = _tools.collapsed;
     return _withShortcuts(Stack(
       children: [
         Positioned.fill(child: widget.isTeacher ? layers : IgnorePointer(child: layers)),
-        if (widget.isTeacher)
+        if (widget.isTeacher && !collapsed)
           Positioned(top: 12, left: 12, right: 12, child: Center(child: _toolbar())),
+        if (widget.isTeacher && collapsed) _floatingTools(viewport),
       ],
     ));
   }
 
+  /// Height of the strip above the board that holds the teacher's toolbar.
+  static const double kToolbarStripHeight = 58;
+
+  /// Height of the strip under the board (pages, zoom, saved boards).
+  static const double kBottomStripHeight = 50;
+
+  /// The toolbar and the page/zoom controls sit in their own strips above and below the board,
+  /// never on it. Collapsing the toolbar gives the board the whole stage and leaves a small
+  /// handle the teacher can drag anywhere.
   Widget _buildWhiteboard(Size viewport) {
+    final teacher = widget.isTeacher;
+    final focus = teacher && _tools.collapsed;
+    return _withShortcuts(Stack(
+      children: [
+        Positioned.fill(child: Container(color: const Color(0xFF0B1220))),
+        Positioned.fill(
+          child: Column(
+            children: [
+              if (teacher && !focus)
+                SizedBox(
+                  key: const ValueKey('whiteboard_toolbar_strip'),
+                  height: kToolbarStripHeight,
+                  child: Center(
+                    child: Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: _toolbar()),
+                  ),
+                ),
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, c) => _boardViewport(Size(c.maxWidth, c.maxHeight)),
+                ),
+              ),
+              if (!focus)
+                SizedBox(
+                  key: const ValueKey('whiteboard_bottom_strip'),
+                  height: kBottomStripHeight,
+                  child: _bottomControls(),
+                ),
+            ],
+          ),
+        ),
+        if (!teacher) Positioned(top: 12, left: 12, child: _studentBadge()),
+        if (focus) _floatingTools(viewport),
+      ],
+    ));
+  }
+
+  Widget _boardViewport(Size viewport) {
+    _viewport = viewport;
     const margin = 6.0;
     final availW = math.max(1.0, viewport.width - margin * 2);
     final availH = math.max(1.0, viewport.height - margin * 2);
@@ -671,60 +731,92 @@ class _InteractiveWhiteboardCanvasState extends State<InteractiveWhiteboardCanva
         ? Size(availH * kWhiteboardAspectRatio, availH)
         : Size(availW, availW / kWhiteboardAspectRatio);
 
-    return _withShortcuts(Stack(
-      children: [
-        Positioned.fill(child: Container(color: const Color(0xFF0B1220))),
-        Positioned.fill(
-          child: ListenableBuilder(
-            listenable: _tools,
-            builder: (context, child) {
-              final canPan = !widget.isTeacher || _tools.tool == WhiteboardTool.hand;
-              return InteractiveViewer(
-                transformationController: _zoom,
-                minScale: 1,
-                maxScale: 6,
-                panEnabled: canPan,
-                scaleEnabled: true,
-                child: child!,
-              );
-            },
-            child: SizedBox(
-              width: viewport.width,
-              height: viewport.height,
-              child: Center(
-                child: Container(
-                  width: boardSize.width,
-                  height: boardSize.height,
-                  decoration: BoxDecoration(
-                    boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.45), blurRadius: 16)],
-                  ),
-                  child: ClipRect(child: _buildBoardLayers(boardSize)),
+    return ListenableBuilder(
+      listenable: _tools,
+      builder: (context, child) {
+        final canPan = !widget.isTeacher || _tools.tool == WhiteboardTool.hand;
+        return InteractiveViewer(
+          transformationController: _zoom,
+          minScale: 1,
+          maxScale: 6,
+          panEnabled: canPan,
+          scaleEnabled: true,
+          child: child!,
+        );
+      },
+      child: SizedBox(
+        width: viewport.width,
+        height: viewport.height,
+        child: Center(
+          child: Container(
+            key: const ValueKey('whiteboard_board'),
+            width: boardSize.width,
+            height: boardSize.height,
+            decoration: BoxDecoration(
+              boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.45), blurRadius: 16)],
+            ),
+            child: ClipRect(child: _buildBoardLayers(boardSize)),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _bottomControls() {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        child: Row(
+          textDirection: TextDirection.ltr,
+          children: [
+            _pagesPill(),
+            const SizedBox(width: 8),
+            _zoomPill(),
+            const SizedBox(width: 8),
+            _notesPill(),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// The collapsed toolbar as a small handle the teacher drags out of the way.
+  Widget _floatingTools(Size viewport) {
+    const approxSize = Size(200, 52);
+    final maxX = math.max(0.0, viewport.width - approxSize.width);
+    final maxY = math.max(0.0, viewport.height - approxSize.height);
+    final at = _floatingToolsAt ?? const Offset(10, 10);
+    final pos = Offset(at.dx.clamp(0.0, maxX), at.dy.clamp(0.0, maxY));
+    return Positioned(
+      left: pos.dx,
+      top: pos.dy,
+      child: GestureDetector(
+        key: const ValueKey('whiteboard_floating_tools'),
+        behavior: HitTestBehavior.opaque,
+        onPanUpdate: (d) => setState(() {
+          final next = pos + d.delta;
+          _floatingToolsAt = Offset(next.dx.clamp(0.0, maxX), next.dy.clamp(0.0, maxY));
+        }),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const MouseRegion(
+              cursor: SystemMouseCursors.move,
+              child: Tooltip(
+                message: 'اسحب لتحريك الأدوات',
+                child: Padding(
+                  padding: EdgeInsets.all(4),
+                  child: Icon(Icons.drag_indicator_rounded, color: Colors.white60, size: 20),
                 ),
               ),
             ),
-          ),
+            _toolbar(),
+          ],
         ),
-        if (widget.isTeacher)
-          Positioned(top: 10, left: 10, right: 10, child: Center(child: _toolbar()))
-        else
-          Positioned(top: 12, left: 12, child: _studentBadge()),
-        Positioned(
-          left: 10,
-          right: 160,
-          bottom: 10,
-          child: Wrap(
-            textDirection: TextDirection.ltr,
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              _pagesPill(),
-              _zoomPill(),
-              _notesPill(),
-            ],
-          ),
-        ),
-      ],
-    ));
+      ),
+    );
   }
 
   // ------------------------------------------------------------------ bottom controls

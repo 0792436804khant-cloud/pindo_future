@@ -215,6 +215,50 @@ void main() {
       expect(find.text('100%'), findsOneWidget);
     });
 
+    testWidgets('Toolbar and page controls sit in strips around the board, never on it', (tester) async {
+      tester.view.physicalSize = const Size(1200, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(host(teacher: true));
+      await tester.pumpAndSettle();
+
+      final board = tester.getRect(find.byKey(const ValueKey('whiteboard_board')));
+      final toolbar = tester.getRect(find.byKey(const ValueKey('whiteboard_toolbar_strip')));
+      final bottom = tester.getRect(find.byKey(const ValueKey('whiteboard_bottom_strip')));
+      expect(toolbar.bottom, lessThanOrEqualTo(board.top));
+      expect(bottom.top, greaterThanOrEqualTo(board.bottom));
+    });
+
+    testWidgets('Hiding the tools gives the board the whole stage and leaves a draggable handle', (tester) async {
+      tester.view.physicalSize = const Size(1200, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(host(teacher: true));
+      await tester.pumpAndSettle();
+      final before = tester.getRect(find.byKey(const ValueKey('whiteboard_board')));
+
+      await tester.tap(find.byIcon(Icons.unfold_less_rounded));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('whiteboard_toolbar_strip')), findsNothing);
+      expect(find.byKey(const ValueKey('whiteboard_bottom_strip')), findsNothing);
+      final after = tester.getRect(find.byKey(const ValueKey('whiteboard_board')));
+      expect(after.height, greaterThan(before.height));
+
+      final handle = find.byKey(const ValueKey('whiteboard_floating_tools'));
+      final start = tester.getTopLeft(handle);
+      await tester.drag(find.byIcon(Icons.drag_indicator_rounded), const Offset(300, 200));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(handle), isNot(start));
+
+      // One tap brings the tools back.
+      await tester.tap(find.byIcon(Icons.unfold_more_rounded));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('whiteboard_toolbar_strip')), findsOneWidget);
+    });
+
     testWidgets('Drawing on the board commits one normalized stroke on the current page', (tester) async {
       tester.view.physicalSize = const Size(1200, 800);
       tester.view.devicePixelRatio = 1;

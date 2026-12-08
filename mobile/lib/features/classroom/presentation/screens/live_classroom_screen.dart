@@ -20,6 +20,7 @@ import '../widgets/interactive_whiteboard_canvas.dart';
 import '../widgets/raised_hands_dialog.dart';
 import '../widgets/recording_save_methods_modal.dart';
 import '../widgets/video_track_card.dart';
+import '../widgets/draggable_stage_thumbnail.dart';
 
 class LiveClassroomScreen extends StatefulWidget {
   final String sessionId;
@@ -1595,25 +1596,15 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
             ),
           ),
           if (stageParticipant != null && stageVideoTrack != null)
-            Positioned(
-              bottom: 14,
-              right: 14,
-              width: 140,
-              height: 98,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: Container(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFF0D9488), width: 2),
-                  ),
-                  child: VideoTrackCard(
-                    participant: stageParticipant,
-                    videoTrack: stageVideoTrack,
-                    isMainStage: false,
-                    hideOverlays: true,
-                    customLabel: isTeacher ? 'أنت' : stageParticipant.name,
-                  ),
+            Positioned.fill(
+              child: DraggableStageThumbnail(
+                borderColor: const Color(0xFF0D9488),
+                child: VideoTrackCard(
+                  participant: stageParticipant,
+                  videoTrack: stageVideoTrack,
+                  isMainStage: false,
+                  hideOverlays: true,
+                  customLabel: isTeacher ? 'أنت' : stageParticipant.name,
                 ),
               ),
             ),
@@ -1785,25 +1776,15 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
               ),
             ),
           if (stageParticipant != null && stageVideoTrack != null && screenShareTrack != null)
-            Positioned(
-              bottom: 14,
-              right: 14,
-              width: 140,
-              height: 98,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: Container(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFF2563EB), width: 2),
-                  ),
-                  child: VideoTrackCard(
-                    participant: stageParticipant,
-                    videoTrack: stageVideoTrack,
-                    isMainStage: false,
-                    hideOverlays: true,
-                    customLabel: isTeacher ? 'أنت' : stageParticipant.name,
-                  ),
+            Positioned.fill(
+              child: DraggableStageThumbnail(
+                borderColor: const Color(0xFF2563EB),
+                child: VideoTrackCard(
+                  participant: stageParticipant,
+                  videoTrack: stageVideoTrack,
+                  isMainStage: false,
+                  hideOverlays: true,
+                  customLabel: isTeacher ? 'أنت' : stageParticipant.name,
                 ),
               ),
             ),
