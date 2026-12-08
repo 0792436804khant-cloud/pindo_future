@@ -179,6 +179,45 @@ void main() {
     expect(center.activeLiveAlert, isNull);
   });
 
+  test('web: a hidden browser tab keeps polling so alerts still arrive', () async {
+    final web = NotificationCenter(
+      dataSource: ds,
+      pollInterval: const Duration(milliseconds: 40),
+      pollInBackground: true,
+    );
+    addTearDown(web.dispose);
+    await web.start();
+    final announced = <int>[];
+    web.incoming.listen((e) => announced.add(e.id));
+
+    web.didChangeAppLifecycleState(AppLifecycleState.hidden);
+    ds.server.add(n(11, channel: 'live', session: 'SES_W'));
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+
+    expect(web.items.map((e) => e.id), contains(11));
+    expect(announced, [11]);
+  });
+
+  test('mobile: polling pauses in the background (push takes over) and catches up on resume', () async {
+    final mobile = NotificationCenter(
+      dataSource: ds,
+      pollInterval: const Duration(milliseconds: 40),
+      pollInBackground: false,
+    );
+    addTearDown(mobile.dispose);
+    await mobile.start();
+
+    mobile.didChangeAppLifecycleState(AppLifecycleState.paused);
+    final fetchesWhilePaused = ds.fetchedAfterIds.length;
+    ds.server.add(n(12));
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(ds.fetchedAfterIds.length, fetchesWhilePaused);
+
+    mobile.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(mobile.items.map((e) => e.id), contains(12));
+  });
+
   test('same session shares one tray slot so newer alerts replace older ones', () {
     expect(
       NotificationCenter.trayIdFor(n(1, session: 'SES_Q')),
@@ -207,7 +246,7 @@ void main() {
   });
 
   test('model reads channel and string flags from the API', () {
-    final m = AppNotificationModel.fromJson({
+    final m = AppNotificationModel.fromJson(const {
       'id': 3,
       'type': 'session_cancelled',
       'title': 't',

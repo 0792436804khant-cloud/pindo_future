@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
+
 import 'package:flutter/widgets.dart';
 import 'package:pindo_future_mobile/features/notifications/data/datasources/notification_remote_datasource.dart';
 import 'package:pindo_future_mobile/features/notifications/data/models/app_notification_model.dart';
@@ -22,9 +24,11 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
     this.pollInterval = const Duration(seconds: 20),
     this.fullSyncInterval = const Duration(minutes: 2),
     DateTime Function()? clock,
+    bool? pollInBackground,
   })  : _dataSource = dataSource,
         _notifier = notifier,
-        _clock = clock ?? DateTime.now;
+        _clock = clock ?? DateTime.now,
+        _pollInBackground = pollInBackground ?? kIsWeb;
 
   static NotificationCenter? _instance;
 
@@ -37,6 +41,10 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
   final NotificationRemoteDataSource _dataSource;
   final LocalNotifier? _notifier;
   final DateTime Function() _clock;
+
+  /// The web app has no push: a hidden browser tab must keep polling and showing browser
+  /// notifications, otherwise nothing would arrive until the student came back to the tab.
+  final bool _pollInBackground;
   final Duration pollInterval;
   final Duration fullSyncInterval;
 
@@ -120,6 +128,11 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (_pollInBackground) {
+      // Browsers throttle timers in hidden tabs: catch up as soon as the tab is visible again.
+      if (state == AppLifecycleState.resumed) sync();
+      return;
+    }
     final foreground = state == AppLifecycleState.resumed;
     if (foreground == _inForeground) return;
     _inForeground = foreground;

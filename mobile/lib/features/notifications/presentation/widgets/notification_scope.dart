@@ -70,8 +70,12 @@ class _NotificationScopeState extends State<NotificationScope> {
     final notifier = LocalNotifier.instance;
     notifier.onTap = _center.handleOpen;
     await notifier.initialize();
-    // Android 13+ asks once; the browser prompt needs a tap, so web asks from the center sheet.
-    if (!kIsWeb) await notifier.requestPermission();
+    // Android 13+ asks once; browsers only show the prompt after a tap, so web offers a button.
+    if (!kIsWeb) {
+      await notifier.requestPermission();
+    } else if (notifier.webPermission == 'default') {
+      _offerWebPermission();
+    }
 
     await PushService.instance.start(
       dataSource: _dataSource,
@@ -81,6 +85,37 @@ class _NotificationScopeState extends State<NotificationScope> {
 
     final launch = await notifier.launchPayload();
     if (launch != null && mounted) _center.handleOpen(launch);
+  }
+
+  void _offerWebPermission() {
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (messenger == null) return;
+    messenger.showSnackBar(SnackBar(
+      duration: const Duration(seconds: 20),
+      behavior: SnackBarBehavior.floating,
+      backgroundColor: const Color(0xFF1E1B4B),
+      content: const Text(
+        'فعّل إشعارات المتصفح ليصلك تنبيه بدء الحصة حتى وأنت في تبويب آخر.',
+        textDirection: TextDirection.rtl,
+      ),
+      action: SnackBarAction(
+        label: 'تفعيل',
+        textColor: const Color(0xFF00E5FF),
+        onPressed: () async {
+          final granted = await LocalNotifier.instance.requestPermission();
+          if (!mounted) return;
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+            content: Text(
+              granted
+                  ? 'تم تفعيل الإشعارات في هذا المتصفح.'
+                  : 'لم يُسمح بالإشعارات. يمكنك تفعيلها من إعدادات الموقع في المتصفح.',
+              textDirection: TextDirection.rtl,
+            ),
+          ));
+        },
+      ),
+    ));
   }
 
   Future<void> _beforeLogout() async {

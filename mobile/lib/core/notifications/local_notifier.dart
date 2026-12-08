@@ -21,6 +21,17 @@ class LocalNotifier {
 
   bool get isAvailable => _available;
 
+  /// Browser notification permission: 'granted', 'denied' or 'default' (not asked yet).
+  /// Always null outside the web.
+  String? get webPermission {
+    if (!kIsWeb) return null;
+    try {
+      return _plugin.resolvePlatformSpecificImplementation<WebFlutterLocalNotificationsPlugin>()?.permissionStatus.name;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> initialize() async {
     if (_initialized) return;
     _initialized = true;
@@ -123,19 +134,39 @@ class LocalNotifier {
         color: isLive ? const Color(0xFFEF4444) : const Color(0xFF7C4DFF),
         ticker: title,
       ),
-      web: WebNotificationDetails(requireInteraction: isLive, renotify: isLive),
+      web: WebNotificationDetails(
+        requireInteraction: isLive,
+        renotify: isLive,
+        lang: 'ar',
+        direction: WebNotificationDirection.rightToLeft,
+        iconUrl: kIsWeb ? Uri.base.resolve('/app/icons/Icon-192.png') : null,
+        badgeUrl: kIsWeb ? Uri.base.resolve('/app/icons/Icon-maskable-192.png') : null,
+      ),
     );
 
+    Future<void> attempt() => _plugin.show(
+          id: id,
+          title: title,
+          body: body,
+          notificationDetails: details,
+          payload: jsonEncode(data),
+        );
+
     try {
-      await _plugin.show(
-        id: id,
-        title: title,
-        body: body,
-        notificationDetails: details,
-        payload: jsonEncode(data),
-      );
+      await attempt();
     } catch (e) {
-      debugPrint('LocalNotifier.show failed: $e');
+      if (!kIsWeb || webPermission != 'granted') {
+        debugPrint('LocalNotifier.show failed: $e');
+        return;
+      }
+      // Right after the first visit the browser is still activating the notifications
+      // service worker; give it a moment instead of losing the alert.
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+      try {
+        await attempt();
+      } catch (e2) {
+        debugPrint('LocalNotifier.show failed: $e2');
+      }
     }
   }
 
