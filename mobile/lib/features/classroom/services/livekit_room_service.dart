@@ -10,6 +10,10 @@ import '../domain/entities/room_connection_details.dart';
 import '../domain/entities/whiteboard_stroke_entity.dart';
 import 'codec_capability_helper.dart';
 import 'live_upload_speed_test.dart';
+import 'screen_capture_foreground_service.dart';
+import 'whiteboard_session.dart';
+
+enum ScreenShareErrorKind { cancelled, systemBlocked, unsupported, network, unknown }
 
 enum ClassroomConnectionStatus {
   disconnected,
@@ -180,7 +184,23 @@ class LiveKitRoomService extends ChangeNotifier {
   );
 
   ClassroomStageMode _currentStageMode = ClassroomStageMode.camera;
-  final List<WhiteboardStrokeEntity> _whiteboardStrokes = [];
+  /// Live whiteboard state and its sync protocol (pages, undo/redo, live strokes).
+  late final WhiteboardSession whiteboard = WhiteboardSession(sender: _sendWhiteboardMessage);
+
+  Future<void> _sendWhiteboardMessage(
+    Map<String, dynamic> payload, {
+    required bool reliable,
+    List<String>? to,
+  }) async {
+    final local = _room?.localParticipant;
+    if (local == null || !canPublish) return;
+    await local.publishData(
+      utf8.encode(jsonEncode(payload)),
+      reliable: reliable,
+      topic: 'whiteboard',
+      destinationIdentities: to,
+    );
+  }
 
   ClassroomConnectionStatus get status => _status;
   Room? get room => _room;
@@ -217,7 +237,7 @@ class LiveKitRoomService extends ChangeNotifier {
   bool get canPublish => _connectionDetails?.canPublish ?? false;
 
   ClassroomStageMode get currentStageMode => _currentStageMode;
-  List<WhiteboardStrokeEntity> get whiteboardStrokes => List.unmodifiable(_whiteboardStrokes);
+  List<WhiteboardStrokeEntity> get whiteboardStrokes => whiteboard.strokes;
 
   LocalParticipant? get localParticipant => _room?.localParticipant;
   List<RemoteParticipant> get remoteParticipants =>
@@ -302,7 +322,7 @@ class LiveKitRoomService extends ChangeNotifier {
   ScreenShareCaptureOptions _buildScreenShareOptions([LiveStreamQualityPreset? preset]) {
     final p = preset ?? _qualityPreset;
     return ScreenShareCaptureOptions(
-      useiOSBroadcastExtension: true,
+      useiOSBroadcastExtension: false,
       captureScreenAudio: true,
       preferCurrentTab: false,
       selfBrowserSurface: 'exclude',
@@ -562,7 +582,7 @@ class LiveKitRoomService extends ChangeNotifier {
       ..on<ParticipantConnectedEvent>((event) {
         // When new student joins, teacher auto-syncs whiteboard state and stage mode
         if (canPublish) {
-          _broadcastCurrentStateToAttendee();
+          _broadcastCurrentStateToAttendee(event.participant.identity);
         }
         notifyListeners();
       })
@@ -582,9 +602,11 @@ class LiveKitRoomService extends ChangeNotifier {
       })
       ..on<LocalTrackUnpublishedEvent>((event) {
         if (event.publication.source == TrackSource.screenShareVideo) {
+          // Also reached when the teacher presses the browser's own "Stop sharing" bar.
           _isScreenShareEnabled = false;
+          unawaited(ScreenCaptureForegroundService.stop());
           if (_currentStageMode == ClassroomStageMode.screenShare) {
-            _currentStageMode = ClassroomStageMode.camera;
+            unawaited(setStageMode(ClassroomStageMode.camera));
           }
         } else if (event.publication.source == TrackSource.camera) {
           _isCameraEnabled = false;
@@ -651,6 +673,15 @@ class LiveKitRoomService extends ChangeNotifier {
           final data = jsonDecode(jsonString) as Map<String, dynamic>;
           final type = data['type'] as String?;
 
+          // Board, stage and annotation commands are only accepted from a publisher (teacher).
+          final isControl = type == 'stage_mode' ||
+              type == 'screen_annotation' ||
+              (type?.startsWith('whiteboard') ?? false);
+          if (isControl && event.participant != null && !event.participant!.permissions.canPublish) {
+            return;
+          }
+          if (whiteboard.handleMessage(data)) return;
+
           if (type == 'chat_message') {
             final chatMsg = ClassroomChatMessage.fromJson(data);
             _messages.add(chatMsg);
@@ -675,33 +706,6 @@ class LiveKitRoomService extends ChangeNotifier {
             notifyListeners();
           } else if (type == 'screen_annotation') {
             _isScreenAnnotationEnabled = data['enabled'] == true;
-            notifyListeners();
-          } else if (type == 'whiteboard_stroke') {
-            // Receive real-time vector stroke from instructor
-            final strokeMap = data['stroke'] as Map<String, dynamic>?;
-            if (strokeMap != null) {
-              final stroke = WhiteboardStrokeEntity.fromJson(strokeMap);
-              if (!_whiteboardStrokes.any((s) => s.id == stroke.id)) {
-                _whiteboardStrokes.add(stroke);
-                notifyListeners();
-              }
-            }
-          } else if (type == 'whiteboard_undo') {
-            if (_whiteboardStrokes.isNotEmpty) {
-              _whiteboardStrokes.removeLast();
-              notifyListeners();
-            }
-          } else if (type == 'whiteboard_clear') {
-            _whiteboardStrokes.clear();
-            notifyListeners();
-          } else if (type == 'whiteboard_sync') {
-            final rawStrokes = data['strokes'] as List<dynamic>? ?? [];
-            _whiteboardStrokes.clear();
-            for (final s in rawStrokes) {
-              if (s is Map<String, dynamic>) {
-                _whiteboardStrokes.add(WhiteboardStrokeEntity.fromJson(s));
-              }
-            }
             notifyListeners();
           }
         } catch (e) {
@@ -920,41 +924,165 @@ class LiveKitRoomService extends ChangeNotifier {
     }
   }
 
-  /// Toggle Screen Sharing display media track with error reporting and self-surface exclusion
+  bool _screenShareBusy = false;
+
+  /// Browsers on phones/tablets have no getDisplayMedia: only the Android app or a computer can share.
+  static bool get isScreenShareSupported =>
+      !(kIsWeb && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS));
+
+  static bool get _isAndroidApp => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  /// Starts or stops sharing the teacher's screen. Returns an Arabic error for the user, or null.
   Future<String?> toggleScreenShare() async {
-    if (_room == null || !canPublish) {
+    if (_room?.localParticipant == null || !canPublish) {
       return 'غير مصرح لك بمشاركة الشاشة في هذه الغرفة.';
     }
-
-    final targetEnabled = !_isScreenShareEnabled;
+    if (_screenShareBusy) return null;
+    _screenShareBusy = true;
     try {
-      final pub = await _room!.localParticipant?.setScreenShareEnabled(
-        targetEnabled,
-        captureScreenAudio: true,
-        screenShareCaptureOptions: _buildScreenShareOptions(),
-      );
+      final existing = _room!.localParticipant!.getTrackPublicationBySource(TrackSource.screenShareVideo);
+      if (_isScreenShareEnabled || existing != null) {
+        await stopScreenShare();
+        return null;
+      }
+      return await _startScreenShare();
+    } finally {
+      _screenShareBusy = false;
+    }
+  }
 
-      if (targetEnabled) {
-        final hasShare = pub != null || activeScreenSharePublication != null;
-        if (!hasShare) {
-          _isScreenShareEnabled = false;
-          notifyListeners();
+  Future<String?> _startScreenShare() async {
+    if (!isScreenShareSupported) {
+      return 'مشاركة الشاشة غير متاحة في متصفح الهاتف. استعمل تطبيق Pindo على Android أو متصفح الحاسوب (Chrome / Edge).';
+    }
+    final local = _room!.localParticipant!;
+
+    if (_isAndroidApp) {
+      // 1) System consent dialog, 2) foreground service, 3) capture: Android 14 requires this order.
+      bool granted = false;
+      try {
+        // Experimental in livekit_client, pinned in pubspec.lock: re-check on every SDK upgrade.
+        // ignore: experimental_member_use
+        granted = await Hardware.instance.requestCapturePermission();
+      } catch (e) {
+        debugPrint('Screen capture permission request failed: $e');
+      }
+      if (!granted) return 'تم إلغاء مشاركة الشاشة: لم تتم الموافقة على تسجيل الشاشة.';
+      final serviceStarted = await ScreenCaptureForegroundService.start();
+      if (!serviceStarted) {
+        return 'تعذر تشغيل خدمة مشاركة الشاشة على هذا الجهاز. أعد المحاولة.';
+      }
+    }
+
+    // First try the selected quality (with tab/system audio on desktop browsers), then a lighter
+    // 1080p video-only capture: some browsers reject audio or very large capture constraints.
+    final attempts = <(ScreenShareCaptureOptions, bool)>[
+      if (_isAndroidApp)
+        (_buildScreenShareOptions(LiveStreamQualityPreset.highHd).copyWith(captureScreenAudio: false), false)
+      else ...[
+        (_buildScreenShareOptions(), kIsWeb),
+        (_safeScreenShareOptions(), false),
+      ],
+    ];
+
+    Object? lastError;
+    for (final (options, withAudio) in attempts) {
+      try {
+        final pub = await local.setScreenShareEnabled(
+          true,
+          captureScreenAudio: withAudio,
+          screenShareCaptureOptions: options,
+        );
+        final published = pub ?? local.getTrackPublicationBySource(TrackSource.screenShareVideo);
+        if (published == null) {
+          await _cleanupFailedScreenShare();
           return 'لم يتم اختيار نافذة أو شاشة للمشاركة.';
         }
         _isScreenShareEnabled = true;
         await setStageMode(ClassroomStageMode.screenShare);
-      } else {
-        _isScreenShareEnabled = false;
-        await setStageMode(ClassroomStageMode.camera);
+        notifyListeners();
+        return null;
+      } catch (e) {
+        lastError = e;
+        debugPrint('Screen share attempt failed: $e');
+        await _cleanupFailedScreenShare(stopService: false);
+        final kind = classifyScreenShareError(e);
+        // The user closed the picker / denied: never re-open it on their behalf.
+        if (kind != ScreenShareErrorKind.unknown && kind != ScreenShareErrorKind.network) break;
       }
-      notifyListeners();
-      return null;
-    } catch (e) {
-      _isScreenShareEnabled = activeScreenSharePublication != null;
-      notifyListeners();
-      debugPrint('Error toggling screen share: $e');
-      return 'تم إلغاء مشاركة الشاشة أو رفض الإذن من المتصفح/الجهاز.';
     }
+
+    await _cleanupFailedScreenShare();
+    return screenShareErrorMessage(lastError);
+  }
+
+  ScreenShareCaptureOptions _safeScreenShareOptions() {
+    return const ScreenShareCaptureOptions(
+      captureScreenAudio: false,
+      preferCurrentTab: false,
+      selfBrowserSurface: 'exclude',
+      maxFrameRate: 15,
+      params: VideoParametersPresets.screenShareH1080FPS15,
+    );
+  }
+
+  Future<void> _cleanupFailedScreenShare({bool stopService = true}) async {
+    try {
+      final local = _room?.localParticipant;
+      final pub = local?.getTrackPublicationBySource(TrackSource.screenShareVideo);
+      if (pub != null) await local!.removePublishedTrack(pub.sid);
+      final audio = local?.getTrackPublicationBySource(TrackSource.screenShareAudio);
+      if (audio != null) await local!.removePublishedTrack(audio.sid);
+    } catch (_) {}
+    _isScreenShareEnabled = false;
+    if (stopService) await ScreenCaptureForegroundService.stop();
+    notifyListeners();
+  }
+
+  /// Stops sharing, releases the Android capture service and brings everyone back to the camera.
+  Future<void> stopScreenShare() async {
+    try {
+      await _room?.localParticipant?.setScreenShareEnabled(false);
+    } catch (e) {
+      debugPrint('Error stopping screen share: $e');
+    }
+    await _cleanupFailedScreenShare();
+    if (_currentStageMode == ClassroomStageMode.screenShare) {
+      await setStageMode(ClassroomStageMode.camera);
+    }
+  }
+
+  @visibleForTesting
+  static ScreenShareErrorKind classifyScreenShareError(Object? error) {
+    final text = '$error'.toLowerCase();
+    if (text.contains('by system') || text.contains('system denied')) return ScreenShareErrorKind.systemBlocked;
+    if (text.contains('notallowed') ||
+        text.contains('permission') ||
+        text.contains('abort') ||
+        text.contains('cancel') ||
+        text.contains("didn't give")) {
+      return ScreenShareErrorKind.cancelled;
+    }
+    if (text.contains('notsupported') || text.contains('not supported') || text.contains('notfound')) {
+      return ScreenShareErrorKind.unsupported;
+    }
+    if (text.contains('timeout') || text.contains('timed out') || text.contains('publish') || text.contains('negotiat')) {
+      return ScreenShareErrorKind.network;
+    }
+    return ScreenShareErrorKind.unknown;
+  }
+
+  @visibleForTesting
+  static String screenShareErrorMessage(Object? error) {
+    return switch (classifyScreenShareError(error)) {
+      ScreenShareErrorKind.cancelled => 'تم إلغاء مشاركة الشاشة (لم تُختر نافذة أو رُفض الإذن).',
+      ScreenShareErrorKind.systemBlocked =>
+        'نظام التشغيل يمنع المتصفح من تسجيل الشاشة. فعّل إذن «تسجيل الشاشة» للمتصفح من إعدادات النظام ثم أعد المحاولة.',
+      ScreenShareErrorKind.unsupported =>
+        'هذا الجهاز أو المتصفح لا يدعم مشاركة الشاشة. استعمل Chrome أو Edge على الحاسوب أو تطبيق Android.',
+      ScreenShareErrorKind.network => 'تعذر إرسال الشاشة للتلاميذ بسبب ضعف الاتصال. تحقق من الإنترنت ثم أعد المحاولة.',
+      ScreenShareErrorKind.unknown => 'تعذر بدء مشاركة الشاشة. أعد المحاولة، وإن تكرر الخطأ أعد الدخول إلى الحصة.',
+    };
   }
 
   /// Toggle transparent live annotation overlay on top of Camera / Screen Share
@@ -1005,132 +1133,31 @@ class LiveKitRoomService extends ChangeNotifier {
     }
   }
 
-  /// Add a stroke to whiteboard and broadcast to all attendees
-  Future<void> addWhiteboardStroke(WhiteboardStrokeEntity stroke, {bool broadcast = true}) async {
-    _whiteboardStrokes.add(stroke);
-    notifyListeners();
+  /// Whiteboard edits: thin wrappers kept for callers of the previous API.
+  Future<void> addWhiteboardStroke(WhiteboardStrokeEntity stroke) => whiteboard.commitStroke(stroke);
+  Future<void> undoWhiteboardStroke({bool annotation = false}) => whiteboard.undo(annotation: annotation);
+  Future<void> clearWhiteboard({int? page}) => whiteboard.clearPage(page: page);
+  Future<void> setWhiteboardStrokes(List<WhiteboardStrokeEntity> strokes) => whiteboard.replaceAll(strokes);
 
-    if (broadcast && _room?.localParticipant != null) {
-      try {
-        final payload = {
-          'type': 'whiteboard_stroke',
-          'stroke': stroke.toJson(),
-        };
-        final bytes = utf8.encode(jsonEncode(payload));
-        await _room!.localParticipant!.publishData(
-          bytes,
-          reliable: true,
-          topic: 'whiteboard',
-        );
-      } catch (e) {
-        debugPrint('Error broadcasting whiteboard stroke: $e');
-      }
-    }
-  }
-
-  /// Undo the last whiteboard stroke and broadcast signal
-  Future<void> undoWhiteboardStroke({bool broadcast = true}) async {
-    if (_whiteboardStrokes.isNotEmpty) {
-      _whiteboardStrokes.removeLast();
-      notifyListeners();
-    }
-
-    if (broadcast && _room?.localParticipant != null) {
-      try {
-        final payload = {'type': 'whiteboard_undo'};
-        final bytes = utf8.encode(jsonEncode(payload));
-        await _room!.localParticipant!.publishData(
-          bytes,
-          reliable: true,
-          topic: 'whiteboard',
-        );
-      } catch (e) {
-        debugPrint('Error broadcasting whiteboard undo: $e');
-      }
-    }
-  }
-
-  /// Clear the entire whiteboard canvas and broadcast signal
-  Future<void> clearWhiteboard({bool broadcast = true}) async {
-    _whiteboardStrokes.clear();
-    notifyListeners();
-
-    if (broadcast && _room?.localParticipant != null) {
-      try {
-        final payload = {'type': 'whiteboard_clear'};
-        final bytes = utf8.encode(jsonEncode(payload));
-        await _room!.localParticipant!.publishData(
-          bytes,
-          reliable: true,
-          topic: 'whiteboard',
-        );
-      } catch (e) {
-        debugPrint('Error broadcasting whiteboard clear: $e');
-      }
-    }
-  }
-
-  /// Replace whiteboard strokes with a snapshot and broadcast sync
-  Future<void> setWhiteboardStrokes(List<WhiteboardStrokeEntity> strokes, {bool broadcast = true}) async {
-    _whiteboardStrokes.clear();
-    _whiteboardStrokes.addAll(strokes);
-    notifyListeners();
-
-    if (broadcast && _room?.localParticipant != null) {
-      try {
-        final syncPayload = {
-          'type': 'whiteboard_sync',
-          'strokes': _whiteboardStrokes.map((s) => s.toJson()).toList(),
-        };
-        await _room!.localParticipant!.publishData(
-          utf8.encode(jsonEncode(syncPayload)),
-          reliable: true,
-          topic: 'whiteboard',
-        );
-      } catch (e) {
-        debugPrint('Error broadcasting whiteboard snapshot restore: $e');
-      }
-    }
-  }
-
-  /// Broadcast full vector history to newly joined attendees
-  Future<void> _broadcastCurrentStateToAttendee() async {
-    if (_room?.localParticipant == null) return;
-
+  /// Sends the stage mode, the whole whiteboard and the annotation state to a student who just joined.
+  Future<void> _broadcastCurrentStateToAttendee(String identity) async {
+    final local = _room?.localParticipant;
+    if (local == null) return;
+    final to = [identity];
     try {
-      // 1. Sync stage mode
-      final modePayload = {
-        'type': 'stage_mode',
-        'mode': _currentStageMode.name,
-      };
-      await _room!.localParticipant!.publishData(
-        utf8.encode(jsonEncode(modePayload)),
+      await local.publishData(
+        utf8.encode(jsonEncode({'type': 'stage_mode', 'mode': _currentStageMode.name})),
         reliable: true,
         topic: 'stage_mode',
+        destinationIdentities: to,
       );
-
-      // 2. Sync whiteboard strokes if non-empty
-      if (_whiteboardStrokes.isNotEmpty) {
-        final syncPayload = {
-          'type': 'whiteboard_sync',
-          'strokes': _whiteboardStrokes.map((s) => s.toJson()).toList(),
-        };
-        await _room!.localParticipant!.publishData(
-          utf8.encode(jsonEncode(syncPayload)),
-          reliable: true,
-          topic: 'whiteboard',
-        );
-      }
-
-      // 3. Sync screen annotation overlay state
+      await whiteboard.broadcastFullState(to: to);
       if (_isScreenAnnotationEnabled) {
-        await _room!.localParticipant!.publishData(
-          utf8.encode(jsonEncode({
-            'type': 'screen_annotation',
-            'enabled': true,
-          })),
+        await local.publishData(
+          utf8.encode(jsonEncode({'type': 'screen_annotation', 'enabled': true})),
           reliable: true,
           topic: 'whiteboard',
+          destinationIdentities: to,
         );
       }
     } catch (e) {
@@ -1224,6 +1251,7 @@ class LiveKitRoomService extends ChangeNotifier {
 
   /// Disconnect and release room resources
   Future<void> disconnect({bool notify = true}) async {
+    if (_isScreenShareEnabled) unawaited(ScreenCaptureForegroundService.stop());
     try {
       await _listener?.dispose();
       await _room?.disconnect();
@@ -1240,7 +1268,7 @@ class LiveKitRoomService extends ChangeNotifier {
       _isScreenShareEnabled = false;
       _isScreenAnnotationEnabled = false;
       _currentStageMode = ClassroomStageMode.camera;
-      _whiteboardStrokes.clear();
+      whiteboard.reset();
       _messages.clear();
       _raisedHands.clear();
       _isHandRaised = false;
@@ -1254,6 +1282,7 @@ class LiveKitRoomService extends ChangeNotifier {
   void dispose() {
     _isDisposed = true;
     disconnect(notify: false);
+    whiteboard.dispose();
     super.dispose();
   }
 }

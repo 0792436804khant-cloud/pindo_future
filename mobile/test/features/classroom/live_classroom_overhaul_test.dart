@@ -147,8 +147,34 @@ void main() {
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       await tester.pump();
 
-      expect(find.text('LIVE_VIDEO_STREAM'), findsNothing);
+      // The curtain covers the stream while the live views stay mounted underneath.
       expect(find.byIcon(Icons.lock_rounded), findsOneWidget);
+      expect(find.text('LIVE_VIDEO_STREAM'), findsOneWidget);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(find.byIcon(Icons.lock_rounded), findsNothing);
+    });
+
+    testWidgets('AntiPiracyShield turns itself off for the teacher so the screen stays shareable', (tester) async {
+      Widget shield({required bool enabled}) => MaterialApp(
+            home: AntiPiracyShield(
+              studentName: 'Teacher',
+              studentId: 'T_1',
+              studentEmail: 't@test.dz',
+              autoEnable: false,
+              enabled: enabled,
+              child: const Scaffold(body: Text('STAGE')),
+            ),
+          );
+
+      await tester.pumpWidget(shield(enabled: true));
+      await tester.pumpWidget(shield(enabled: false));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pump();
+      expect(find.byIcon(Icons.lock_rounded), findsNothing);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
     });
 
     test('RoomConnectionDetailsModel parses cohort_id and recording_enabled for auto-recording', () {

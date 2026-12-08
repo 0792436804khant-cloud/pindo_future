@@ -1,6 +1,9 @@
 package com.pindofuture.pindo_future_mobile
 
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
@@ -11,10 +14,23 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private val CHANNEL = "pindo_future/anti_piracy"
+    private val SCREEN_CAPTURE_CHANNEL = "pindo_future/screen_capture"
     private var secureModeRequested = false
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SCREEN_CAPTURE_CHANNEL).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "start" -> startScreenCaptureService(result)
+                "stop" -> {
+                    ScreenCaptureService.stop(applicationContext)
+                    result.success(true)
+                }
+                "isRunning" -> result.success(ScreenCaptureService.isRunning)
+                else -> result.notImplemented()
+            }
+        }
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
@@ -45,6 +61,37 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
+    }
+
+    /** Starts the capture foreground service and answers once it is really in the foreground (max ~3 s). */
+    private fun startScreenCaptureService(result: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            // Before Android 10 MediaProjection needs no foreground service.
+            result.success(true)
+            return
+        }
+        try {
+            ScreenCaptureService.start(applicationContext)
+        } catch (e: Exception) {
+            result.error("start_failed", e.message, null)
+            return
+        }
+        val handler = Handler(Looper.getMainLooper())
+        val startedAt = SystemClock.elapsedRealtime()
+        handler.post(object : Runnable {
+            override fun run() {
+                when {
+                    ScreenCaptureService.isRunning -> result.success(true)
+                    SystemClock.elapsedRealtime() - startedAt > 3000 -> result.success(false)
+                    else -> handler.postDelayed(this, 50)
+                }
+            }
+        })
+    }
+
+    override fun onDestroy() {
+        ScreenCaptureService.stop(applicationContext)
+        super.onDestroy()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

@@ -12,6 +12,7 @@ import '../../domain/usecases/get_whiteboard_snapshots_usecase.dart';
 import '../../domain/usecases/save_whiteboard_snapshot_usecase.dart';
 import '../../services/live_upload_speed_test.dart';
 import '../../services/livekit_room_service.dart';
+import '../../services/whiteboard_session.dart';
 import '../../../auth/data/datasources/auth_local_datasource.dart';
 
 enum ClassroomUiState {
@@ -83,6 +84,11 @@ class ClassroomController extends ChangeNotifier {
   ClassroomStageMode get currentStageMode => roomService.currentStageMode;
   TrackPublication? get activeScreenSharePublication => roomService.activeScreenSharePublication;
   List<WhiteboardStrokeEntity> get whiteboardStrokes => roomService.whiteboardStrokes;
+
+  /// Live whiteboard (pages, paper, undo/redo, live strokes). Widgets listen to it directly so
+  /// drawing never rebuilds the whole classroom screen.
+  WhiteboardSession get whiteboard => roomService.whiteboard;
+  bool get isScreenShareSupported => LiveKitRoomService.isScreenShareSupported;
 
   VideoTrack? cameraTrackFor(Participant? participant) => roomService.cameraTrackFor(participant);
   VideoTrack? screenShareTrackFor(Participant? participant) => roomService.screenShareTrackFor(participant);
@@ -204,8 +210,9 @@ class ClassroomController extends ChangeNotifier {
 
   Future<void> addWhiteboardStroke(WhiteboardStrokeEntity stroke) async =>
       await roomService.addWhiteboardStroke(stroke);
-  Future<void> undoWhiteboardStroke() async => await roomService.undoWhiteboardStroke();
-  Future<void> clearWhiteboard() async => await roomService.clearWhiteboard();
+  Future<void> undoWhiteboardStroke({bool annotation = false}) async =>
+      await roomService.undoWhiteboardStroke(annotation: annotation);
+  Future<void> clearWhiteboard({int? page}) async => await roomService.clearWhiteboard(page: page);
 
   /// Persist current whiteboard vector canvas state to backend API
   Future<WhiteboardSnapshotEntity?> saveWhiteboardSnapshot({
@@ -222,7 +229,8 @@ class ClassroomController extends ChangeNotifier {
       final snapshot = await saveWhiteboardSnapshotUseCase!(
         sessionId: effectiveSessionId,
         title: title,
-        strokes: whiteboardStrokes,
+        // The annotation layer drawn over the camera / shared screen is not part of the board.
+        strokes: whiteboardStrokes.where((s) => s.page != kAnnotationLayerPage).toList(),
         token: token,
       );
       return snapshot;
