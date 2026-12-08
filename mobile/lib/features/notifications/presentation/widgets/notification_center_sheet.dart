@@ -2,16 +2,21 @@ import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:pindo_future_mobile/core/notifications/local_notifier.dart';
 import 'package:pindo_future_mobile/core/notifications/notification_center.dart';
+import 'package:pindo_future_mobile/core/notifications/permission/notification_permission_controller.dart';
 import 'package:pindo_future_mobile/features/notifications/data/models/app_notification_model.dart';
+
+import 'notification_permission_prompt.dart';
 
 /// The notification center shared by students, parents and teachers: live list, swipe to
 /// dismiss, tap to open, "mark all read" and "clear read".
 class NotificationCenterSheet extends StatelessWidget {
   final NotificationCenter center;
 
-  const NotificationCenterSheet({super.key, required this.center});
+  /// Browser notification permission; injected in tests, the shared instance on the web.
+  final NotificationPermissionController? permissionController;
+
+  const NotificationCenterSheet({super.key, required this.center, this.permissionController});
 
   static Future<void> show(BuildContext context, NotificationCenter center) {
     // Opening the center is the moment to get the exact server state (retired rows disappear).
@@ -60,7 +65,10 @@ class NotificationCenterSheet extends StatelessWidget {
                     ),
                     const SizedBox(height: 14),
                     _header(context),
-                    if (kIsWeb && LocalNotifier.instance.webPermission != 'granted') _webPermissionHint(context),
+                    if (kIsWeb || permissionController != null)
+                      NotificationPermissionTile(
+                        controller: permissionController ?? NotificationPermissionController.instance,
+                      ),
                     const SizedBox(height: 10),
                     const Divider(color: Colors.white12, height: 1),
                     const SizedBox(height: 10),
@@ -121,31 +129,6 @@ class NotificationCenterSheet extends StatelessWidget {
           onPressed: () => Navigator.of(context).pop(),
         ),
       ],
-    );
-  }
-
-  Widget _webPermissionHint(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: Align(
-        alignment: AlignmentDirectional.centerStart,
-        child: TextButton.icon(
-          icon: const Icon(Icons.notifications_on_outlined, size: 16, color: Colors.white70),
-          label: const Text(
-            'تفعيل إشعارات المتصفح',
-            style: TextStyle(color: Colors.white70, fontSize: 12),
-          ),
-          onPressed: () async {
-            final granted = await LocalNotifier.instance.requestPermission();
-            if (!context.mounted) return;
-            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-              content: Text(granted
-                  ? 'تم تفعيل الإشعارات في هذا المتصفح.'
-                  : 'لم يُسمح بالإشعارات. يمكنك تفعيلها من إعدادات الموقع في المتصفح.'),
-            ));
-          },
-        ),
-      ),
     );
   }
 

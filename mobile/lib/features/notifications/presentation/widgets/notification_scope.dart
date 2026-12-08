@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:pindo_future_mobile/core/network/api_client.dart';
 import 'package:pindo_future_mobile/core/notifications/local_notifier.dart';
 import 'package:pindo_future_mobile/core/notifications/notification_center.dart';
+import 'package:pindo_future_mobile/core/notifications/permission/notification_permission_controller.dart';
 import 'package:pindo_future_mobile/core/notifications/push_service.dart';
 import 'package:pindo_future_mobile/features/auth/data/datasources/auth_local_datasource.dart';
 import 'package:pindo_future_mobile/features/auth/domain/entities/user.dart';
@@ -14,6 +15,7 @@ import 'package:pindo_future_mobile/features/notifications/data/models/app_notif
 
 import 'floating_live_alert_banner.dart';
 import 'notification_center_sheet.dart';
+import 'notification_permission_prompt.dart';
 
 /// Wraps a signed-in dashboard: runs the notification center for this account, registers the
 /// phone for push, rings for new alerts and shows the "class is live" banner above any screen.
@@ -26,6 +28,10 @@ class NotificationScope extends StatefulWidget {
   final NotificationRemoteDataSource? dataSource;
   final bool enablePush;
 
+  /// Browser notification permission; injected in tests, the shared instance on the web.
+  final NotificationPermissionController? permissionController;
+  final Duration permissionOfferDelay;
+
   const NotificationScope({
     super.key,
     required this.user,
@@ -33,6 +39,8 @@ class NotificationScope extends StatefulWidget {
     required this.child,
     this.dataSource,
     this.enablePush = true,
+    this.permissionController,
+    this.permissionOfferDelay = const Duration(seconds: 2),
   });
 
   @override
@@ -45,6 +53,8 @@ class _NotificationScopeState extends State<NotificationScope> {
   StreamSubscription<AppNotificationModel>? _incomingSub;
   OverlayEntry? _bannerEntry;
   Timer? _bannerTimer;
+  NotificationPermissionController? _permission;
+  Timer? _offerTimer;
 
   static const Duration _bannerDuration = Duration(seconds: 90);
 
@@ -64,6 +74,7 @@ class _NotificationScopeState extends State<NotificationScope> {
 
     widget.authController.beforeLogout = _beforeLogout;
     if (widget.enablePush) unawaited(_startDeviceNotifications());
+    if ((widget.enablePush && kIsWeb) || widget.permissionController != null) _startWebPermissionOffer();
   }
 
   Future<void> _startDeviceNotifications() async {
@@ -71,11 +82,7 @@ class _NotificationScopeState extends State<NotificationScope> {
     notifier.onTap = _center.handleOpen;
     await notifier.initialize();
     // Android 13+ asks once; browsers only show the prompt after a tap, so web offers a button.
-    if (!kIsWeb) {
-      await notifier.requestPermission();
-    } else if (notifier.webPermission == 'default') {
-      _offerWebPermission();
-    }
+    if (!kIsWeb) await notifier.requestPermission();
 
     await PushService.instance.start(
       dataSource: _dataSource,
@@ -87,34 +94,29 @@ class _NotificationScopeState extends State<NotificationScope> {
     if (launch != null && mounted) _center.handleOpen(launch);
   }
 
-  void _offerWebPermission() {
-    if (!mounted) return;
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    if (messenger == null) return;
-    messenger.showSnackBar(SnackBar(
-      duration: const Duration(seconds: 20),
+  /// Web: offer notifications in a one-tap dialog shortly after the dashboard opens, then keep
+  /// following the browser permission so enabling it from the site settings is picked up live.
+  void _startWebPermissionOffer() {
+    final permission = widget.permissionController ?? NotificationPermissionController.instance;
+    _permission = permission;
+    permission.start();
+    permission.addListener(_onPermissionChanged);
+    _offerTimer = Timer(widget.permissionOfferDelay, () {
+      if (!mounted || !permission.shouldOfferAutomatically) return;
+      if (ModalRoute.of(context)?.isCurrent == false) return; // another dialog is up: try next visit
+      NotificationPermissionDialog.show(context, permission);
+    });
+  }
+
+  void _onPermissionChanged() {
+    final permission = _permission;
+    if (permission == null || !permission.justEnabled || !mounted) return;
+    permission.clearJustEnabled();
+    if (NotificationPermissionDialog.isOpen) return; // the dialog says it itself
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(
       behavior: SnackBarBehavior.floating,
-      backgroundColor: const Color(0xFF1E1B4B),
-      content: const Text(
-        'فعّل إشعارات المتصفح ليصلك تنبيه بدء الحصة حتى وأنت في تبويب آخر.',
-        textDirection: TextDirection.rtl,
-      ),
-      action: SnackBarAction(
-        label: 'تفعيل',
-        textColor: const Color(0xFF00E5FF),
-        onPressed: () async {
-          final granted = await LocalNotifier.instance.requestPermission();
-          if (!mounted) return;
-          ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
-            content: Text(
-              granted
-                  ? 'تم تفعيل الإشعارات في هذا المتصفح.'
-                  : 'لم يُسمح بالإشعارات. يمكنك تفعيلها من إعدادات الموقع في المتصفح.',
-              textDirection: TextDirection.rtl,
-            ),
-          ));
-        },
-      ),
+      backgroundColor: Color(0xFF065F46),
+      content: Text('تم تفعيل الإشعارات ✓', textDirection: TextDirection.rtl),
     ));
   }
 
@@ -196,6 +198,8 @@ class _NotificationScopeState extends State<NotificationScope> {
   @override
   void dispose() {
     _hideBanner();
+    _offerTimer?.cancel();
+    _permission?.removeListener(_onPermissionChanged);
     _incomingSub?.cancel();
     if (widget.authController.beforeLogout == _beforeLogout) widget.authController.beforeLogout = null;
     if (widget.enablePush) {
