@@ -6,6 +6,7 @@ import 'package:livekit_client/livekit_client.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/security/anti_piracy_shield.dart';
 import '../../../../core/security/web_security_bridge.dart';
+import '../../../../core/update/app_update_service.dart';
 import '../../../auth/data/datasources/auth_local_datasource.dart';
 import '../../domain/entities/classroom_stage_mode.dart';
 import '../../services/live_session_recorder.dart';
@@ -52,10 +53,13 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
   final LiveSessionRecorder _recorder = LiveSessionRecorder();
   Timer? _recTicker;
   Timer? _chromeHideTimer;
+  // A new app version waits until the class ends instead of reloading mid-class.
+  VoidCallback? _releaseUpdateHold;
 
   @override
   void initState() {
     super.initState();
+    _releaseUpdateHold = AppUpdateService.instance.hold();
     widget.controller.addListener(_onClassroomStateChanged);
     // Enforce clean vertical portrait orientation immediately on entry for mobile apps
     if (!kIsWeb) {
@@ -236,6 +240,7 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
 
   @override
   void dispose() {
+    _releaseUpdateHold?.call();
     widget.controller.removeListener(_onClassroomStateChanged);
     _autoRecordRetryTimer?.cancel();
     _recTicker?.cancel();
