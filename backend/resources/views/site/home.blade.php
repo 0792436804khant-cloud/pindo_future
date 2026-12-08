@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Pindo Future | مستقبل التعليم في الجزائر — Future Generation of Education DZ</title>
-    <meta name="description" content="بيندو فيوتشر (Pindo Future) — المنظومة التعليمية الجزائرية المتكاملة لبث الدروس المباشرة بتقنية WebRTC والسبورة الذكية وبنك امتحانات BEM/BAC وحماية DRM ومراقبة الأولياء.">
+    <meta name="description" content="بيندو فيوتشر (Pindo Future) — المنظومة التعليمية الجزائرية المتكاملة للحصص المباشرة بالكاميرا والسبورة الاحترافية وعرض الشاشة، والإشعارات الفورية، وبنك امتحانات BEM/BAC وحماية DRM ومراقبة الأولياء.">
     <meta name="theme-color" content="#070B14">
     <link rel="icon" type="image/png" href="/images/pindo_logo_badge.png">
     <link rel="apple-touch-icon" href="/images/pindo_logo_badge.png">
@@ -114,8 +114,9 @@
                 </a>
 
                 <!-- Desktop Navigation Links -->
-                <nav class="hidden lg:flex items-center gap-7 text-xs font-bold text-slate-300">
+                <nav class="hidden lg:flex items-center gap-4 xl:gap-6 whitespace-nowrap text-xs font-bold text-slate-300">
                     <a href="#features" class="hover:text-cyan-300 transition-colors" data-i18n="nav_features">المميزات</a>
+                    <a href="#live" class="hover:text-cyan-300 transition-colors" data-i18n="nav_live">الحصة المباشرة</a>
                     <a href="#roles" class="hover:text-cyan-300 transition-colors" data-i18n="nav_roles">التلميذ • الأستاذ • الولي</a>
                     <a href="#security" class="hover:text-cyan-300 transition-colors" data-i18n="nav_security">الحماية والبث</a>
                     <a href="#payments" class="hover:text-cyan-300 transition-colors" data-i18n="nav_payments">الدفع الجزائري</a>
@@ -173,7 +174,7 @@
 
                     <!-- Subtitle -->
                     <p class="text-slate-300 text-base sm:text-lg leading-relaxed max-w-2xl mx-auto lg:mx-0" data-i18n="hero_subtitle">
-                        منصة <strong class="text-white">Pindo Future</strong> هي الجيل الجديد من التعليم الرقمي التفاعلي عبر 58 ولاية جزائرية: قاعات بث مباشر فائقة السرعة، سبورة ذكية متجهة، أفواج دراسية مستقلة، بنك امتحانات <span class="text-cyan-300 font-bold">BEM &amp; BAC</span>، درع حماية متكامل ضد القرصنة، ودفع إلكتروني جزائري 100% عبر <span class="text-amber-400 font-bold">BaridiMob</span> و<span class="text-amber-400 font-bold">Edahabia</span> و<span class="text-amber-400 font-bold">CCP</span>.
+                        منصة <strong class="text-white">Pindo Future</strong> هي الجيل الجديد من التعليم الرقمي التفاعلي عبر 58 ولاية جزائرية: حصص مباشرة بالكاميرا أو <span class="text-cyan-300 font-bold">السبورة الاحترافية</span> أو <span class="text-cyan-300 font-bold">عرض الشاشة</span>، إشعارات فورية على الهاتف والمتصفح، أفواج دراسية مستقلة، بنك امتحانات <span class="text-cyan-300 font-bold">BEM &amp; BAC</span>، درع حماية متكامل ضد القرصنة، ودفع جزائري 100% عبر <span class="text-amber-400 font-bold">BaridiMob</span> و<span class="text-amber-400 font-bold">CCP</span>.
                     </p>
 
                     <!-- Primary CTAs -->
@@ -206,7 +207,7 @@
                         </div>
                         <div class="glass-card rounded-2xl p-3.5 text-center">
                             <div class="text-xl font-black text-amber-300 font-mono">DZD</div>
-                            <div class="text-[11px] font-bold text-slate-400 mt-0.5" data-i18n="stat_pay">بريدي موب والذهبية</div>
+                            <div class="text-[11px] font-bold text-slate-400 mt-0.5" data-i18n="stat_pay">بريدي موب و CCP</div>
                         </div>
                     </div>
                 </div>
@@ -243,10 +244,16 @@
                                     🔒 DRM 4-Vector Shield • FLAG_SECURE
                                 </div>
 
-                                <div class="pt-5 pb-2 flex items-center justify-between">
+                                <div class="pt-5 pb-1 space-y-2.5">
                                     <div>
-                                        <div class="text-[11px] font-bold text-cyan-400">السبورة الرقمية التفاعلية</div>
-                                        <div class="text-sm font-black text-white mt-0.5">بث حي عالي الدقة + رسم متجه 50ms</div>
+                                        <div class="text-[11px] font-bold text-cyan-400">السبورة الاحترافية • مباشرة</div>
+                                        <div class="text-sm font-black text-white mt-0.5">ما يكتبه الأستاذ يظهر عند التلاميذ لحظة بلحظة</div>
+                                    </div>
+                                    <!-- The teacher's three live modes -->
+                                    <div class="flex items-center gap-1.5 text-[10px] font-extrabold">
+                                        <span class="px-2 py-1 rounded-lg bg-white/5 border border-white/10 text-slate-300">🎥 الكاميرا</span>
+                                        <span class="px-2 py-1 rounded-lg bg-cyan-500/15 border border-cyan-400/40 text-cyan-200">✏️ السبورة</span>
+                                        <span class="px-2 py-1 rounded-lg bg-white/5 border border-white/10 text-slate-300">🖥️ عرض الشاشة</span>
                                     </div>
                                 </div>
 
@@ -340,6 +347,86 @@
         </div>
     </section>
 
+    <!-- 3b. Inside the Live Class: camera, professional whiteboard, screen sharing + notifications -->
+    <section id="live" class="py-20 relative border-b border-white/5">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="text-center max-w-3xl mx-auto mb-12">
+                <span class="px-3 py-1 rounded-full bg-cyan-500/15 border border-cyan-400/30 text-cyan-300 text-xs font-extrabold" data-i18n="live_badge">جديد في الحصة المباشرة</span>
+                <h2 class="text-3xl sm:text-4xl font-black text-white mt-4" data-i18n="live_title">ثلاث طرق للتدريس المباشر في حصة واحدة</h2>
+                <p class="text-slate-400 text-sm sm:text-base mt-3" data-i18n="live_sub">ينتقل الأستاذ بضغطة واحدة بين الكاميرا والسبورة وعرض الشاشة، والتلاميذ يتابعون كل شيء مباشرة</p>
+            </div>
+
+            <!-- The three live modes -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
+                <div class="glass-card rounded-3xl p-7 space-y-3">
+                    <div class="w-12 h-12 rounded-2xl bg-violet-500/15 border border-violet-500/30 flex items-center justify-center text-2xl">🎥</div>
+                    <h3 class="text-xl font-black text-white">الكاميرا</h3>
+                    <p class="text-xs sm:text-sm text-slate-400 leading-relaxed">
+                        بث الأستاذ بالصوت والصورة بجودة عالية، مع إمكانية الكتابة والإشارة فوق الفيديو لتوضيح الفكرة أمام التلاميذ.
+                    </p>
+                </div>
+
+                <div class="glass-card rounded-3xl p-7 space-y-3 border-cyan-400/40 shadow-xl shadow-cyan-500/10">
+                    <div class="flex items-center justify-between">
+                        <div class="w-12 h-12 rounded-2xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center text-2xl">✏️</div>
+                        <span class="px-2.5 py-1 rounded-lg bg-cyan-500/15 border border-cyan-400/30 text-cyan-300 text-[10px] font-extrabold">مطوّرة بالكامل</span>
+                    </div>
+                    <h3 class="text-xl font-black text-white">السبورة الاحترافية</h3>
+                    <p class="text-xs sm:text-sm text-slate-400 leading-relaxed">
+                        مساحة كتابة واسعة بصفحات متعددة وأنواع ورق مختلفة. ما يكتبه الأستاذ يظهر عند التلاميذ لحظة بلحظة، ومن يدخل متأخراً يستلم السبورة كاملة فوراً.
+                    </p>
+                </div>
+
+                <div class="glass-card rounded-3xl p-7 space-y-3">
+                    <div class="flex items-center justify-between">
+                        <div class="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-2xl">🖥️</div>
+                        <span class="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 text-[10px] font-extrabold">يعمل الآن</span>
+                    </div>
+                    <h3 class="text-xl font-black text-white">عرض الشاشة</h3>
+                    <p class="text-xs sm:text-sm text-slate-400 leading-relaxed">
+                        اعرض شاشة هاتفك أو حاسوبك (شرائح، ملفات PDF، برامج) واكتب فوقها أثناء الشرح. إذا رفض الجهاز الإذن تظهر رسالة واضحة بالعربية تشرح السبب.
+                    </p>
+                    <p class="text-[11px] font-bold text-slate-500">متاح من تطبيق الأندرويد ومن متصفحات الحاسوب.</p>
+                </div>
+            </div>
+
+            <!-- Whiteboard toolbox + notifications -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 mt-5">
+                <div class="lg:col-span-7 glass-card rounded-3xl p-7">
+                    <h3 class="text-lg font-black text-white">أدوات السبورة</h3>
+                    <p class="text-xs text-slate-400 mt-1">كل ما يحتاجه الأستاذ لشرح الرياضيات والفيزياء واللغات بحرية</p>
+                    <div class="flex flex-wrap gap-2 mt-5 text-[11px] sm:text-xs font-bold text-slate-200">
+                        @foreach ([
+                            'قلم', 'قلم تمييز', 'ممحاة المساحة', 'ممحاة الخط كاملاً', 'مستطيل', 'دائرة', 'مثلث', 'خط مستقيم',
+                            'سهم', 'معلم متعامد', 'كتابة نص', 'مؤشر ليزر', 'تعبئة الأشكال', '14 لوناً + ألوان مخصصة',
+                            'صفحات متعددة', '6 أنواع ورق: مربعات، سطور، نقاط، أبيض، داكن، طباشيري', 'تكبير حتى 6 مرات',
+                            'تراجع وإعادة', 'حفظ نسخة من السبورة',
+                        ] as $tool)
+                            <span class="px-3 py-1.5 rounded-xl bg-slate-900/90 border border-white/10">{{ $tool }}</span>
+                        @endforeach
+                    </div>
+                </div>
+
+                <div class="lg:col-span-5 glass-card rounded-3xl p-7 border-amber-400/25">
+                    <div class="flex items-center gap-3">
+                        <div class="w-12 h-12 rounded-2xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-2xl">🔔</div>
+                        <div>
+                            <h3 class="text-lg font-black text-white">إشعارات فورية</h3>
+                            <p class="text-xs text-slate-400">على الهاتف وفي المتصفح، حتى والتطبيق مغلق</p>
+                        </div>
+                    </div>
+                    <ul class="space-y-2.5 text-xs sm:text-sm text-slate-200 mt-5">
+                        <li class="flex items-center gap-2.5"><span class="text-amber-400 font-black">✓</span> قبل بداية الحصة المباشرة ولحظة انطلاقها.</li>
+                        <li class="flex items-center gap-2.5"><span class="text-amber-400 font-black">✓</span> إلغاء حصة أو تغيير موعدها.</li>
+                        <li class="flex items-center gap-2.5"><span class="text-amber-400 font-black">✓</span> تأكيد الدفع والتسجيل في الفوج.</li>
+                        <li class="flex items-center gap-2.5"><span class="text-amber-400 font-black">✓</span> جاهزية تسجيل الحصة في المكتبة.</li>
+                        <li class="flex items-center gap-2.5"><span class="text-amber-400 font-black">✓</span> تنبيهات ولي الأمر واعتماد حساب الأستاذ.</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </section>
+
     <!-- 4. Interactive 3-Role Workspace Explorer (Student • Teacher • Parent) -->
     <section id="roles" class="py-20 relative">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -375,6 +462,7 @@
                         <li class="flex items-center gap-2.5"><span class="text-cyan-400 font-black">✓</span> جدول الحصص الزمني الكامل وسجل الحضور من أول يوم اشتراك.</li>
                         <li class="flex items-center gap-2.5"><span class="text-cyan-400 font-black">✓</span> محاكاة مؤقتة لامتحانات البكالوريا والبيام الرسمية مع سلم التنقيط الوزاري.</li>
                         <li class="flex items-center gap-2.5"><span class="text-cyan-400 font-black">✓</span> محادثات جماعية منظمة لكل فوج لتبادل التمارين والملفات PDF.</li>
+                        <li class="flex items-center gap-2.5"><span class="text-cyan-400 font-black">✓</span> إشعار فوري عند بداية الحصة أو تغيير موعدها، على الهاتف والمتصفح.</li>
                     </ul>
                     <div class="pt-2">
                         <a href="/app/" class="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-cyan-400 text-slate-950 font-black text-xs hover:bg-cyan-300 transition-all">
@@ -416,7 +504,8 @@
                     <ul class="space-y-3 text-xs sm:text-sm text-slate-200">
                         <li class="flex items-center gap-2.5"><span class="text-violet-400 font-black">✓</span> شارة الأستاذ المعتمد بعد مراجعة الشهادات في غرفة العمليات.</li>
                         <li class="flex items-center gap-2.5"><span class="text-violet-400 font-black">✓</span> استوديو القصص التفاعلية (صور، فيديو، ونص) لعرض نتائج المتفوقين.</li>
-                        <li class="flex items-center gap-2.5"><span class="text-violet-400 font-black">✓</span> سبورة رقمية متجهة مع حفظ اللقطات وتوزيعها على التلاميذ.</li>
+                        <li class="flex items-center gap-2.5"><span class="text-violet-400 font-black">✓</span> سبورة احترافية بصفحات متعددة وأنواع ورق، مع حفظ نسخ السبورة للتلاميذ.</li>
+                        <li class="flex items-center gap-2.5"><span class="text-violet-400 font-black">✓</span> عرض شاشة الهاتف أو الحاسوب أثناء الحصة والكتابة فوقها.</li>
                         <li class="flex items-center gap-2.5"><span class="text-violet-400 font-black">✓</span> سحب الأرباح مباشرة عبر BaridiMob أو الحساب البريدي CCP.</li>
                     </ul>
                     <div class="pt-2">
@@ -546,9 +635,12 @@
                                 <div class="text-amber-400 font-black text-lg">BaridiMob</div>
                                 <div class="text-xs text-slate-400 mt-1">تحويل فوري عبر RIP الرسمي ورفع الوصل</div>
                             </div>
-                            <div class="rounded-2xl bg-slate-900/90 border border-cyan-400/20 p-4 text-center">
-                                <div class="text-cyan-400 font-black text-lg">Edahabia</div>
-                                <div class="text-xs text-slate-400 mt-1">الدفع بالبطاقة الذهبية لبريد الجزائر</div>
+                            <div class="rounded-2xl bg-slate-900/60 border border-white/10 border-dashed p-4 text-center opacity-80">
+                                <div class="flex items-center justify-center gap-2">
+                                    <span class="text-slate-400 font-black text-lg">Edahabia / CIB</span>
+                                    <span class="px-2 py-0.5 rounded-md bg-white/10 text-slate-300 text-[10px] font-extrabold">قريباً</span>
+                                </div>
+                                <div class="text-xs text-slate-500 mt-1">الدفع بالبطاقة غير متاح حالياً</div>
                             </div>
                             <div class="rounded-2xl bg-slate-900/90 border border-emerald-400/20 p-4 text-center">
                                 <div class="text-emerald-400 font-black text-lg">CCP</div>
@@ -663,7 +755,7 @@
                         <div class="w-12 h-12 rounded-2xl bg-violet-500/15 border border-violet-500/30 flex items-center justify-center text-2xl">💻</div>
                         <h3 class="text-xl font-black text-white">الحاسوب والويب (PC / Mac)</h3>
                         <p class="text-xs text-slate-400 leading-relaxed">
-                            يعمل على Chrome و Edge و Firefox بوضع الشاشة العريضة لإلقاء الدروس على السبورة أو المتابعة بدقة عالية.
+                            يعمل على Chrome و Edge و Firefox بوضع الشاشة العريضة لإلقاء الدروس على السبورة وعرض الشاشة، أو المتابعة بدقة عالية.
                         </p>
                     </div>
                     <div class="space-y-2.5">
@@ -692,6 +784,8 @@
                         ['q' => 'كيف تتم عملية الدفع والاشتراك عبر BaridiMob و CCP؟', 'a' => 'عند اختيار التلميذ لأي باقة أو فوج، يظهر رقم الحساب البريدي الرسمي (RIP) للمنصة. يقوم التلميذ بالتحويل عبر بريدي موب ويرفع صورة الوصل، لتراجعه الإدارة وتفعّل اشتراكه فوراً لمدة 30 يوماً مع حماية منع تكرار الوصولات.'],
                         ['q' => 'كيف يحصل الأستاذ على شارة التوثيق الرسمية؟', 'a' => 'بعد التسجيل كأستاذ، يرفع الأستاذ وثائقه (بطاقة التعريف والشهادة الجامعية أو الكفاءة) من فضائه، لتقوم الإدارة عبر غرفة العمليات المركزية بمراجعتها واعتماده فوراً أو إرسال ملاحظة تصحيح واضحة.'],
                         ['q' => 'كيف تحمي المنصة الدروس المباشرة والتسجيلات من السرقة؟', 'a' => 'تستخدم المنصة درع FLAG_SECURE على الأندرويد لمنع لقطات وتسجيل الشاشة، وطبقة حماية خاصة على الـ iOS والويب، إضافة إلى علامة مائية رباعية متحركة تعرض هوية الطالب ومعلوماته باستمرار.'],
+                        ['q' => 'كيف يعرض الأستاذ شاشته أثناء الحصة المباشرة؟', 'a' => 'داخل الحصة اختر "عرض الشاشة" ثم وافق على إذن التسجيل الذي يطلبه الجهاز. على الأندرويد يظهر إشعار "أنت تشارك شاشتك الآن" طوال مدة العرض، وعلى الحاسوب يختار الأستاذ الشاشة أو النافذة أو التبويب الذي يريد عرضه. عرض الشاشة متاح من تطبيق الأندرويد ومن متصفحات الحاسوب، ولا تدعمه متصفحات الآيفون والآيباد.'],
+                        ['q' => 'كيف أفعّل الإشعارات على الهاتف أو في المتصفح؟', 'a' => 'في تطبيق الأندرويد وافق على طلب الإشعارات الذي يظهر بعد تسجيل الدخول. في المتصفح اضغط زر "تفعيل" الذي يظهر أسفل الشاشة بعد الدخول، ثم "سماح" في نافذة المتصفح. بعدها تصلك تنبيهات بداية الحصص وتغيير مواعيدها وتأكيد الدفع وجاهزية التسجيلات، حتى والتطبيق مغلق. يمكنك مراجعة كل الإشعارات من مركز الإشعارات داخل التطبيق.'],
                         ['q' => 'هل يعمل التطبيق على الآيفون والكمبيوتر بدون متجر App Store؟', 'a' => 'نعم، يعمل التطبيق بشكل كامل وسلس عبر المتصفح على iPhone و iPad و Windows و Mac من خلال الرابط /app/ مع دعم التثبيت كـ PWA على الشاشة الرئيسية.'],
                     ];
                 @endphp
@@ -724,7 +818,7 @@
                         </div>
                     </div>
                     <p class="text-xs text-slate-400 max-w-md leading-relaxed">
-                        منظومة تعليمية جزائرية شاملة تجمع بين البث التفاعلي المباشر، السبورة الذكية، إدارة الأفواج، الحماية من القرصنة، والرقابة الأسرية عبر الـ 58 ولاية.
+                        منظومة تعليمية جزائرية شاملة تجمع بين البث التفاعلي المباشر، السبورة الاحترافية، عرض الشاشة، الإشعارات الفورية، إدارة الأفواج، الحماية من القرصنة، والرقابة الأسرية عبر الـ 58 ولاية.
                     </p>
                 </div>
 
@@ -789,6 +883,7 @@
                 dir: 'rtl',
                 brand_sub: 'مستقبل التعليم في الجزائر',
                 nav_features: 'المميزات',
+                nav_live: 'الحصة المباشرة',
                 nav_roles: 'التلميذ • الأستاذ • الولي',
                 nav_security: 'الحماية والبث',
                 nav_payments: 'الدفع الجزائري',
@@ -804,16 +899,20 @@
                 stat_wilayas: 'ولاية جزائرية مدعومة',
                 stat_sfu: 'طاقة البث التفاعلي',
                 stat_exams: 'مواضيع BEM & BAC',
-                stat_pay: 'بريدي موب والذهبية',
+                stat_pay: 'بريدي موب و CCP',
                 omni_title: 'تعلّم وعلّم من أي جهاز وفي أي وقت',
                 roles_badge: 'منظومة ثلاثية متكاملة',
                 roles_title: 'فضاء مخصص ومستقل لكل فرد في العملية التعليمية',
-                roles_sub: 'اختر دورك لاستكشاف الأدوات المصممة خصيصاً لك داخل منصة Pindo Future'
+                roles_sub: 'اختر دورك لاستكشاف الأدوات المصممة خصيصاً لك داخل منصة Pindo Future',
+                live_badge: 'جديد في الحصة المباشرة',
+                live_title: 'ثلاث طرق للتدريس المباشر في حصة واحدة',
+                live_sub: 'ينتقل الأستاذ بضغطة واحدة بين الكاميرا والسبورة وعرض الشاشة، والتلاميذ يتابعون كل شيء مباشرة'
             },
             en: {
                 dir: 'ltr',
                 brand_sub: 'Future Generation of Education DZ',
                 nav_features: 'Features',
+                nav_live: 'Live Class',
                 nav_roles: 'Student • Teacher • Parent',
                 nav_security: 'DRM & LiveKit',
                 nav_payments: 'Payments DZD',
@@ -833,12 +932,16 @@
                 omni_title: 'Learn & Teach Anywhere, On Any Device',
                 roles_badge: 'Unified 3-Role Ecosystem',
                 roles_title: 'Dedicated Workspaces for Students, Teachers & Parents',
-                roles_sub: 'Switch roles below to explore Pindo Future capabilities'
+                roles_sub: 'Switch roles below to explore Pindo Future capabilities',
+                live_badge: 'New in the Live Class',
+                live_title: 'Three Ways to Teach Live in One Class',
+                live_sub: 'Teachers switch between camera, whiteboard and screen sharing in one tap, and students follow everything live'
             },
             fr: {
                 dir: 'ltr',
                 brand_sub: 'Future Generation of Education DZ',
                 nav_features: 'Fonctionnalités',
+                nav_live: 'Cours en Direct',
                 nav_roles: 'Élève • Prof • Parent',
                 nav_security: 'Sécurité DRM',
                 nav_payments: 'Paiement DZD',
@@ -858,7 +961,10 @@
                 omni_title: 'Apprenez et Enseignez sur Tous Vos Appareils',
                 roles_badge: 'Écosystème Unifié en 3 Espaces',
                 roles_title: 'Un Espace Dédié pour Chaque Acteur Éducatif',
-                roles_sub: 'Sélectionnez votre profil pour découvrir les outils Pindo Future'
+                roles_sub: 'Sélectionnez votre profil pour découvrir les outils Pindo Future',
+                live_badge: 'Nouveau dans le Cours en Direct',
+                live_title: 'Trois Façons d’Enseigner en Direct dans un Seul Cours',
+                live_sub: 'Le professeur passe de la caméra au tableau ou au partage d’écran en un geste, et les élèves suivent tout en direct'
             }
         };
 
