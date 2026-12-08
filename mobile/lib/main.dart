@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'core/network/api_client.dart';
 import 'core/theme/app_theme.dart';
+import 'core/update/android_update_checker.dart';
+import 'core/update/app_update_overlay.dart';
+import 'core/update/app_update_service.dart';
 import 'features/auth/data/datasources/auth_local_datasource.dart';
 import 'features/auth/data/datasources/auth_remote_datasource.dart';
 import 'features/auth/data/repositories/auth_repository_impl.dart';
@@ -42,6 +45,10 @@ void main() {
   // Check persisted session on boot
   authController.checkAuthSession();
 
+  // Keep users on the latest version: web reloads into new builds, Android is offered new APKs.
+  AppUpdateService.instance.start();
+  AndroidUpdateChecker.instance.start();
+
   runApp(PindoFutureApp(authController: authController));
 }
 
@@ -66,6 +73,7 @@ class _PindoFutureAppState extends State<PindoFutureApp> {
           title: 'Pindo Future',
           debugShowCheckedModeBanner: false,
           theme: AppTheme.lightTheme,
+          builder: (context, child) => AppUpdateOverlay(child: child ?? const SizedBox.shrink()),
           home: AnimatedSwitcher(
             duration: const Duration(milliseconds: 650),
             switchInCurve: Curves.easeInOutCubic,

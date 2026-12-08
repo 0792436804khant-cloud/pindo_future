@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../domain/entities/exam_paper_entity.dart';
 import '../controllers/exam_bank_controller.dart';
+import '../../../../core/update/app_update_service.dart';
 
 class ExamSimulationScreen extends StatefulWidget {
   final ExamPaperEntity paper;
@@ -20,10 +21,13 @@ class ExamSimulationScreen extends StatefulWidget {
 class _ExamSimulationScreenState extends State<ExamSimulationScreen> with SingleTickerProviderStateMixin {
   late TabController _tabController;
   final TextEditingController _notesController = TextEditingController();
+  // A new app version waits until the exam is left instead of reloading mid-exam.
+  VoidCallback? _releaseUpdateHold;
 
   @override
   void initState() {
     super.initState();
+    _releaseUpdateHold = AppUpdateService.instance.hold();
     _tabController = TabController(length: 3, vsync: this);
     _notesController.text = widget.controller.simulationNotes;
 
@@ -36,6 +40,7 @@ class _ExamSimulationScreenState extends State<ExamSimulationScreen> with Single
 
   @override
   void dispose() {
+    _releaseUpdateHold?.call();
     _tabController.dispose();
     _notesController.dispose();
     super.dispose();
