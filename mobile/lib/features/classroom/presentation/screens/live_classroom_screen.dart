@@ -95,9 +95,16 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
     });
   }
 
+  /// Last publisher flag the protection shield was built with.
+  bool _shieldBuiltForPublisher = false;
+
   void _onClassroomStateChanged() {
     if (!mounted) return;
     final controller = widget.controller;
+    if (controller.canPublish != _shieldBuiltForPublisher) {
+      // The shield sits outside the ListenableBuilder: rebuild it when the role becomes known.
+      setState(() => _shieldBuiltForPublisher = controller.canPublish);
+    }
     if (!controller.canPublish || !controller.isConnected) return;
 
     if (_recorder.isRecording) {
@@ -804,7 +811,10 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
       studentName: controller.connectionDetails?.watermarkText ?? 'طالب موثق',
       studentId: controller.connectionDetails?.identity ?? 'STU_2026',
       studentEmail: 'student@pindofuture.com',
+      // Rebuilt with the controller: once the room says this user publishes (teacher), the
+      // capture blocking and FLAG_SECURE are lifted so the teacher can share the screen.
       blockDisplayCapture: !controller.canPublish,
+      enabled: !controller.canPublish,
       child: ListenableBuilder(
         listenable: controller,
         builder: (context, _) {

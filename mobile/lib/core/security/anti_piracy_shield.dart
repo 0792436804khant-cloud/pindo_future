@@ -19,6 +19,9 @@ class AntiPiracyShield extends StatefulWidget {
   final bool autoEnable;
   final bool blockDisplayCapture;
 
+  /// Can change at runtime (e.g. once the classroom knows this user is the teacher).
+  final bool enabled;
+
   const AntiPiracyShield({
     super.key,
     required this.child,
@@ -28,6 +31,7 @@ class AntiPiracyShield extends StatefulWidget {
     this.onBreachDetected,
     this.autoEnable = true,
     this.blockDisplayCapture = true,
+    this.enabled = true,
   });
 
   @override
@@ -40,61 +44,98 @@ class _AntiPiracyShieldState extends State<AntiPiracyShield> with WidgetsBinding
   bool _isScreenRecordingActive = false;
   StreamSubscription<bool>? _captureSubscription;
 
+  /// Whether the OS/browser protections are currently applied. Teachers (publishers) are never
+  /// protected: their own screen must stay capturable so they can share it with the class.
+  bool _protectionActive = false;
+
+  bool get _wantsProtection => widget.enabled;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-
-    if (widget.autoEnable) {
-      AntiPiracyService.instance.enableSecureMode();
-      WebSecurityBridge.startProtectedSession(
-        blockCapture: widget.blockDisplayCapture,
-        onObscuredChanged: (obscured) {
-          if (mounted && _isObscuredByWebBlur != obscured) {
-            setState(() => _isObscuredByWebBlur = obscured);
-          }
-        },
-      );
-    }
+    _setProtection(_wantsProtection);
 
     _captureSubscription = AntiPiracyService.instance.onScreenCaptureChanged.listen((isCaptured) {
-      if (mounted) {
-        setState(() {
-          _isScreenRecordingActive = isCaptured;
-        });
-        if (isCaptured) {
-          widget.onBreachDetected?.call();
-          AntiPiracyService.instance.logIncident(
-            type: SecurityIncidentType.screenRecordingAttempt,
-            studentId: widget.studentId,
-            studentEmail: widget.studentEmail,
-            details: 'Active recording intercepted by AntiPiracyShield.',
-          );
-        }
+      if (!mounted || !_protectionActive) return;
+      setState(() {
+        _isScreenRecordingActive = isCaptured;
+      });
+      if (isCaptured) {
+        widget.onBreachDetected?.call();
+        AntiPiracyService.instance.logIncident(
+          type: SecurityIncidentType.screenRecordingAttempt,
+          studentId: widget.studentId,
+          studentEmail: widget.studentEmail,
+          details: 'Active recording intercepted by AntiPiracyShield.',
+        );
       }
     });
 
     // Check initial capture status
     AntiPiracyService.instance.checkScreenCaptureStatus().then((isCaptured) {
-      if (mounted && isCaptured) {
+      if (mounted && isCaptured && _protectionActive) {
         setState(() => _isScreenRecordingActive = true);
       }
     });
   }
 
   @override
+  void didUpdateWidget(covariant AntiPiracyShield oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final wants = _wantsProtection;
+    if (wants != _protectionActive) {
+      _setProtection(wants);
+    } else if (wants && widget.autoEnable && oldWidget.blockDisplayCapture != widget.blockDisplayCapture) {
+      _startWebSession();
+    }
+  }
+
+  void _setProtection(bool enabled) {
+    if (enabled == _protectionActive) return;
+    _protectionActive = enabled;
+    if (enabled) {
+      if (widget.autoEnable) {
+        AntiPiracyService.instance.enableSecureMode();
+        _startWebSession();
+      }
+    } else {
+      if (widget.autoEnable) {
+        AntiPiracyService.instance.disableSecureMode();
+        WebSecurityBridge.stopProtectedSession();
+      }
+      _isObscuredByLifecycle = false;
+      _isObscuredByWebBlur = false;
+      _isScreenRecordingActive = false;
+    }
+  }
+
+  void _startWebSession() {
+    WebSecurityBridge.startProtectedSession(
+      blockCapture: widget.blockDisplayCapture,
+      onObscuredChanged: (obscured) {
+        if (mounted && _protectionActive && _isObscuredByWebBlur != obscured) {
+          setState(() => _isObscuredByWebBlur = obscured);
+        }
+      },
+    );
+  }
+
+  @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _captureSubscription?.cancel();
-    if (widget.autoEnable) {
+    if (_protectionActive && widget.autoEnable) {
       AntiPiracyService.instance.disableSecureMode();
       WebSecurityBridge.stopProtectedSession();
+      _protectionActive = false;
     }
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!_protectionActive) return;
     if (state == AppLifecycleState.inactive || state == AppLifecycleState.paused) {
       // User opened app switcher or pull-down menu: blackout screen immediately to prevent thumbnail/screenshot leaks
       if (!_isObscuredByLifecycle && mounted) {
@@ -133,6 +174,22 @@ class _AntiPiracyShieldState extends State<AntiPiracyShield> with WidgetsBinding
 
   @override
   Widget build(BuildContext context) {
+    // The protected content stays mounted under the curtains, so a short blur never tears down
+    // the live video views or the whiteboard.
+    final Widget? curtain = _buildCurtain();
+    if (curtain == null) return widget.child;
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        widget.child,
+        Positioned.fill(child: Material(type: MaterialType.transparency, child: curtain)),
+      ],
+    );
+  }
+
+  Widget? _buildCurtain() {
+    if (!_protectionActive) return null;
+
     // 1. App Switcher / Control Center / Browser Blur blackout curtain (solid black)
     if (_isObscuredByLifecycle || _isObscuredByWebBlur) {
       return Container(
@@ -245,7 +302,6 @@ class _AntiPiracyShieldState extends State<AntiPiracyShield> with WidgetsBinding
       );
     }
 
-    // 3. Normal rendering wrapped with child
-    return widget.child;
+    return null;
   }
 }

@@ -10,6 +10,9 @@ import '../domain/entities/room_connection_details.dart';
 import '../domain/entities/whiteboard_stroke_entity.dart';
 import 'codec_capability_helper.dart';
 import 'live_upload_speed_test.dart';
+import 'screen_capture_foreground_service.dart';
+
+enum ScreenShareErrorKind { cancelled, systemBlocked, unsupported, network, unknown }
 
 enum ClassroomConnectionStatus {
   disconnected,
@@ -302,7 +305,7 @@ class LiveKitRoomService extends ChangeNotifier {
   ScreenShareCaptureOptions _buildScreenShareOptions([LiveStreamQualityPreset? preset]) {
     final p = preset ?? _qualityPreset;
     return ScreenShareCaptureOptions(
-      useiOSBroadcastExtension: true,
+      useiOSBroadcastExtension: false,
       captureScreenAudio: true,
       preferCurrentTab: false,
       selfBrowserSurface: 'exclude',
@@ -582,9 +585,11 @@ class LiveKitRoomService extends ChangeNotifier {
       })
       ..on<LocalTrackUnpublishedEvent>((event) {
         if (event.publication.source == TrackSource.screenShareVideo) {
+          // Also reached when the teacher presses the browser's own "Stop sharing" bar.
           _isScreenShareEnabled = false;
+          unawaited(ScreenCaptureForegroundService.stop());
           if (_currentStageMode == ClassroomStageMode.screenShare) {
-            _currentStageMode = ClassroomStageMode.camera;
+            unawaited(setStageMode(ClassroomStageMode.camera));
           }
         } else if (event.publication.source == TrackSource.camera) {
           _isCameraEnabled = false;
@@ -920,41 +925,165 @@ class LiveKitRoomService extends ChangeNotifier {
     }
   }
 
-  /// Toggle Screen Sharing display media track with error reporting and self-surface exclusion
+  bool _screenShareBusy = false;
+
+  /// Browsers on phones/tablets have no getDisplayMedia: only the Android app or a computer can share.
+  static bool get isScreenShareSupported =>
+      !(kIsWeb && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS));
+
+  static bool get _isAndroidApp => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  /// Starts or stops sharing the teacher's screen. Returns an Arabic error for the user, or null.
   Future<String?> toggleScreenShare() async {
-    if (_room == null || !canPublish) {
+    if (_room?.localParticipant == null || !canPublish) {
       return 'غير مصرح لك بمشاركة الشاشة في هذه الغرفة.';
     }
-
-    final targetEnabled = !_isScreenShareEnabled;
+    if (_screenShareBusy) return null;
+    _screenShareBusy = true;
     try {
-      final pub = await _room!.localParticipant?.setScreenShareEnabled(
-        targetEnabled,
-        captureScreenAudio: true,
-        screenShareCaptureOptions: _buildScreenShareOptions(),
-      );
+      final existing = _room!.localParticipant!.getTrackPublicationBySource(TrackSource.screenShareVideo);
+      if (_isScreenShareEnabled || existing != null) {
+        await stopScreenShare();
+        return null;
+      }
+      return await _startScreenShare();
+    } finally {
+      _screenShareBusy = false;
+    }
+  }
 
-      if (targetEnabled) {
-        final hasShare = pub != null || activeScreenSharePublication != null;
-        if (!hasShare) {
-          _isScreenShareEnabled = false;
-          notifyListeners();
+  Future<String?> _startScreenShare() async {
+    if (!isScreenShareSupported) {
+      return 'مشاركة الشاشة غير متاحة في متصفح الهاتف. استعمل تطبيق Pindo على Android أو متصفح الحاسوب (Chrome / Edge).';
+    }
+    final local = _room!.localParticipant!;
+
+    if (_isAndroidApp) {
+      // 1) System consent dialog, 2) foreground service, 3) capture: Android 14 requires this order.
+      bool granted = false;
+      try {
+        // Experimental in livekit_client, pinned in pubspec.lock: re-check on every SDK upgrade.
+        // ignore: experimental_member_use
+        granted = await Hardware.instance.requestCapturePermission();
+      } catch (e) {
+        debugPrint('Screen capture permission request failed: $e');
+      }
+      if (!granted) return 'تم إلغاء مشاركة الشاشة: لم تتم الموافقة على تسجيل الشاشة.';
+      final serviceStarted = await ScreenCaptureForegroundService.start();
+      if (!serviceStarted) {
+        return 'تعذر تشغيل خدمة مشاركة الشاشة على هذا الجهاز. أعد المحاولة.';
+      }
+    }
+
+    // First try the selected quality (with tab/system audio on desktop browsers), then a lighter
+    // 1080p video-only capture: some browsers reject audio or very large capture constraints.
+    final attempts = <(ScreenShareCaptureOptions, bool)>[
+      if (_isAndroidApp)
+        (_buildScreenShareOptions(LiveStreamQualityPreset.highHd).copyWith(captureScreenAudio: false), false)
+      else ...[
+        (_buildScreenShareOptions(), kIsWeb),
+        (_safeScreenShareOptions(), false),
+      ],
+    ];
+
+    Object? lastError;
+    for (final (options, withAudio) in attempts) {
+      try {
+        final pub = await local.setScreenShareEnabled(
+          true,
+          captureScreenAudio: withAudio,
+          screenShareCaptureOptions: options,
+        );
+        final published = pub ?? local.getTrackPublicationBySource(TrackSource.screenShareVideo);
+        if (published == null) {
+          await _cleanupFailedScreenShare();
           return 'لم يتم اختيار نافذة أو شاشة للمشاركة.';
         }
         _isScreenShareEnabled = true;
         await setStageMode(ClassroomStageMode.screenShare);
-      } else {
-        _isScreenShareEnabled = false;
-        await setStageMode(ClassroomStageMode.camera);
+        notifyListeners();
+        return null;
+      } catch (e) {
+        lastError = e;
+        debugPrint('Screen share attempt failed: $e');
+        await _cleanupFailedScreenShare(stopService: false);
+        final kind = classifyScreenShareError(e);
+        // The user closed the picker / denied: never re-open it on their behalf.
+        if (kind != ScreenShareErrorKind.unknown && kind != ScreenShareErrorKind.network) break;
       }
-      notifyListeners();
-      return null;
-    } catch (e) {
-      _isScreenShareEnabled = activeScreenSharePublication != null;
-      notifyListeners();
-      debugPrint('Error toggling screen share: $e');
-      return 'تم إلغاء مشاركة الشاشة أو رفض الإذن من المتصفح/الجهاز.';
     }
+
+    await _cleanupFailedScreenShare();
+    return screenShareErrorMessage(lastError);
+  }
+
+  ScreenShareCaptureOptions _safeScreenShareOptions() {
+    return const ScreenShareCaptureOptions(
+      captureScreenAudio: false,
+      preferCurrentTab: false,
+      selfBrowserSurface: 'exclude',
+      maxFrameRate: 15,
+      params: VideoParametersPresets.screenShareH1080FPS15,
+    );
+  }
+
+  Future<void> _cleanupFailedScreenShare({bool stopService = true}) async {
+    try {
+      final local = _room?.localParticipant;
+      final pub = local?.getTrackPublicationBySource(TrackSource.screenShareVideo);
+      if (pub != null) await local!.removePublishedTrack(pub.sid);
+      final audio = local?.getTrackPublicationBySource(TrackSource.screenShareAudio);
+      if (audio != null) await local!.removePublishedTrack(audio.sid);
+    } catch (_) {}
+    _isScreenShareEnabled = false;
+    if (stopService) await ScreenCaptureForegroundService.stop();
+    notifyListeners();
+  }
+
+  /// Stops sharing, releases the Android capture service and brings everyone back to the camera.
+  Future<void> stopScreenShare() async {
+    try {
+      await _room?.localParticipant?.setScreenShareEnabled(false);
+    } catch (e) {
+      debugPrint('Error stopping screen share: $e');
+    }
+    await _cleanupFailedScreenShare();
+    if (_currentStageMode == ClassroomStageMode.screenShare) {
+      await setStageMode(ClassroomStageMode.camera);
+    }
+  }
+
+  @visibleForTesting
+  static ScreenShareErrorKind classifyScreenShareError(Object? error) {
+    final text = '$error'.toLowerCase();
+    if (text.contains('by system') || text.contains('system denied')) return ScreenShareErrorKind.systemBlocked;
+    if (text.contains('notallowed') ||
+        text.contains('permission') ||
+        text.contains('abort') ||
+        text.contains('cancel') ||
+        text.contains("didn't give")) {
+      return ScreenShareErrorKind.cancelled;
+    }
+    if (text.contains('notsupported') || text.contains('not supported') || text.contains('notfound')) {
+      return ScreenShareErrorKind.unsupported;
+    }
+    if (text.contains('timeout') || text.contains('timed out') || text.contains('publish') || text.contains('negotiat')) {
+      return ScreenShareErrorKind.network;
+    }
+    return ScreenShareErrorKind.unknown;
+  }
+
+  @visibleForTesting
+  static String screenShareErrorMessage(Object? error) {
+    return switch (classifyScreenShareError(error)) {
+      ScreenShareErrorKind.cancelled => 'تم إلغاء مشاركة الشاشة (لم تُختر نافذة أو رُفض الإذن).',
+      ScreenShareErrorKind.systemBlocked =>
+        'نظام التشغيل يمنع المتصفح من تسجيل الشاشة. فعّل إذن «تسجيل الشاشة» للمتصفح من إعدادات النظام ثم أعد المحاولة.',
+      ScreenShareErrorKind.unsupported =>
+        'هذا الجهاز أو المتصفح لا يدعم مشاركة الشاشة. استعمل Chrome أو Edge على الحاسوب أو تطبيق Android.',
+      ScreenShareErrorKind.network => 'تعذر إرسال الشاشة للتلاميذ بسبب ضعف الاتصال. تحقق من الإنترنت ثم أعد المحاولة.',
+      ScreenShareErrorKind.unknown => 'تعذر بدء مشاركة الشاشة. أعد المحاولة، وإن تكرر الخطأ أعد الدخول إلى الحصة.',
+    };
   }
 
   /// Toggle transparent live annotation overlay on top of Camera / Screen Share
@@ -1224,6 +1353,7 @@ class LiveKitRoomService extends ChangeNotifier {
 
   /// Disconnect and release room resources
   Future<void> disconnect({bool notify = true}) async {
+    if (_isScreenShareEnabled) unawaited(ScreenCaptureForegroundService.stop());
     try {
       await _listener?.dispose();
       await _room?.disconnect();
