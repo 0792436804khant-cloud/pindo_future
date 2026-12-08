@@ -7,6 +7,7 @@ use App\Models\ExamPaper;
 use App\Models\Role;
 use App\Models\StudyCohort;
 use App\Models\User;
+use App\Services\AndroidReleaseService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -20,7 +21,7 @@ class SiteWebController extends Controller
      * Official Pindo Future Public Website (SiteWeb).
      * Core Theme: "مستقبل التعليم في الجزائر | Future Generation of Education DZ".
      */
-    public function home(Request $request): View|RedirectResponse
+    public function home(Request $request, AndroidReleaseService $releases): View|RedirectResponse
     {
         // A browser notification clicked while the web app was closed opens "/?notification_id=..."
         // (fixed in the notifications service worker). Send it to the app, which reads the query.
@@ -58,9 +59,9 @@ class SiteWebController extends Controller
             }
         }
 
-        $apkPath = storage_path('app/public/downloads/pindo-future.apk');
-        $apkAvailable = File::exists($apkPath);
-        $apkSizeMb = $apkAvailable ? round(File::size($apkPath) / (1024 * 1024), 1) : 101.0;
+        $apkRelease = $releases->current();
+        $apkAvailable = $apkRelease['available'];
+        $apkSizeMb = $apkRelease['size_mb'] ?? 101.0;
 
         return view('site.home', [
             'dbOnline' => $dbOnline,
@@ -70,6 +71,7 @@ class SiteWebController extends Controller
             'verifiedTeachersCount' => $verifiedTeachersCount,
             'apkAvailable' => $apkAvailable,
             'apkSizeMb' => $apkSizeMb,
+            'apkVersionName' => $apkRelease['version_name'],
         ]);
     }
 
@@ -108,16 +110,20 @@ class SiteWebController extends Controller
     /**
      * Direct Signed Android APK Download Endpoint.
      */
-    public function downloadAndroid(): BinaryFileResponse|RedirectResponse
+    public function downloadAndroid(AndroidReleaseService $releases): BinaryFileResponse|RedirectResponse
     {
-        $apkPath = storage_path('app/public/downloads/pindo-future.apk');
+        $apkPath = $releases->apkPath();
 
         if (!File::exists($apkPath)) {
             return redirect('/#download')->with('download_notice', 'حزمة الأندرويد قيد التجهيز على الخادم، يمكنك استخدام نسخة الويب المباشرة الآن.');
         }
 
-        return response()->download($apkPath, 'PindoFuture-v1.0.apk', [
+        $versionName = $releases->current()['version_name'] ?? '1.0';
+
+        // no-cache: a phone that downloaded an older APK must not be handed that copy again.
+        return response()->download($apkPath, 'PindoFuture-v'.$versionName.'.apk', [
             'Content-Type' => 'application/vnd.android.package-archive',
+            'Cache-Control' => 'no-cache, must-revalidate',
         ]);
     }
 }

@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\Admin\TeacherVerificationAdminController;
+use App\Http\Controllers\Api\AppReleaseController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CheckoutController;
 use App\Http\Controllers\Api\ClassroomSessionController;
@@ -30,6 +31,10 @@ use Illuminate\Support\Facades\Route;
 
 // Diagnostics & Liveness
 Route::get('/health', [HealthController::class, 'check'])->name('api.v1.health');
+// Published Android APK, checked by installed apps to offer updates.
+Route::get('/app/android-release', [AppReleaseController::class, 'android'])
+    ->middleware('throttle:60,1')
+    ->name('api.v1.app.android-release');
 Route::get('/ping', fn () => response()->json(['message' => 'pong', 'timestamp' => now()->toIso8601String()]));
 Route::get('/taxonomy/university', fn () => response()->json([
     'status' => 'success',

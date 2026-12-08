@@ -15,10 +15,32 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     private val CHANNEL = "pindo_future/anti_piracy"
     private val SCREEN_CAPTURE_CHANNEL = "pindo_future/screen_capture"
+    private val APP_INFO_CHANNEL = "pindo_future/app_info"
     private var secureModeRequested = false
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+
+        // Installed version, compared with the published APK to offer updates.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, APP_INFO_CHANNEL).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "versionInfo" -> {
+                    try {
+                        val info = packageManager.getPackageInfo(packageName, 0)
+                        val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                            info.longVersionCode
+                        } else {
+                            @Suppress("DEPRECATION")
+                            info.versionCode.toLong()
+                        }
+                        result.success(mapOf("version_code" to code, "version_name" to (info.versionName ?: "")))
+                    } catch (e: Exception) {
+                        result.error("unavailable", e.message, null)
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SCREEN_CAPTURE_CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
