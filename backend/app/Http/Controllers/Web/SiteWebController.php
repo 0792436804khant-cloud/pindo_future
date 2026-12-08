@@ -8,6 +8,7 @@ use App\Models\Role;
 use App\Models\StudyCohort;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\View\View;
@@ -19,8 +20,16 @@ class SiteWebController extends Controller
      * Official Pindo Future Public Website (SiteWeb).
      * Core Theme: "مستقبل التعليم في الجزائر | Future Generation of Education DZ".
      */
-    public function home(): View
+    public function home(Request $request): View|RedirectResponse
     {
+        // A browser notification clicked while the web app was closed opens "/?notification_id=..."
+        // (fixed in the notifications service worker). Send it to the app, which reads the query.
+        if ($request->filled('notification_id')) {
+            return redirect('/app/?'.http_build_query($request->only([
+                'notification_id', 'notification_payload', 'notification_action', 'notification_reply',
+            ])));
+        }
+
         $dbOnline = true;
         try {
             DB::connection()->getPdo();

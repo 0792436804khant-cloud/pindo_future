@@ -241,6 +241,14 @@ class NotificationDeliveryTest extends TestCase
         $this->assertSame(0, DeviceToken::count());
     }
 
+    public function test_browser_notification_click_with_closed_tab_opens_the_web_app(): void
+    {
+        $this->get('/?notification_id=42&notification_payload=%7B%7D&evil=1')
+            ->assertRedirect('/app/?notification_id=42&notification_payload=%7B%7D');
+
+        $this->get('/')->assertOk();
+    }
+
     public function test_no_push_job_is_queued_when_firebase_is_not_configured(): void
     {
         Bus::fake();

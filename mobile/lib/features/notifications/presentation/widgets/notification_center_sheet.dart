@@ -60,7 +60,7 @@ class NotificationCenterSheet extends StatelessWidget {
                     ),
                     const SizedBox(height: 14),
                     _header(context),
-                    if (kIsWeb) _webPermissionHint(context),
+                    if (kIsWeb && LocalNotifier.instance.webPermission != 'granted') _webPermissionHint(context),
                     const SizedBox(height: 10),
                     const Divider(color: Colors.white12, height: 1),
                     const SizedBox(height: 10),
