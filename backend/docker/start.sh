@@ -55,6 +55,9 @@ php artisan pindo:send-session-reminders || log "WARNING: session reminder pass 
 log "Caching configuration and routes"
 php artisan config:cache
 php artisan route:cache
+# Compile Blade views from the deployed templates (never from stale copies).
+php artisan view:clear
+php artisan view:cache
 
 # Background workers (restart automatically if they exit).
 # 1) Urgent: live-class alerts, push notifications, attendance. Never stuck behind a long video job.
