@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import '../../domain/entities/user.dart';
 import '../controllers/auth_controller.dart';
@@ -152,13 +153,16 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
     }
   }
 
-  void _submitSignIn() {
-    if (_signInFormKey.currentState?.validate() ?? false) {
-      widget.authController.login(
-        email: _loginEmailController.text.trim(),
-        password: _loginPasswordController.text,
-      );
-    }
+  Future<void> _submitSignIn() async {
+    if (!(_signInFormKey.currentState?.validate() ?? false)) return;
+    final success = await widget.authController.login(
+      email: _loginEmailController.text.trim(),
+      password: _loginPasswordController.text,
+    );
+    // Hand the browser / password manager the email + password that really signed in, so it
+    // saves them for this account (and never attaches the password to another saved account).
+    // A failed attempt is discarded so a wrong password is never offered for saving.
+    TextInput.finishAutofillContext(shouldSave: success);
   }
 
   void _submitRegister() async {
@@ -228,6 +232,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
       );
 
       if (success && mounted) {
+        TextInput.finishAutofillContext();
         // Authenticated user is automatically routed by main.dart ListenableBuilder
       }
     }
@@ -973,7 +978,11 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
   Widget _buildSignInForm(AuthController authController) {
     return Form(
       key: _signInFormKey,
-      child: Column(
+      // One autofill group = one browser "form": the password manager sees the email and the
+      // password together and saves them as one credential for this account.
+      child: AutofillGroup(
+        onDisposeAction: AutofillContextAction.cancel,
+        child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _buildGlassField(
@@ -982,6 +991,8 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
             hint: 'name@pindofuture.com',
             icon: Icons.email_outlined,
             keyboardType: TextInputType.emailAddress,
+            autofillHints: const [AutofillHints.username, AutofillHints.email],
+            textInputAction: TextInputAction.next,
             validator: (v) {
               if (v == null || v.trim().isEmpty) return 'Email is required';
               if (!v.contains('@') || !v.contains('.')) return 'Enter a valid email address';
@@ -996,6 +1007,9 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
             hint: '••••••••••••',
             icon: Icons.lock_outline,
             obscureText: _loginObscurePassword,
+            autofillHints: const [AutofillHints.password],
+            textInputAction: TextInputAction.done,
+            onFieldSubmitted: (_) => _submitSignIn(),
             suffixIcon: IconButton(
               icon: Icon(
                 _loginObscurePassword ? Icons.visibility_outlined : Icons.visibility_off_outlined,
@@ -1043,6 +1057,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
           ),
         ],
       ),
+      ),
     );
   }
 
@@ -1065,7 +1080,9 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
 
     return Form(
       key: _registerFormKey,
-      child: Column(
+      child: AutofillGroup(
+        onDisposeAction: AutofillContextAction.cancel,
+        child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // Role Selection Cards
@@ -1087,6 +1104,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
 
           _buildGlassField(
             controller: _registerNameController,
+            autofillHints: const [AutofillHints.name],
             label: 'Full Legal Name',
             hint: 'e.g. Ada Lovelace',
             icon: Icons.person_outline,
@@ -1096,6 +1114,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
 
           _buildGlassField(
             controller: _registerEmailController,
+            autofillHints: const [AutofillHints.username, AutofillHints.email],
             label: 'Email Address',
             hint: 'name@domain.com',
             icon: Icons.email_outlined,
@@ -1110,6 +1129,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
 
           _buildGlassField(
             controller: _registerPhoneController,
+            autofillHints: const [AutofillHints.telephoneNumber],
             label: 'Phone Number / رقم الهاتف (للتواصل معك)',
             hint: 'e.g. 0550 12 34 56',
             icon: Icons.phone_outlined,
@@ -1179,6 +1199,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
 
           _buildGlassField(
             controller: _registerPasswordController,
+            autofillHints: const [AutofillHints.newPassword],
             label: 'Create Master Password',
             hint: 'Min 8 chars, uppercase, number & symbol',
             icon: Icons.lock_outline,
@@ -1251,6 +1272,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
 
           _buildGlassField(
             controller: _registerConfirmPasswordController,
+            autofillHints: const [AutofillHints.newPassword],
             label: 'Confirm Master Password',
             hint: 'Re-enter your password',
             icon: Icons.lock_reset,
@@ -1314,6 +1336,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
             onPressed: _submitRegister,
           ),
         ],
+      ),
       ),
     );
   }
@@ -1716,6 +1739,9 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
     Widget? suffixIcon,
     TextInputType keyboardType = TextInputType.text,
     String? Function(String?)? validator,
+    Iterable<String>? autofillHints,
+    TextInputAction? textInputAction,
+    ValueChanged<String>? onFieldSubmitted,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1745,6 +1771,9 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
                 obscureText: obscureText,
                 keyboardType: keyboardType,
                 validator: validator,
+                autofillHints: autofillHints,
+                textInputAction: textInputAction,
+                onFieldSubmitted: onFieldSubmitted,
                 style: const TextStyle(color: Colors.white, fontSize: 13),
                 decoration: InputDecoration(
                   filled: false,
