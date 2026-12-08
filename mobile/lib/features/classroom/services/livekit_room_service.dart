@@ -11,6 +11,7 @@ import '../domain/entities/whiteboard_stroke_entity.dart';
 import 'codec_capability_helper.dart';
 import 'live_upload_speed_test.dart';
 import 'screen_capture_foreground_service.dart';
+import 'screen_capture_support.dart';
 import 'whiteboard_session.dart';
 
 enum ScreenShareErrorKind { cancelled, systemBlocked, unsupported, network, unknown }
@@ -91,31 +92,45 @@ enum LiveStreamQualityPreset {
         LiveStreamQualityPreset.dataSaver => VideoParametersPresets.screenShareH720FPS15,
       };
 
+  // Lighter copies of the video the SFU can send to students on a weak connection, lowest first.
+  // LiveKit uses the lowest one (plus the next one when the video is 960px or wider) under the
+  // main video. Each layer must be clearly smaller than the main video: a same-size layer is
+  // encoded and uploaded twice for nothing and leaves weak connections nothing light to fall
+  // back to, which is what made ECO 480p stutter.
+  static const VideoParameters _camera180 = VideoParameters(
+    dimensions: VideoDimensionsPresets.h180_169,
+    encoding: VideoEncoding(maxBitrate: 150 * 1000, maxFramerate: 15),
+  );
+  static const VideoParameters _camera240 = VideoParameters(
+    dimensions: VideoDimensions(426, 240),
+    encoding: VideoEncoding(maxBitrate: 200 * 1000, maxFramerate: 15),
+  );
+  static const VideoParameters _camera360 = VideoParameters(
+    dimensions: VideoDimensionsPresets.h360_169,
+    encoding: VideoEncoding(maxBitrate: 450 * 1000, maxFramerate: 24),
+  );
+  static const VideoParameters _screen360 = VideoParameters(
+    dimensions: VideoDimensionsPresets.h360_169,
+    encoding: VideoEncoding(maxBitrate: 250 * 1000, maxFramerate: 8),
+  );
+
   List<VideoParameters> get cameraSimulcastLayers => switch (this) {
-        LiveStreamQualityPreset.full4k => const [
-            VideoParametersPresets.h1080_169,
-            VideoParametersPresets.h720_169,
-            VideoParameters(dimensions: h480_169, encoding: VideoEncoding(maxBitrate: 700 * 1000, maxFramerate: 24)),
-          ],
-        LiveStreamQualityPreset.smart4k || LiveStreamQualityPreset.ultraMax => const [
-            VideoParametersPresets.h720_169,
-            VideoParameters(dimensions: h480_169, encoding: VideoEncoding(maxBitrate: 650 * 1000, maxFramerate: 24)),
-          ],
-        LiveStreamQualityPreset.highHd || LiveStreamQualityPreset.dataSaver => const [
-            VideoParameters(dimensions: h480_169, encoding: VideoEncoding(maxBitrate: 550 * 1000, maxFramerate: 24)),
-          ],
+        LiveStreamQualityPreset.full4k => const [_camera360, VideoParametersPresets.h1080_169],
+        LiveStreamQualityPreset.ultraMax => const [_camera360, VideoParametersPresets.h720_169],
+        LiveStreamQualityPreset.smart4k || LiveStreamQualityPreset.highHd => const [_camera180, _camera360],
+        LiveStreamQualityPreset.dataSaver => const [_camera240],
       };
 
   List<VideoParameters> get screenShareSimulcastLayers => switch (this) {
         LiveStreamQualityPreset.smart4k || LiveStreamQualityPreset.full4k => const [
+            VideoParametersPresets.screenShareH720FPS15,
             VideoParametersPresets.screenShareH1080FPS15,
-            VideoParametersPresets.screenShareH720FPS15,
-            VideoParametersPresets.screenShareH360FPS3,
           ],
-        _ => const [
+        LiveStreamQualityPreset.ultraMax || LiveStreamQualityPreset.highHd => const [
+            _screen360,
             VideoParametersPresets.screenShareH720FPS15,
-            VideoParametersPresets.screenShareH360FPS3,
           ],
+        LiveStreamQualityPreset.dataSaver => const [_screen360],
       };
 
   static LiveStreamQualityPreset fromName(String name) => switch (name) {
@@ -415,11 +430,12 @@ class LiveKitRoomService extends ChangeNotifier {
       }
 
       // 2. Configure Room with H.264/VP8 universal simulcast ABR ladder + Smart Split.
-      // dynacast is kept false so remote students receive live teacher video frames
-      // immediately upon joining without SFU layer pause stalls.
+      // adaptiveStream: each student receives the layer that fits their screen and connection.
+      // dynacast: the teacher's device stops encoding and uploading layers no student is
+      // watching, which frees the (often mobile) upload link the live video depends on.
       final roomOptions = RoomOptions(
         adaptiveStream: true,
-        dynacast: false,
+        dynacast: true,
         fastPublish: true,
         defaultAudioCaptureOptions: _buildAudioOptions(),
         defaultAudioPublishOptions: const AudioPublishOptions(
@@ -841,7 +857,8 @@ class LiveKitRoomService extends ChangeNotifier {
           await pub.setVideoFPS(pub.source == TrackSource.screenShareVideo ? 15 : 30);
           break;
         case StudentPlaybackQuality.eco480:
-          await pub.setVideoQuality(VideoQuality.LOW);
+          // The middle layer (about 360-480p); the lowest one is kept for very weak connections.
+          await pub.setVideoQuality(VideoQuality.MEDIUM);
           await pub.setVideoFPS(15);
           break;
       }
@@ -926,9 +943,10 @@ class LiveKitRoomService extends ChangeNotifier {
 
   bool _screenShareBusy = false;
 
-  /// Browsers on phones/tablets have no getDisplayMedia: only the Android app or a computer can share.
-  static bool get isScreenShareSupported =>
-      !(kIsWeb && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS));
+  /// Browsers on phones/tablets have no getDisplayMedia: only the Android app or a computer can
+  /// share. Checked on the browser itself rather than guessed from the platform, so an iPad in
+  /// "desktop mode" is caught and a mobile browser that gains the feature just works.
+  static bool get isScreenShareSupported => !kIsWeb || browserCanCaptureScreen();
 
   static bool get _isAndroidApp => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
@@ -1007,8 +1025,9 @@ class LiveKitRoomService extends ChangeNotifier {
         debugPrint('Screen share attempt failed: $e');
         await _cleanupFailedScreenShare(stopService: false);
         final kind = classifyScreenShareError(e);
-        // The user closed the picker / denied: never re-open it on their behalf.
-        if (kind != ScreenShareErrorKind.unknown && kind != ScreenShareErrorKind.network) break;
+        // The user closed the picker / denied: never re-open it on their behalf. Anything else
+        // (e.g. Safari or Firefox refusing tab/system audio) falls back to the video-only capture.
+        if (kind == ScreenShareErrorKind.cancelled || kind == ScreenShareErrorKind.systemBlocked) break;
       }
     }
 

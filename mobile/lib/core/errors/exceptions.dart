@@ -2,7 +2,10 @@ class ServerException implements Exception {
   final String message;
   final int? statusCode;
 
-  const ServerException({required this.message, this.statusCode});
+  /// Decoded JSON body of the error response, when there was one.
+  final Object? data;
+
+  const ServerException({required this.message, this.statusCode, this.data});
 
   @override
   String toString() => 'ServerException: $message (Status: $statusCode)';

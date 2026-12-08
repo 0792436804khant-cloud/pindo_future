@@ -551,4 +551,82 @@ class EducationalLibraryTest extends TestCase
             ->assertJsonPath('storage_info.supports_resumable_chunks', true)
             ->assertJsonPath('storage_info.total_size_bytes', $totalBytes);
     }
+
+    /**
+     * Regression: the app counted chunks at 4 MB while the server answered 8 MB, so it sent half
+     * the announced parts and "complete" failed with 422 for every recording over 4 MB.
+     */
+    public function test_chunk_size_returned_by_init_always_matches_the_announced_chunk_count(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('local');
+        \Illuminate\Support\Facades\Storage::fake('public');
+        $video = random_bytes(10000);
+
+        $upload = function (array $init) use ($video) {
+            $res = $this->actingAs($this->teacher)
+                ->postJson('/api/v1/teacher/recordings/uploads/init', $init + [
+                    'session_id' => $this->session->session_id,
+                    'cohort_id' => $this->cohort->id,
+                    'title' => 'حصة مسجلة',
+                    'filename' => 'live.webm',
+                    'mime_type' => 'video/webm',
+                    'total_size_bytes' => strlen($video),
+                ])
+                ->assertStatus(201);
+            $uploadId = $res->json('upload_id');
+            $chunkSize = (int) $res->json('chunk_size_bytes');
+            // Exactly what the app does: slice by the size the server returned.
+            $parts = str_split($video, $chunkSize);
+            $this->assertCount((int) $res->json('total_chunks'), $parts);
+            foreach ($parts as $i => $part) {
+                $this->actingAs($this->teacher)
+                    ->post("/api/v1/teacher/recordings/uploads/{$uploadId}/chunk", [
+                        'chunk_index' => $i,
+                        'chunk_file' => \Illuminate\Http\UploadedFile::fake()->createWithContent("p{$i}.bin", $part),
+                    ])
+                    ->assertStatus(200);
+            }
+            $done = $this->actingAs($this->teacher)
+                ->postJson("/api/v1/teacher/recordings/uploads/{$uploadId}/complete")
+                ->assertStatus(201)
+                ->assertJsonPath('recording.file_size_bytes', strlen($video));
+            $this->assertSame($video, \Illuminate\Support\Facades\Storage::disk('public')->get($done->json('recording.video_storage_path')));
+        };
+
+        // Installed apps: count computed with their own chunk size (here 4000 bytes -> 3 parts).
+        $upload(['total_chunks' => 3]);
+        // Updated apps: name the chunk size; the server derives the count.
+        $upload(['total_chunks' => 1, 'chunk_size_bytes' => 4096]);
+    }
+
+    public function test_complete_rejects_parts_that_do_not_add_up_to_the_video_size(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('local');
+        \Illuminate\Support\Facades\Storage::fake('public');
+
+        $uploadId = $this->actingAs($this->teacher)
+            ->postJson('/api/v1/teacher/recordings/uploads/init', [
+                'session_id' => $this->session->session_id,
+                'title' => 'حصة',
+                'filename' => 'live.webm',
+                'total_size_bytes' => 2000,
+                'total_chunks' => 1,
+                'chunk_size_bytes' => 2000,
+            ])
+            ->assertStatus(201)
+            ->json('upload_id');
+
+        $this->actingAs($this->teacher)
+            ->post("/api/v1/teacher/recordings/uploads/{$uploadId}/chunk", [
+                'chunk_index' => 0,
+                'chunk_file' => \Illuminate\Http\UploadedFile::fake()->createWithContent('p0.bin', str_repeat('x', 1500)),
+            ])
+            ->assertStatus(200);
+
+        $this->actingAs($this->teacher)
+            ->postJson("/api/v1/teacher/recordings/uploads/{$uploadId}/complete")
+            ->assertStatus(422)
+            ->assertJsonPath('expected_bytes', 2000)
+            ->assertJsonPath('received_bytes', 1500);
+    }
 }
