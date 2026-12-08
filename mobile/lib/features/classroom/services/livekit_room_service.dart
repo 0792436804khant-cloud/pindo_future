@@ -11,6 +11,7 @@ import '../domain/entities/whiteboard_stroke_entity.dart';
 import 'codec_capability_helper.dart';
 import 'live_upload_speed_test.dart';
 import 'screen_capture_foreground_service.dart';
+import 'whiteboard_session.dart';
 
 enum ScreenShareErrorKind { cancelled, systemBlocked, unsupported, network, unknown }
 
@@ -183,7 +184,23 @@ class LiveKitRoomService extends ChangeNotifier {
   );
 
   ClassroomStageMode _currentStageMode = ClassroomStageMode.camera;
-  final List<WhiteboardStrokeEntity> _whiteboardStrokes = [];
+  /// Live whiteboard state and its sync protocol (pages, undo/redo, live strokes).
+  late final WhiteboardSession whiteboard = WhiteboardSession(sender: _sendWhiteboardMessage);
+
+  Future<void> _sendWhiteboardMessage(
+    Map<String, dynamic> payload, {
+    required bool reliable,
+    List<String>? to,
+  }) async {
+    final local = _room?.localParticipant;
+    if (local == null || !canPublish) return;
+    await local.publishData(
+      utf8.encode(jsonEncode(payload)),
+      reliable: reliable,
+      topic: 'whiteboard',
+      destinationIdentities: to,
+    );
+  }
 
   ClassroomConnectionStatus get status => _status;
   Room? get room => _room;
@@ -220,7 +237,7 @@ class LiveKitRoomService extends ChangeNotifier {
   bool get canPublish => _connectionDetails?.canPublish ?? false;
 
   ClassroomStageMode get currentStageMode => _currentStageMode;
-  List<WhiteboardStrokeEntity> get whiteboardStrokes => List.unmodifiable(_whiteboardStrokes);
+  List<WhiteboardStrokeEntity> get whiteboardStrokes => whiteboard.strokes;
 
   LocalParticipant? get localParticipant => _room?.localParticipant;
   List<RemoteParticipant> get remoteParticipants =>
@@ -565,7 +582,7 @@ class LiveKitRoomService extends ChangeNotifier {
       ..on<ParticipantConnectedEvent>((event) {
         // When new student joins, teacher auto-syncs whiteboard state and stage mode
         if (canPublish) {
-          _broadcastCurrentStateToAttendee();
+          _broadcastCurrentStateToAttendee(event.participant.identity);
         }
         notifyListeners();
       })
@@ -656,6 +673,15 @@ class LiveKitRoomService extends ChangeNotifier {
           final data = jsonDecode(jsonString) as Map<String, dynamic>;
           final type = data['type'] as String?;
 
+          // Board, stage and annotation commands are only accepted from a publisher (teacher).
+          final isControl = type == 'stage_mode' ||
+              type == 'screen_annotation' ||
+              (type?.startsWith('whiteboard') ?? false);
+          if (isControl && event.participant != null && !event.participant!.permissions.canPublish) {
+            return;
+          }
+          if (whiteboard.handleMessage(data)) return;
+
           if (type == 'chat_message') {
             final chatMsg = ClassroomChatMessage.fromJson(data);
             _messages.add(chatMsg);
@@ -680,33 +706,6 @@ class LiveKitRoomService extends ChangeNotifier {
             notifyListeners();
           } else if (type == 'screen_annotation') {
             _isScreenAnnotationEnabled = data['enabled'] == true;
-            notifyListeners();
-          } else if (type == 'whiteboard_stroke') {
-            // Receive real-time vector stroke from instructor
-            final strokeMap = data['stroke'] as Map<String, dynamic>?;
-            if (strokeMap != null) {
-              final stroke = WhiteboardStrokeEntity.fromJson(strokeMap);
-              if (!_whiteboardStrokes.any((s) => s.id == stroke.id)) {
-                _whiteboardStrokes.add(stroke);
-                notifyListeners();
-              }
-            }
-          } else if (type == 'whiteboard_undo') {
-            if (_whiteboardStrokes.isNotEmpty) {
-              _whiteboardStrokes.removeLast();
-              notifyListeners();
-            }
-          } else if (type == 'whiteboard_clear') {
-            _whiteboardStrokes.clear();
-            notifyListeners();
-          } else if (type == 'whiteboard_sync') {
-            final rawStrokes = data['strokes'] as List<dynamic>? ?? [];
-            _whiteboardStrokes.clear();
-            for (final s in rawStrokes) {
-              if (s is Map<String, dynamic>) {
-                _whiteboardStrokes.add(WhiteboardStrokeEntity.fromJson(s));
-              }
-            }
             notifyListeners();
           }
         } catch (e) {
@@ -1134,132 +1133,31 @@ class LiveKitRoomService extends ChangeNotifier {
     }
   }
 
-  /// Add a stroke to whiteboard and broadcast to all attendees
-  Future<void> addWhiteboardStroke(WhiteboardStrokeEntity stroke, {bool broadcast = true}) async {
-    _whiteboardStrokes.add(stroke);
-    notifyListeners();
+  /// Whiteboard edits: thin wrappers kept for callers of the previous API.
+  Future<void> addWhiteboardStroke(WhiteboardStrokeEntity stroke) => whiteboard.commitStroke(stroke);
+  Future<void> undoWhiteboardStroke({bool annotation = false}) => whiteboard.undo(annotation: annotation);
+  Future<void> clearWhiteboard({int? page}) => whiteboard.clearPage(page: page);
+  Future<void> setWhiteboardStrokes(List<WhiteboardStrokeEntity> strokes) => whiteboard.replaceAll(strokes);
 
-    if (broadcast && _room?.localParticipant != null) {
-      try {
-        final payload = {
-          'type': 'whiteboard_stroke',
-          'stroke': stroke.toJson(),
-        };
-        final bytes = utf8.encode(jsonEncode(payload));
-        await _room!.localParticipant!.publishData(
-          bytes,
-          reliable: true,
-          topic: 'whiteboard',
-        );
-      } catch (e) {
-        debugPrint('Error broadcasting whiteboard stroke: $e');
-      }
-    }
-  }
-
-  /// Undo the last whiteboard stroke and broadcast signal
-  Future<void> undoWhiteboardStroke({bool broadcast = true}) async {
-    if (_whiteboardStrokes.isNotEmpty) {
-      _whiteboardStrokes.removeLast();
-      notifyListeners();
-    }
-
-    if (broadcast && _room?.localParticipant != null) {
-      try {
-        final payload = {'type': 'whiteboard_undo'};
-        final bytes = utf8.encode(jsonEncode(payload));
-        await _room!.localParticipant!.publishData(
-          bytes,
-          reliable: true,
-          topic: 'whiteboard',
-        );
-      } catch (e) {
-        debugPrint('Error broadcasting whiteboard undo: $e');
-      }
-    }
-  }
-
-  /// Clear the entire whiteboard canvas and broadcast signal
-  Future<void> clearWhiteboard({bool broadcast = true}) async {
-    _whiteboardStrokes.clear();
-    notifyListeners();
-
-    if (broadcast && _room?.localParticipant != null) {
-      try {
-        final payload = {'type': 'whiteboard_clear'};
-        final bytes = utf8.encode(jsonEncode(payload));
-        await _room!.localParticipant!.publishData(
-          bytes,
-          reliable: true,
-          topic: 'whiteboard',
-        );
-      } catch (e) {
-        debugPrint('Error broadcasting whiteboard clear: $e');
-      }
-    }
-  }
-
-  /// Replace whiteboard strokes with a snapshot and broadcast sync
-  Future<void> setWhiteboardStrokes(List<WhiteboardStrokeEntity> strokes, {bool broadcast = true}) async {
-    _whiteboardStrokes.clear();
-    _whiteboardStrokes.addAll(strokes);
-    notifyListeners();
-
-    if (broadcast && _room?.localParticipant != null) {
-      try {
-        final syncPayload = {
-          'type': 'whiteboard_sync',
-          'strokes': _whiteboardStrokes.map((s) => s.toJson()).toList(),
-        };
-        await _room!.localParticipant!.publishData(
-          utf8.encode(jsonEncode(syncPayload)),
-          reliable: true,
-          topic: 'whiteboard',
-        );
-      } catch (e) {
-        debugPrint('Error broadcasting whiteboard snapshot restore: $e');
-      }
-    }
-  }
-
-  /// Broadcast full vector history to newly joined attendees
-  Future<void> _broadcastCurrentStateToAttendee() async {
-    if (_room?.localParticipant == null) return;
-
+  /// Sends the stage mode, the whole whiteboard and the annotation state to a student who just joined.
+  Future<void> _broadcastCurrentStateToAttendee(String identity) async {
+    final local = _room?.localParticipant;
+    if (local == null) return;
+    final to = [identity];
     try {
-      // 1. Sync stage mode
-      final modePayload = {
-        'type': 'stage_mode',
-        'mode': _currentStageMode.name,
-      };
-      await _room!.localParticipant!.publishData(
-        utf8.encode(jsonEncode(modePayload)),
+      await local.publishData(
+        utf8.encode(jsonEncode({'type': 'stage_mode', 'mode': _currentStageMode.name})),
         reliable: true,
         topic: 'stage_mode',
+        destinationIdentities: to,
       );
-
-      // 2. Sync whiteboard strokes if non-empty
-      if (_whiteboardStrokes.isNotEmpty) {
-        final syncPayload = {
-          'type': 'whiteboard_sync',
-          'strokes': _whiteboardStrokes.map((s) => s.toJson()).toList(),
-        };
-        await _room!.localParticipant!.publishData(
-          utf8.encode(jsonEncode(syncPayload)),
-          reliable: true,
-          topic: 'whiteboard',
-        );
-      }
-
-      // 3. Sync screen annotation overlay state
+      await whiteboard.broadcastFullState(to: to);
       if (_isScreenAnnotationEnabled) {
-        await _room!.localParticipant!.publishData(
-          utf8.encode(jsonEncode({
-            'type': 'screen_annotation',
-            'enabled': true,
-          })),
+        await local.publishData(
+          utf8.encode(jsonEncode({'type': 'screen_annotation', 'enabled': true})),
           reliable: true,
           topic: 'whiteboard',
+          destinationIdentities: to,
         );
       }
     } catch (e) {
@@ -1370,7 +1268,7 @@ class LiveKitRoomService extends ChangeNotifier {
       _isScreenShareEnabled = false;
       _isScreenAnnotationEnabled = false;
       _currentStageMode = ClassroomStageMode.camera;
-      _whiteboardStrokes.clear();
+      whiteboard.reset();
       _messages.clear();
       _raisedHands.clear();
       _isHandRaised = false;
@@ -1384,6 +1282,7 @@ class LiveKitRoomService extends ChangeNotifier {
   void dispose() {
     _isDisposed = true;
     disconnect(notify: false);
+    whiteboard.dispose();
     super.dispose();
   }
 }

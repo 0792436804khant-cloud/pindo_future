@@ -172,45 +172,115 @@ void main() {
       );
     });
 
-    testWidgets('Renders drawing surface and teacher floating toolbar with specialized tools', (tester) async {
-      await tester.pumpWidget(
-        MaterialApp(
+    Widget host({required bool teacher, String? sessionId}) => MaterialApp(
           home: Scaffold(
             body: SizedBox(
-              width: 800,
-              height: 600,
+              width: 1000,
+              height: 640,
               child: InteractiveWhiteboardCanvas(
                 controller: controller,
-                isTeacher: true,
+                isTeacher: teacher,
+                sessionId: sessionId,
               ),
             ),
           ),
-        ),
-      );
+        );
 
+    testWidgets('Teacher sees the full toolbar, pages, zoom and notes controls', (tester) async {
+      tester.view.physicalSize = const Size(1200, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(host(teacher: true));
       await tester.pumpAndSettle();
 
-      // Verify custom painter is present
       expect(find.byType(CustomPaint), findsWidgets);
-
-      // Verify tool buttons exist
-      expect(find.byIcon(Icons.edit), findsOneWidget); // Pen
-      expect(find.byIcon(Icons.brush), findsOneWidget); // Highlighter
-      expect(find.byIcon(Icons.crop_square), findsOneWidget); // Rectangle
-      expect(find.byIcon(Icons.circle_outlined), findsOneWidget); // Circle
-      expect(find.byIcon(Icons.horizontal_rule), findsOneWidget); // Line
-      expect(find.byIcon(Icons.arrow_outward), findsOneWidget); // Arrow
-      expect(find.byIcon(Icons.timeline), findsOneWidget); // Coordinate Axes
-      expect(find.byIcon(Icons.flare), findsOneWidget); // Laser Pointer
-      expect(find.byIcon(Icons.auto_fix_normal), findsOneWidget); // Eraser
-
-      // Verify Slide History button and Save Notes button are present
-      expect(find.byIcon(Icons.collections_bookmark_outlined), findsOneWidget);
-      expect(find.byIcon(Icons.bookmark_add), findsOneWidget);
+      for (final icon in [
+        Icons.pan_tool_alt_outlined, // hand / pan
+        Icons.edit, // pen
+        Icons.brush, // highlighter
+        Icons.crop_square, // shapes (last used)
+        Icons.text_fields, // text
+        Icons.flare, // laser
+        Icons.auto_fix_normal, // eraser
+        Icons.undo_rounded,
+        Icons.redo_rounded,
+        Icons.note_add_outlined, // new page
+        Icons.collections_bookmark_outlined,
+        Icons.bookmark_add,
+      ]) {
+        expect(find.byIcon(icon), findsOneWidget, reason: '$icon');
+      }
+      expect(find.text('صفحة 1 من 1'), findsOneWidget);
+      expect(find.text('100%'), findsOneWidget);
     });
 
-    testWidgets('Tapping Slide History button opens bottom sheet modal', (tester) async {
-      // Pre-populate a snapshot
+    testWidgets('Drawing on the board commits one normalized stroke on the current page', (tester) async {
+      tester.view.physicalSize = const Size(1200, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(host(teacher: true));
+      await tester.pumpAndSettle();
+
+      final center = tester.getCenter(find.byType(InteractiveWhiteboardCanvas));
+      final gesture = await tester.startGesture(center);
+      for (var i = 1; i <= 10; i++) {
+        await gesture.moveTo(center + Offset(i * 12.0, i * 6.0));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await gesture.up();
+      await tester.pump();
+
+      final strokes = controller.whiteboard.strokes;
+      expect(strokes, hasLength(1));
+      expect(strokes.single.tool, WhiteboardTool.pen);
+      expect(strokes.single.page, 0);
+      expect(strokes.single.points.length, greaterThanOrEqualTo(2));
+      for (final p in strokes.single.points) {
+        expect(p.x, inInclusiveRange(0, 1));
+        expect(p.y, inInclusiveRange(0, 1));
+      }
+      expect(controller.whiteboard.canUndo(), isTrue);
+
+      // Undo and redo from the toolbar.
+      await tester.tap(find.byIcon(Icons.undo_rounded));
+      await tester.pump();
+      expect(controller.whiteboard.strokes, isEmpty);
+      await tester.tap(find.byIcon(Icons.redo_rounded));
+      await tester.pump();
+      expect(controller.whiteboard.strokes, hasLength(1));
+    });
+
+    testWidgets('New page button opens a blank page and the stroke stays on page 1', (tester) async {
+      tester.view.physicalSize = const Size(1200, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(host(teacher: true));
+      await tester.pumpAndSettle();
+      await controller.whiteboard.commitStroke(WhiteboardStrokeEntity(
+        id: 's1',
+        tool: WhiteboardTool.pen,
+        colorValue: 0xFF000000,
+        strokeWidth: 4,
+        points: const [WhiteboardPoint(x: 0.1, y: 0.1), WhiteboardPoint(x: 0.3, y: 0.3)],
+        authorIdentity: 't',
+        authorName: 't',
+        timestamp: DateTime(2026),
+      ));
+
+      await tester.tap(find.byIcon(Icons.note_add_outlined));
+      await tester.pumpAndSettle();
+      expect(find.text('صفحة 2 من 2'), findsOneWidget);
+      expect(controller.whiteboard.strokesOnPage(1), isEmpty);
+      expect(controller.whiteboard.strokesOnPage(0), hasLength(1));
+    });
+
+    testWidgets('Tapping saved boards opens the history sheet', (tester) async {
+      tester.view.physicalSize = const Size(1200, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       fakeRepo.storedSnapshots.add(
         WhiteboardSnapshotEntity(
           id: 1,
@@ -224,110 +294,97 @@ void main() {
         ),
       );
 
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: SizedBox(
-              width: 800,
-              height: 600,
-              child: InteractiveWhiteboardCanvas(
-                controller: controller,
-                isTeacher: true,
-                sessionId: 'SES_DEMO',
-              ),
-            ),
-          ),
-        ),
-      );
-
+      await tester.pumpWidget(host(teacher: true, sessionId: 'SES_DEMO'));
       await tester.pumpAndSettle();
 
-      // Tap history button
       await tester.tap(find.byIcon(Icons.collections_bookmark_outlined));
       await tester.pumpAndSettle();
 
-      // Verify modal opened with slide info
-      expect(find.text('Whiteboard Slide History'), findsOneWidget);
+      expect(find.text('السبورات المحفوظة'), findsOneWidget);
       expect(find.text('BAC Math Functions Intro'), findsOneWidget);
       expect(find.text('v1'), findsOneWidget);
     });
 
-    testWidgets('Student view shows live broadcast indicator without teacher tool buttons', (tester) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: SizedBox(
-              width: 800,
-              height: 600,
-              child: InteractiveWhiteboardCanvas(
-                controller: controller,
-                isTeacher: false, // Student mode
-              ),
-            ),
-          ),
-        ),
-      );
+    testWidgets('Student view is read-only with the live badge and page indicator', (tester) async {
+      tester.view.physicalSize = const Size(1200, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
 
+      await tester.pumpWidget(host(teacher: false));
       await tester.pumpAndSettle();
 
-      // Verify student live indicator is shown
-      expect(find.text('Live Broadcast • Instructor Drawing'), findsOneWidget);
-
-      // Verify teacher-only tools are hidden
+      expect(find.text('السبورة مباشرة • الأستاذ يكتب'), findsOneWidget);
+      expect(find.text('صفحة 1 من 1'), findsOneWidget);
       expect(find.byIcon(Icons.crop_square), findsNothing);
       expect(find.byIcon(Icons.bookmark_add), findsNothing);
-      expect(find.byIcon(Icons.collections_bookmark_outlined), findsOneWidget); // Students can view slides
+      expect(find.byIcon(Icons.note_add_outlined), findsNothing);
+      expect(find.byIcon(Icons.collections_bookmark_outlined), findsOneWidget);
+
+      // Teacher moved to page 2: the student follows.
+      controller.whiteboard.handleMessage({'type': 'whiteboard_board', 'page': 1, 'page_count': 2, 'background': 'dark'});
+      await tester.pump();
+      expect(find.text('صفحة 2 من 2'), findsOneWidget);
     });
 
-    testWidgets('WhiteboardPainter paints coordinateSystem and laserPointer without throwing', (tester) async {
+    testWidgets('Renderer paints every tool without throwing', (tester) async {
       final strokes = [
-        WhiteboardStrokeEntity(
-          id: 'stk_axes',
-          tool: WhiteboardTool.coordinateSystem,
-          colorValue: 0xFF2563EB,
-          strokeWidth: 2.0,
-          points: const [
-            WhiteboardPoint(x: 0.1, y: 0.1),
-            WhiteboardPoint(x: 0.9, y: 0.9),
-          ],
-          authorIdentity: 'TEA_01',
-          authorName: 'Teacher',
-          timestamp: DateTime.now(),
-        ),
-        WhiteboardStrokeEntity(
-          id: 'stk_laser',
-          tool: WhiteboardTool.laserPointer,
-          colorValue: 0xFFEF4444,
-          strokeWidth: 4.0,
-          points: const [
-            WhiteboardPoint(x: 0.5, y: 0.5),
-          ],
-          authorIdentity: 'TEA_01',
-          authorName: 'Teacher',
-          timestamp: DateTime.now(),
-        ),
+        for (final tool in WhiteboardTool.values)
+          WhiteboardStrokeEntity(
+            id: 'stk_${tool.name}',
+            tool: tool,
+            colorValue: 0xFF2563EB,
+            strokeWidth: tool == WhiteboardTool.text ? 32 : 4,
+            points: const [
+              WhiteboardPoint(x: 0.1, y: 0.1),
+              WhiteboardPoint(x: 0.5, y: 0.3),
+              WhiteboardPoint(x: 0.9, y: 0.9),
+            ],
+            text: tool == WhiteboardTool.text ? 'دالة f(x)' : null,
+            filled: tool.canFill,
+            authorIdentity: 'TEA_01',
+            authorName: 'Teacher',
+            timestamp: DateTime.now(),
+          ),
       ];
 
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
             body: CustomPaint(
-              size: const Size(400, 400),
-              painter: WhiteboardPainter(
-                strokes: strokes,
-                activePoints: const [],
-                activeTool: WhiteboardTool.pen,
-                activeColor: Colors.blue,
-                activeStrokeWidth: 3.0,
-                isDark: true,
-              ),
+              size: const Size(800, 450),
+              painter: _AllStrokesPainter(strokes),
             ),
           ),
         ),
       );
-
-      await tester.pumpAndSettle();
-      expect(find.byType(CustomPaint), findsWidgets);
+      expect(tester.takeException(), isNull);
     });
   });
+}
+
+class _AllStrokesPainter extends CustomPainter {
+  _AllStrokesPainter(this.strokes);
+
+  final List<WhiteboardStrokeEntity> strokes;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.saveLayer(Offset.zero & size, Paint());
+    for (final s in strokes) {
+      WhiteboardStrokeRenderer.paint(
+        canvas,
+        size,
+        tool: s.tool,
+        color: Color(s.colorValue),
+        width: s.strokeWidth,
+        points: s.points,
+        filled: s.filled,
+        text: s.text,
+      );
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
