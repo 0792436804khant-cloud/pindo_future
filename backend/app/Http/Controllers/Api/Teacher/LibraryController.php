@@ -22,6 +22,9 @@ class LibraryController extends Controller
 {
     public const CHUNK_SIZE_BYTES = 8388608; // 8 MB chunks -> up to 40+ GB single files cleanly
 
+    /** Largest single chunk the chunk endpoint accepts (its file rule is max:65536 KB). */
+    public const MAX_CHUNK_SIZE_BYTES = 67108864;
+
     /**
      * Resolve configured persistent disk for large >100GB educational libraries (S3/R2 or Railway Volume).
      */
@@ -217,6 +220,7 @@ class LibraryController extends Controller
             'mime_type' => 'nullable|string|max:120',
             'total_size_bytes' => 'required|integer|min:1',
             'total_chunks' => 'required|integer|min:1|max:5000',
+            'chunk_size_bytes' => 'nullable|integer|min:1|max:' . self::MAX_CHUNK_SIZE_BYTES,
             'duration_seconds' => 'nullable|integer|min:0',
             'save_mode' => 'nullable|string|in:cloud_library,live_capture,uploaded_file,external_link',
             'is_published' => 'nullable|boolean',
@@ -226,6 +230,30 @@ class LibraryController extends Controller
             StudyCohort::where('id', $validated['cohort_id'])
                 ->where('teacher_id', $teacher->id)
                 ->firstOrFail();
+        }
+
+        // The chunk size and count must agree with what the app will actually send, otherwise
+        // "complete" waits for parts that never come. A client that names its chunk size gets
+        // it; an older client only sends its count, so pick the size that yields exactly that count.
+        $totalBytes = (int) $validated['total_size_bytes'];
+        if (! empty($validated['chunk_size_bytes'])) {
+            $chunkSize = (int) $validated['chunk_size_bytes'];
+            $totalChunks = (int) ceil($totalBytes / $chunkSize);
+            if ($totalChunks > 5000) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'حجم الجزء صغير جداً بالنسبة لحجم الفيديو.',
+                ], 422);
+            }
+        } else {
+            $totalChunks = (int) $validated['total_chunks'];
+            $chunkSize = (int) ceil($totalBytes / $totalChunks);
+            if ($chunkSize > self::MAX_CHUNK_SIZE_BYTES) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'عدد الأجزاء قليل جداً بالنسبة لحجم الفيديو.',
+                ], 422);
+            }
         }
 
         $uploadId = 'UPL_' . strtoupper(Str::random(16));
@@ -240,8 +268,9 @@ class LibraryController extends Controller
             'description' => $validated['description'] ?? null,
             'filename' => $validated['filename'],
             'mime_type' => $validated['mime_type'] ?? 'video/mp4',
-            'total_size_bytes' => (int) $validated['total_size_bytes'],
-            'total_chunks' => (int) $validated['total_chunks'],
+            'total_size_bytes' => $totalBytes,
+            'total_chunks' => $totalChunks,
+            'chunk_size_bytes' => $chunkSize,
             'duration_seconds' => (int) ($validated['duration_seconds'] ?? 0),
             'save_mode' => $validated['save_mode'] ?? 'live_capture',
             'is_published' => array_key_exists('is_published', $validated) ? (bool) $validated['is_published'] : true,
@@ -253,7 +282,8 @@ class LibraryController extends Controller
         return response()->json([
             'status' => 'success',
             'upload_id' => $uploadId,
-            'chunk_size_bytes' => self::CHUNK_SIZE_BYTES,
+            'chunk_size_bytes' => $chunkSize,
+            'total_chunks' => $totalChunks,
             'uploaded_chunks' => [],
         ], 201);
     }
@@ -341,6 +371,20 @@ class LibraryController extends Controller
                 'status' => 'error',
                 'message' => 'بعض أجزاء الفيديو لم تكتمل بعد.',
                 'missing_chunks' => $missing,
+            ], 422);
+        }
+
+        $receivedBytes = 0;
+        for ($i = 0; $i < $totalChunks; $i++) {
+            $receivedBytes += (int) Storage::disk('local')->size("{$dir}/part_{$i}.bin");
+        }
+        $expectedBytes = (int) ($manifest['total_size_bytes'] ?? 0);
+        if ($expectedBytes > 0 && $receivedBytes !== $expectedBytes) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'حجم الأجزاء المستلمة لا يطابق حجم الفيديو، أعد الرفع.',
+                'expected_bytes' => $expectedBytes,
+                'received_bytes' => $receivedBytes,
             ], 422);
         }
 
