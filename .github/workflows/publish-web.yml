@@ -1,0 +1,62 @@
+# Publishes the web app automatically: every change to the Flutter app pushed to main is tested,
+# built and committed into backend/public/app, which Railway then deploys. Open copies of the
+# web app (phone browsers, iPhone / Android home-screen apps, computers) reload into it.
+name: Publish web app
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'mobile/**'
+      - 'scripts/build-web.sh'
+      - '.github/workflows/publish-web.yml'
+  workflow_dispatch:
+
+# Only the newest push matters: an older build still running is cancelled.
+concurrency:
+  group: publish-web
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.41.7
+          cache: true
+
+      - name: Install packages
+        working-directory: mobile
+        run: flutter pub get
+
+      - name: Test
+        working-directory: mobile
+        run: flutter test
+
+      - name: Build web app
+        run: bash scripts/build-web.sh "${GITHUB_SHA::7}-$(date -u +%Y%m%d%H%M%S)"
+
+      - name: Commit the published build
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add backend/public/app
+          if git diff --cached --quiet; then
+            echo "Web bundle unchanged."
+            exit 0
+          fi
+          git commit -m "build(web): publish web app for ${GITHUB_SHA::7}"
+          # main may have moved while building: replay on top of it.
+          for attempt in 1 2 3; do
+            git pull --rebase origin main && git push origin HEAD:main && exit 0
+            sleep 5
+          done
+          exit 1
