@@ -46,6 +46,9 @@ class SiteWebTest extends TestCase
         $response->assertSee('السبورة الاحترافية');
         $response->assertSee('عرض الشاشة');
         $response->assertSee('إشعارات فورية');
+        // Browser notifications need the site open; only the Android app gets them when closed.
+        $response->assertSee('ما دام الموقع مفتوحاً');
+        $response->assertDontSee('على الهاتف وفي المتصفح، حتى والتطبيق مغلق');
         $response->assertDontSee('الدفع بالبطاقة الذهبية لبريد الجزائر');
     }
 
