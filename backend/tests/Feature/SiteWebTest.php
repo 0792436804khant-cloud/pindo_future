@@ -40,6 +40,13 @@ class SiteWebTest extends TestCase
         $response->assertSee('Future Generation of Education DZ');
         $response->assertSee('/app/');
         $response->assertSee('BAC-2024-SITE-TEST');
+
+        // The live class modes shipped in the app are presented, and card payment is not promised.
+        $response->assertSee('id="live"', false);
+        $response->assertSee('السبورة الاحترافية');
+        $response->assertSee('عرض الشاشة');
+        $response->assertSee('إشعارات فورية');
+        $response->assertDontSee('الدفع بالبطاقة الذهبية لبريد الجزائر');
     }
 
     public function test_privacy_policy_page_renders(): void
