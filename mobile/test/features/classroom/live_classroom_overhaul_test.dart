@@ -227,18 +227,38 @@ void main() {
       expect(smart.screenShareParameters.dimensions.height, 2160);
       expect(smart.screenShareParameters.encoding?.maxFramerate, 15);
       expect(smart.screenShareParameters.encoding?.maxBitrate, 12000 * 1000);
-      expect(smart.screenShareSimulcastLayers.length, 3);
+      expect(smart.screenShareSimulcastLayers.length, 2);
 
       const full = LiveStreamQualityPreset.full4k;
       expect(full.cameraParameters.dimensions.width, 3840);
       expect(full.cameraParameters.dimensions.height, 2160);
       expect(full.cameraParameters.encoding?.maxBitrate, 15000 * 1000);
-      expect(full.cameraSimulcastLayers.length, 3);
+      expect(full.cameraSimulcastLayers.length, 2);
 
       final codec = resolveOptimalVideoCodecs(preferredOrder: const ['h265', 'av1', 'vp9', 'h264']);
       expect(codec.primaryCodec, 'h265');
       expect(codec.backupCodec, 'h264');
       expect(codec.hardwareAccelerated, isTrue);
+    });
+
+    test('every simulcast layer is lighter than the main video (no duplicate encodes)', () {
+      for (final preset in LiveStreamQualityPreset.values) {
+        for (final (main, layers, kind) in [
+          (preset.cameraParameters, preset.cameraSimulcastLayers, 'camera'),
+          (preset.screenShareParameters, preset.screenShareSimulcastLayers, 'screen'),
+        ]) {
+          final reason = '${preset.name} $kind';
+          expect(layers, isNotEmpty, reason: reason);
+          expect(layers.length, lessThanOrEqualTo(2), reason: reason);
+          for (var i = 0; i < layers.length; i++) {
+            expect(layers[i].dimensions.max(), lessThan(main.dimensions.max()), reason: '$reason layer $i');
+            expect(layers[i].encoding!.maxBitrate, lessThan(main.encoding!.maxBitrate), reason: '$reason layer $i');
+            if (i > 0) {
+              expect(layers[i].dimensions.max(), greaterThan(layers[i - 1].dimensions.max()), reason: '$reason order');
+            }
+          }
+        }
+      }
     });
 
     test('UploadSpeedTestResult auto-falls back from 4K when upload < 15 Mbps and probes endpoint', () async {
