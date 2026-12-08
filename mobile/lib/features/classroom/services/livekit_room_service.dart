@@ -11,6 +11,7 @@ import '../domain/entities/whiteboard_stroke_entity.dart';
 import 'codec_capability_helper.dart';
 import 'live_upload_speed_test.dart';
 import 'screen_capture_foreground_service.dart';
+import 'screen_capture_support.dart';
 import 'whiteboard_session.dart';
 
 enum ScreenShareErrorKind { cancelled, systemBlocked, unsupported, network, unknown }
@@ -926,9 +927,10 @@ class LiveKitRoomService extends ChangeNotifier {
 
   bool _screenShareBusy = false;
 
-  /// Browsers on phones/tablets have no getDisplayMedia: only the Android app or a computer can share.
-  static bool get isScreenShareSupported =>
-      !(kIsWeb && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS));
+  /// Browsers on phones/tablets have no getDisplayMedia: only the Android app or a computer can
+  /// share. Checked on the browser itself rather than guessed from the platform, so an iPad in
+  /// "desktop mode" is caught and a mobile browser that gains the feature just works.
+  static bool get isScreenShareSupported => !kIsWeb || browserCanCaptureScreen();
 
   static bool get _isAndroidApp => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
@@ -1007,8 +1009,9 @@ class LiveKitRoomService extends ChangeNotifier {
         debugPrint('Screen share attempt failed: $e');
         await _cleanupFailedScreenShare(stopService: false);
         final kind = classifyScreenShareError(e);
-        // The user closed the picker / denied: never re-open it on their behalf.
-        if (kind != ScreenShareErrorKind.unknown && kind != ScreenShareErrorKind.network) break;
+        // The user closed the picker / denied: never re-open it on their behalf. Anything else
+        // (e.g. Safari or Firefox refusing tab/system audio) falls back to the video-only capture.
+        if (kind == ScreenShareErrorKind.cancelled || kind == ScreenShareErrorKind.systemBlocked) break;
       }
     }
 

@@ -21,6 +21,8 @@ import '../widgets/raised_hands_dialog.dart';
 import '../widgets/recording_save_methods_modal.dart';
 import '../widgets/video_track_card.dart';
 import '../widgets/draggable_stage_thumbnail.dart';
+import '../widgets/screen_share_unavailable_dialog.dart';
+import '../../services/screen_capture_support.dart';
 
 class LiveClassroomScreen extends StatefulWidget {
   final String sessionId;
@@ -333,6 +335,15 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
   }
 
   Future<void> _handleToggleScreenShare(ClassroomController controller) async {
+    if (!controller.isScreenShareEnabled && !controller.isScreenShareSupported) {
+      // Phone and tablet browsers cannot capture the screen: explain and offer what works here.
+      await ScreenShareUnavailableDialog.show(
+        context,
+        device: screenShareDeviceFrom(browserUserAgent()),
+        onOpenWhiteboard: () => controller.setStageMode(ClassroomStageMode.whiteboard),
+      );
+      return;
+    }
     final err = await controller.toggleScreenShare();
     if (err != null && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
