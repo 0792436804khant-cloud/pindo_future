@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../../../../core/widgets/dark_filter_chip.dart';
 import 'package:pindo_future_mobile/core/utils/session_window_helper.dart';
 import 'package:pindo_future_mobile/core/widgets/glassmorphism.dart';
 import 'package:pindo_future_mobile/core/widgets/bento_card.dart';
@@ -671,24 +672,12 @@ class _StudentHomeTabState extends State<StudentHomeTab> {
               final isSelected = _selectedSearchChip == idx;
               return Padding(
                 padding: const EdgeInsets.only(left: 6),
-                child: FilterChip(
-                  label: Text(
-                    chips[idx],
-                    style: TextStyle(
-                      color: isSelected ? const Color(0xFF070B14) : Colors.white70,
-                      fontSize: 10.5,
-                      fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                    ),
-                  ),
+                child: DarkFilterChip(
+                  label: chips[idx],
                   selected: isSelected,
-                  onSelected: (_) => setState(() => _selectedSearchChip = idx),
-                  backgroundColor: Colors.white.withValues(alpha: 0.05),
-                  selectedColor: _brightCyan,
-                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                  side: BorderSide(
-                    color: isSelected ? _brightCyan : Colors.white.withValues(alpha: 0.10),
-                  ),
+                  accent: _brightCyan,
+                  fontSize: 11.5,
+                  onTap: () => setState(() => _selectedSearchChip = idx),
                 ),
               );
             }),
