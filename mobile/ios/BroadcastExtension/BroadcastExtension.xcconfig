@@ -1,0 +1,3 @@
+// Gives the extension the same version as the app (FLUTTER_BUILD_NAME / FLUTTER_BUILD_NUMBER),
+// which the App Store requires. Not based on the Pods configuration: the extension links no pods.
+#include "../Flutter/Generated.xcconfig"

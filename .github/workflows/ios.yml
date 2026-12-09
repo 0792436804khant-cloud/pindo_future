@@ -1,0 +1,124 @@
+# Builds the iPhone / iPad app on a Mac (GitHub's macOS runners), with the ReplayKit extension
+# that lets the teacher share the whole iPhone screen.
+#
+# Without Apple signing secrets it only checks that everything compiles (unsigned build).
+# Once these repository secrets exist it also signs the app and uploads it to TestFlight:
+#   APPLE_TEAM_ID                 10-character Team ID (developer.apple.com > Membership)
+#   APP_STORE_CONNECT_KEY_ID      App Store Connect API key id (Users and Access > Integrations)
+#   APP_STORE_CONNECT_ISSUER_ID   issuer id shown on the same page
+#   APP_STORE_CONNECT_KEY_P8      the whole content of the downloaded AuthKey_XXXX.p8 file
+# The key needs the Admin role so Xcode can create the certificates, the App Group and the
+# profiles for the app and its extension by itself.
+name: iOS app
+
+on:
+  push:
+    branches: [main, 'feat/ios-**']
+    paths:
+      - 'mobile/**'
+      - '.github/workflows/ios.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 75
+    env:
+      HAS_SIGNING: ${{ secrets.APPLE_TEAM_ID != '' && secrets.APP_STORE_CONNECT_KEY_ID != '' && secrets.APP_STORE_CONNECT_ISSUER_ID != '' && secrets.APP_STORE_CONNECT_KEY_P8 != '' }}
+      BUILD_NUMBER: ${{ github.run_number }}
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+
+      # The App Store only accepts apps built with a recent Xcode / iOS SDK.
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.41.7
+          cache: true
+
+      - name: Install packages
+        run: flutter pub get
+
+      - name: Add the screen sharing extension to the Xcode project
+        run: |
+          ruby -e "require 'xcodeproj'" 2>/dev/null || gem install xcodeproj --no-document
+          ruby ios/scripts/add_broadcast_extension.rb
+
+      - name: Build (unsigned)
+        run: flutter build ios --release --no-codesign --build-number="$BUILD_NUMBER"
+
+      - name: Check the extension is inside the app
+        run: |
+          APPEX=build/ios/iphoneos/Runner.app/PlugIns/BroadcastExtension.appex
+          test -d "$APPEX" || { echo "::error::BroadcastExtension.appex is missing from Runner.app"; exit 1; }
+          plutil -p "$APPEX/Info.plist" | grep -E 'CFBundleIdentifier|CFBundleShortVersionString|CFBundleVersion|NSExtensionPointIdentifier'
+          plutil -p build/ios/iphoneos/Runner.app/Info.plist | grep -E 'RTCAppGroupIdentifier|RTCScreenSharingExtension|CFBundleVersion'
+
+      # The project with the extension target, for whoever opens it on a Mac.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xcode-project-with-extension
+          path: mobile/ios/Runner.xcodeproj/project.pbxproj
+          retention-days: 14
+
+      - name: Sign and archive
+        if: env.HAS_SIGNING == 'true'
+        env:
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          KEY_P8: ${{ secrets.APP_STORE_CONNECT_KEY_P8 }}
+        run: |
+          set -o pipefail
+          KEY_PATH="$RUNNER_TEMP/AuthKey_$KEY_ID.p8"
+          printf '%s\n' "$KEY_P8" > "$KEY_PATH"
+          echo "KEY_PATH=$KEY_PATH" >> "$GITHUB_ENV"
+          xcodebuild -workspace ios/Runner.xcworkspace -scheme Runner -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath build/ios/Runner.xcarchive archive \
+            DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$KEY_PATH" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID" \
+            | tail -n 40
+
+      - name: Upload to TestFlight
+        if: env.HAS_SIGNING == 'true' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
+        env:
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+        run: |
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>$TEAM_ID</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict>
+          </plist>
+          EOF
+          xcodebuild -exportArchive -archivePath build/ios/Runner.xcarchive \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" -exportPath build/ios/export \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$KEY_PATH" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID"
+
+      - name: Remove the signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP"/AuthKey_*.p8
