@@ -241,6 +241,14 @@ void main() {
       expect(codec.hardwareAccelerated, isTrue);
     });
 
+    test('camera keeps its frame rate and the shared screen its sharpness under pressure', () {
+      final options = LiveKitRoomService().buildVideoPublishOptionsForTest();
+      // Unset = LiveKit's per-source default, not one setting for both.
+      expect(options.degradationPreference, isNull);
+      expect(getDefaultDegradationPreference(TrackSource.camera), DegradationPreference.maintainFramerate);
+      expect(getDefaultDegradationPreference(TrackSource.screenShareVideo), DegradationPreference.maintainResolution);
+    });
+
     test('every simulcast layer is lighter than the main video (no duplicate encodes)', () {
       for (final preset in LiveStreamQualityPreset.values) {
         for (final (main, layers, kind) in [

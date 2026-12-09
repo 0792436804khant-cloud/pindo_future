@@ -346,6 +346,10 @@ class LiveKitRoomService extends ChangeNotifier {
     );
   }
 
+  @visibleForTesting
+  VideoPublishOptions buildVideoPublishOptionsForTest([LiveStreamQualityPreset? preset]) =>
+      _buildVideoPublishOptions(preset);
+
   VideoPublishOptions _buildVideoPublishOptions([LiveStreamQualityPreset? preset]) {
     final p = preset ?? _qualityPreset;
     return VideoPublishOptions(
@@ -360,7 +364,9 @@ class LiveKitRoomService extends ChangeNotifier {
       screenShareEncoding: p.screenShareParameters.encoding,
       videoSimulcastLayers: p.cameraSimulcastLayers,
       screenShareSimulcastLayers: p.screenShareSimulcastLayers,
-      degradationPreference: DegradationPreference.balanced,
+      // Left unset on purpose: LiveKit then keeps the camera's frame rate under pressure (motion
+      // stays smooth, sharpness drops a little) and the shared screen's resolution (text stays
+      // readable). Forcing "balanced" made the teacher's camera drop frames and look choppy.
     );
   }
 
