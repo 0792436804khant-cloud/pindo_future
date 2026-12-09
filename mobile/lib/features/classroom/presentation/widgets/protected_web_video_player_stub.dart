@@ -8,6 +8,8 @@ class ProtectedVideoController extends ChangeNotifier {
   String? errorMessage;
   double positionSeconds = 0;
   double durationSeconds = 0;
+  double bufferedSeconds = 0;
+  bool isEnded = false;
   double playbackSpeed = 1.0;
 
   void Function()? _playFn;
@@ -38,6 +40,8 @@ class ProtectedVideoController extends ChangeNotifier {
     String? errMsg,
     double? position,
     double? duration,
+    double? buffered,
+    bool? ended,
     double? speed,
   }) {
     if (playing != null) isPlaying = playing;
@@ -47,6 +51,8 @@ class ProtectedVideoController extends ChangeNotifier {
     if (errMsg != null) errorMessage = errMsg;
     if (position != null) positionSeconds = position;
     if (duration != null) durationSeconds = duration;
+    if (buffered != null) bufferedSeconds = buffered;
+    if (ended != null) isEnded = ended;
     if (speed != null) playbackSpeed = speed;
     notifyListeners();
   }
@@ -54,7 +60,23 @@ class ProtectedVideoController extends ChangeNotifier {
   void play() => _playFn?.call();
   void pause() => _pauseFn?.call();
   void togglePlayPause() => isPlaying ? pause() : play();
-  void seekTo(double seconds) => _seekFn?.call(seconds);
+
+  void seekTo(double seconds) {
+    final target = durationSeconds > 0 ? seconds.clamp(0.0, durationSeconds) : seconds.clamp(0.0, double.infinity);
+    positionSeconds = target.toDouble();
+    if (isEnded && target < durationSeconds) isEnded = false;
+    _seekFn?.call(positionSeconds);
+    notifyListeners();
+  }
+
+  /// Jumps forwards (positive) or backwards (negative), staying inside the video.
+  void seekBy(double deltaSeconds) => seekTo(positionSeconds + deltaSeconds);
+
+  /// Starts again from the beginning once the video has ended.
+  void replay() {
+    seekTo(0);
+    play();
+  }
 
   void toggleMute() {
     final next = !isMuted;

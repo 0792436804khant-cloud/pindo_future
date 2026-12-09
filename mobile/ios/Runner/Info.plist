@@ -45,6 +45,13 @@
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Pindo Future saves captured educational photos and payment receipt confirmations to your photo library when requested.</string>
 
+	<!-- Screen sharing: the ReplayKit extension (ios/BroadcastExtension) sends the screen to the
+	     app through this shared App Group. -->
+	<key>RTCAppGroupIdentifier</key>
+	<string>group.com.pindofuture.pindoFutureMobile</string>
+	<key>RTCScreenSharingExtension</key>
+	<string>com.pindofuture.pindoFutureMobile.BroadcastExtension</string>
+
 	<!-- Background Audio Playback for Classroom Streaming -->
 	<key>UIBackgroundModes</key>
 	<array>

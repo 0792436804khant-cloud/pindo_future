@@ -61,21 +61,66 @@ class _ProtectedWebVideoPlayerState extends State<ProtectedWebVideoPlayer> {
         }).toJS,
       );
 
+      // Recordings made in the browser (MediaRecorder WebM) carry no duration, so the browser
+      // reports Infinity and the progress bar could not seek. Jumping far past the end makes it
+      // scan the file and learn the real duration; then go back to the start.
+      var measuringDuration = false;
+
+      double bufferedAhead() {
+        final ranges = video.buffered;
+        double end = 0;
+        for (var i = 0; i < ranges.length; i++) {
+          if (ranges.start(i) <= video.currentTime + 0.5) end = ranges.end(i);
+        }
+        return end;
+      }
+
       video.addEventListener(
         'loadedmetadata',
         ((web.Event _) {
           final dur = video.duration;
-          widget.controller?.updateState(
-            duration: dur.isFinite ? dur : 0,
-            buffering: false,
-            error: false,
-          );
+          if (!dur.isFinite) {
+            measuringDuration = true;
+            video.currentTime = 1e101;
+            return;
+          }
+          widget.controller?.updateState(duration: dur, buffering: false, error: false);
+        }).toJS,
+      );
+
+      video.addEventListener(
+        'durationchange',
+        ((web.Event _) {
+          final dur = video.duration;
+          if (!dur.isFinite) return;
+          if (measuringDuration) {
+            measuringDuration = false;
+            video.currentTime = 0;
+            if (widget.isPlaying) video.play().toDart.catchError((_) => null);
+          }
+          widget.controller?.updateState(duration: dur, buffering: false, error: false);
+        }).toJS,
+      );
+
+      video.addEventListener(
+        'progress',
+        ((web.Event _) {
+          if (!measuringDuration) widget.controller?.updateState(buffered: bufferedAhead());
+        }).toJS,
+      );
+
+      video.addEventListener(
+        'ended',
+        ((web.Event _) {
+          if (measuringDuration) return;
+          widget.controller?.updateState(playing: false, ended: true);
         }).toJS,
       );
 
       video.addEventListener(
         'timeupdate',
         ((web.Event _) {
+          if (measuringDuration) return;
           final pos = video.currentTime;
           final dur = video.duration;
           widget.controller?.updateState(
@@ -83,6 +128,7 @@ class _ProtectedWebVideoPlayerState extends State<ProtectedWebVideoPlayer> {
             duration: dur.isFinite ? dur : 0,
             playing: !video.paused && !video.ended,
             buffering: false,
+            buffered: bufferedAhead(),
           );
         }).toJS,
       );
@@ -90,7 +136,7 @@ class _ProtectedWebVideoPlayerState extends State<ProtectedWebVideoPlayer> {
       video.addEventListener(
         'play',
         ((web.Event _) {
-          widget.controller?.updateState(playing: true, buffering: false);
+          widget.controller?.updateState(playing: true, buffering: false, ended: false);
         }).toJS,
       );
 

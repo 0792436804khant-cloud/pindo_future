@@ -337,7 +337,9 @@ class LiveKitRoomService extends ChangeNotifier {
   ScreenShareCaptureOptions _buildScreenShareOptions([LiveStreamQualityPreset? preset]) {
     final p = preset ?? _qualityPreset;
     return ScreenShareCaptureOptions(
-      useiOSBroadcastExtension: false,
+      // iOS: capture the whole screen through the ReplayKit extension in ios/BroadcastExtension.
+      // LiveKit also uses these defaults when the teacher starts the broadcast from Control Center.
+      useiOSBroadcastExtension: true,
       captureScreenAudio: true,
       preferCurrentTab: false,
       selfBrowserSurface: 'exclude',
@@ -614,7 +616,10 @@ class LiveKitRoomService extends ChangeNotifier {
       ..on<LocalTrackPublishedEvent>((event) {
         if (event.publication.source == TrackSource.screenShareVideo) {
           _isScreenShareEnabled = true;
-          _currentStageMode = ClassroomStageMode.screenShare;
+          if (_currentStageMode != ClassroomStageMode.screenShare) {
+            // Also tells the students (needed on iOS, where sharing starts outside our button).
+            unawaited(setStageMode(ClassroomStageMode.screenShare));
+          }
         } else if (event.publication.source == TrackSource.camera) {
           _isCameraEnabled = true;
         } else if (event.publication.source == TrackSource.microphone) {
@@ -955,6 +960,7 @@ class LiveKitRoomService extends ChangeNotifier {
   static bool get isScreenShareSupported => !kIsWeb || browserCanCaptureScreen();
 
   static bool get _isAndroidApp => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+  static bool get _isIOSApp => !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
 
   /// Starts or stops sharing the teacher's screen. Returns an Arabic error for the user, or null.
   Future<String?> toggleScreenShare() async {
@@ -1000,6 +1006,19 @@ class LiveKitRoomService extends ChangeNotifier {
 
     // First try the selected quality (with tab/system audio on desktop browsers), then a lighter
     // 1080p video-only capture: some browsers reject audio or very large capture constraints.
+    if (_isIOSApp) {
+      // iOS shows Apple's "Start Broadcast" sheet and returns at once. Sharing really starts when
+      // the teacher taps it: LiveKit then publishes the track and LocalTrackPublishedEvent below
+      // switches the class to the shared screen. Cancelling the sheet simply changes nothing.
+      try {
+        await local.setScreenShareEnabled(true, screenShareCaptureOptions: _buildScreenShareOptions());
+      } catch (e) {
+        debugPrint('iOS broadcast picker failed: $e');
+        return screenShareErrorMessage(e);
+      }
+      return null;
+    }
+
     final attempts = <(ScreenShareCaptureOptions, bool)>[
       if (_isAndroidApp)
         (_buildScreenShareOptions(LiveStreamQualityPreset.highHd).copyWith(captureScreenAudio: false), false)

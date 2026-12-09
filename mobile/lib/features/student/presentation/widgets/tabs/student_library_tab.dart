@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../../../../../core/widgets/dark_filter_chip.dart';
 import 'package:pindo_future_mobile/core/network/api_client.dart';
 import 'package:pindo_future_mobile/features/auth/data/datasources/auth_local_datasource.dart';
 import 'package:pindo_future_mobile/features/library/data/datasources/library_remote_datasource.dart';
@@ -193,20 +194,11 @@ class _StudentLibraryTabState extends State<StudentLibraryTab> {
                   final isSelected = _selectedFilter == cat;
                   return Padding(
                     padding: const EdgeInsets.only(right: 8),
-                    child: ChoiceChip(
-                      label: Text(cat),
+                    child: DarkFilterChip(
+                      label: cat,
                       selected: isSelected,
-                      onSelected: (_) => setState(() => _selectedFilter = cat),
-                      selectedColor: _brightCyan,
-                      backgroundColor: Colors.white.withValues(alpha: 0.06),
-                      labelStyle: TextStyle(
-                        color: isSelected ? const Color(0xFF070B14) : Colors.white70,
-                        fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                        fontSize: 12,
-                      ),
-                      side: BorderSide(
-                        color: isSelected ? _brightCyan : Colors.white12,
-                      ),
+                      accent: _brightCyan,
+                      onTap: () => setState(() => _selectedFilter = cat),
                     ),
                   );
                 }).toList(),
