@@ -211,11 +211,13 @@ void main() {
         ),
       );
 
-      expect(find.text('درس الدوال الأسية'), findsOneWidget);
+      // Shown in the app bar and again above the description.
+      expect(find.text('درس الدوال الأسية'), findsWidgets);
       expect(find.text('23:45 / 90:00'), findsNothing);
-      expect(find.text('00:00 / 00:00'), findsOneWidget);
-      expect(find.text('1.0x'), findsOneWidget);
+      expect(find.text('0:00 / 0:00'), findsOneWidget);
+      expect(find.text('1x'), findsOneWidget);
       expect(find.byIcon(Icons.fullscreen_rounded), findsOneWidget);
+      expect(find.byKey(const ValueKey('player_progress')), findsOneWidget);
     });
 
     test('Smart 4K split configures 720p camera + 2160p@15fps screen share and ABR simulcast layers', () {

@@ -6,6 +6,7 @@ import '../../../../core/security/web_security_bridge.dart';
 import '../../../../core/widgets/glassmorphism.dart';
 import '../../../classroom/presentation/widgets/enhanced_dynamic_watermark.dart';
 import '../../../classroom/presentation/widgets/protected_web_video_player.dart';
+import '../widgets/recording_player_controls.dart';
 
 class ProtectedRecordingPlayerScreen extends StatefulWidget {
   final String title;
@@ -58,31 +59,23 @@ class _ProtectedRecordingPlayerScreenState extends State<ProtectedRecordingPlaye
         nextFull ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
       );
       await SystemChrome.setPreferredOrientations(
-        nextFull
-            ? [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]
-            : [DeviceOrientation.portraitUp],
+        nextFull ? [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight] : [DeviceOrientation.portraitUp],
       );
     }
   }
 
-  String _formatSeconds(double totalSec) {
-    final total = totalSec.isFinite ? totalSec.round().clamp(0, 86400) : 0;
-    final mins = (total ~/ 60).toString().padLeft(2, '0');
-    final secs = (total % 60).toString().padLeft(2, '0');
-    return '$mins:$secs';
+  void _togglePlayPause() {
+    setState(() => _isPlayingFallback = !_videoController.isPlaying);
+    _videoController.togglePlayPause();
   }
 
   Widget _buildVideoStage() {
     return ListenableBuilder(
       listenable: _videoController,
       builder: (context, _) {
-        final duration = _videoController.durationSeconds;
-        final pos = _videoController.positionSeconds.clamp(0.0, duration > 0 ? duration : 1.0);
-        final progress = duration > 0 ? (pos / duration).clamp(0.0, 1.0) : 0.0;
-
         return Stack(
           children: [
-            // 1. Real Protected HTML5 Video Surface (No native browser controls / no download button)
+            // 1. Protected HTML5 video surface (no native browser controls / no download button)
             Positioned.fill(
               child: ProtectedWebVideoPlayer(
                 streamUrl: widget.streamUrl,
@@ -95,7 +88,26 @@ class _ProtectedRecordingPlayerScreenState extends State<ProtectedRecordingPlaye
               ),
             ),
 
-            // 2. Buffering / Error indicator
+            // 2. Anti-piracy dynamic watermark
+            IgnorePointer(
+              child: EnhancedDynamicWatermark(
+                studentName: widget.watermarkText.isNotEmpty ? widget.watermarkText : 'طالب موثق',
+                studentId: 'DRM_${widget.watermarkText.hashCode.abs()}',
+                wilaya: 'الجزائر',
+              ),
+            ),
+
+            // 3. YouTube-style controls (no download / share / picture-in-picture / casting)
+            Positioned.fill(
+              child: RecordingPlayerControls(
+                controller: _videoController,
+                isFullScreen: _isFullScreen,
+                onToggleFullScreen: _toggleFullScreen,
+                onPlayPause: _togglePlayPause,
+              ),
+            ),
+
+            // 4. Buffering / error
             if (_videoController.hasError)
               Positioned.fill(
                 child: Container(
@@ -117,111 +129,9 @@ class _ProtectedRecordingPlayerScreenState extends State<ProtectedRecordingPlaye
                 ),
               )
             else if (_videoController.isBuffering)
-              const Center(
-                child: CircularProgressIndicator(color: Color(0xFF00E5FF)),
+              const IgnorePointer(
+                child: Center(child: CircularProgressIndicator(color: Color(0xFF00E5FF))),
               ),
-
-            // 3. Multi-Vector Anti-Piracy Enhanced Dynamic Watermark
-            IgnorePointer(
-              child: EnhancedDynamicWatermark(
-                studentName: widget.watermarkText.isNotEmpty ? widget.watermarkText : 'طالب موثق',
-                studentId: 'DRM_${widget.watermarkText.hashCode.abs()}',
-                wilaya: 'الجزائر',
-              ),
-            ),
-
-            // 4. Real Flutter DRM Player Controls Bar
-            Positioned(
-              bottom: 0,
-              left: 0,
-              right: 0,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.bottomCenter,
-                    end: Alignment.topCenter,
-                    colors: [
-                      Colors.black.withValues(alpha: 0.88),
-                      Colors.transparent,
-                    ],
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    IconButton(
-                      icon: Icon(
-                        _videoController.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                        color: Colors.white,
-                      ),
-                      onPressed: () {
-                        setState(() => _isPlayingFallback = !_videoController.isPlaying);
-                        _videoController.togglePlayPause();
-                      },
-                    ),
-                    Expanded(
-                      child: SliderTheme(
-                        data: SliderTheme.of(context).copyWith(
-                          thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
-                          overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
-                          trackHeight: 3,
-                          activeTrackColor: const Color(0xFF00E5FF),
-                          inactiveTrackColor: Colors.white.withValues(alpha: 0.25),
-                          thumbColor: const Color(0xFF00E5FF),
-                        ),
-                        child: Slider(
-                          value: progress,
-                          onChanged: duration > 0
-                              ? (val) => _videoController.seekTo(val * duration)
-                              : null,
-                        ),
-                      ),
-                    ),
-                    Text(
-                      '${_formatSeconds(_videoController.positionSeconds)} / ${_formatSeconds(duration)}',
-                      style: const TextStyle(color: Colors.white70, fontSize: 11),
-                    ),
-                    const SizedBox(width: 4),
-                    PopupMenuButton<double>(
-                      tooltip: 'سرعة التشغيل',
-                      color: const Color(0xFF0F172A),
-                      onSelected: (rate) => _videoController.setSpeed(rate),
-                      itemBuilder: (_) => [1.0, 1.25, 1.5, 2.0]
-                          .map(
-                            (r) => PopupMenuItem<double>(
-                              value: r,
-                              child: Text('${r}x', style: const TextStyle(color: Colors.white, fontSize: 12)),
-                            ),
-                          )
-                          .toList(),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                        child: Text(
-                          '${_videoController.playbackSpeed}x',
-                          style: const TextStyle(color: Color(0xFF00E5FF), fontSize: 11, fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                    ),
-                    IconButton(
-                      icon: Icon(
-                        _videoController.isMuted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
-                        color: Colors.white70,
-                        size: 19,
-                      ),
-                      onPressed: _videoController.toggleMute,
-                    ),
-                    IconButton(
-                      icon: Icon(
-                        _isFullScreen ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded,
-                        color: const Color(0xFF00E5FF),
-                        size: 21,
-                      ),
-                      onPressed: _toggleFullScreen,
-                    ),
-                  ],
-                ),
-              ),
-            ),
           ],
         );
       },
@@ -284,89 +194,105 @@ class _ProtectedRecordingPlayerScreenState extends State<ProtectedRecordingPlaye
           right: !_isFullScreen,
           child: _isFullScreen
               ? SizedBox.expand(child: _buildVideoStage())
-              : Column(
-                  children: [
-                    AspectRatio(
-                      aspectRatio: 16 / 9,
-                      child: _buildVideoStage(),
-                    ),
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.all(16.0),
-                        child: ListView(
-                          children: [
-                            GlassmorphicContainer(
-                              padding: const EdgeInsets.all(14),
-                              borderRadius: BorderRadius.circular(14),
-                              backgroundColor: const Color(0xFF1E1B4B).withValues(alpha: 0.25),
-                              borderColor: const Color(0xFF00E5FF).withValues(alpha: 0.35),
-                              child: Row(
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.all(8),
-                                    decoration: BoxDecoration(
-                                      shape: BoxShape.circle,
-                                      color: const Color(0xFF00E5FF).withValues(alpha: 0.15),
+              : LayoutBuilder(
+                  builder: (context, constraints) => Column(
+                    children: [
+                      // 16:9, but never taller than ~2/3 of the window: on a wide computer screen a
+                      // full-width 16:9 box was taller than the window and pushed the controls out of
+                      // sight. The video is letterboxed inside (object-fit: contain).
+                      Container(
+                        key: const ValueKey('recording_stage'),
+                        color: Colors.black,
+                        width: double.infinity,
+                        height: playerStageHeight(constraints.maxWidth, constraints.maxHeight),
+                        child: _buildVideoStage(),
+                      ),
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.all(16.0),
+                          child: ListView(
+                            children: [
+                              GlassmorphicContainer(
+                                padding: const EdgeInsets.all(14),
+                                borderRadius: BorderRadius.circular(14),
+                                backgroundColor: const Color(0xFF1E1B4B).withValues(alpha: 0.25),
+                                borderColor: const Color(0xFF00E5FF).withValues(alpha: 0.35),
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.all(8),
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: const Color(0xFF00E5FF).withValues(alpha: 0.15),
+                                      ),
+                                      child: const Icon(Icons.security_rounded, color: Color(0xFF00E5FF), size: 24),
                                     ),
-                                    child: const Icon(Icons.security_rounded, color: Color(0xFF00E5FF), size: 24),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        const Text(
-                                          'مشغل المكتبة المحمي ضد التحميل والتسريب 🛡️',
-                                          style: TextStyle(
-                                            color: Colors.white,
-                                            fontSize: 12.5,
-                                            fontWeight: FontWeight.bold,
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          const Text(
+                                            'مشغل المكتبة المحمي ضد التحميل والتسريب 🛡️',
+                                            style: TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 12.5,
+                                              fontWeight: FontWeight.bold,
+                                            ),
                                           ),
-                                        ),
-                                        const SizedBox(height: 3),
-                                        Text(
-                                          kIsWeb
-                                              ? 'تم تعطيل أزرار التحميل والمشاركة وAirPlay وتفعيل الحجب الفوري وبصمتك الرقمية (${widget.watermarkText}).'
-                                              : 'تم حظر لقطات الشاشة وتسجيل الفيديو عتادياً (FLAG_SECURE). الفيديو موسوم ببصمتك (${widget.watermarkText}).',
-                                          style: TextStyle(
-                                            color: Colors.white.withValues(alpha: 0.7),
-                                            fontSize: 10.5,
-                                            height: 1.35,
+                                          const SizedBox(height: 3),
+                                          Text(
+                                            kIsWeb
+                                                ? 'تم تعطيل أزرار التحميل والمشاركة وAirPlay وتفعيل الحجب الفوري وبصمتك الرقمية (${widget.watermarkText}).'
+                                                : 'تم حظر لقطات الشاشة وتسجيل الفيديو عتادياً (FLAG_SECURE). الفيديو موسوم ببصمتك (${widget.watermarkText}).',
+                                            style: TextStyle(
+                                              color: Colors.white.withValues(alpha: 0.7),
+                                              fontSize: 10.5,
+                                              height: 1.35,
+                                            ),
                                           ),
-                                        ),
-                                      ],
+                                        ],
+                                      ),
                                     ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(height: 18),
-                            Text(
-                              widget.title,
-                              style: const TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.bold,
-                                color: Colors.white,
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            if (widget.description != null && widget.description!.isNotEmpty)
-                              Text(
-                                widget.description!,
-                                style: TextStyle(
-                                  color: Colors.white.withValues(alpha: 0.7),
-                                  fontSize: 13,
-                                  height: 1.5,
+                                  ],
                                 ),
                               ),
-                          ],
+                              const SizedBox(height: 18),
+                              Text(
+                                widget.title,
+                                style: const TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.white,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              if (widget.description != null && widget.description!.isNotEmpty)
+                                Text(
+                                  widget.description!,
+                                  style: TextStyle(
+                                    color: Colors.white.withValues(alpha: 0.7),
+                                    fontSize: 13,
+                                    height: 1.5,
+                                  ),
+                                ),
+                            ],
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
         ),
       ),
     );
   }
+}
+
+/// Height of the video area outside full screen: 16:9 of the width, capped at 65% of the
+/// available height so the controls and the details below always stay visible.
+double playerStageHeight(double width, double availableHeight) {
+  final ideal = width * 9 / 16;
+  final cap = availableHeight * 0.65;
+  return ideal < cap ? ideal : cap;
 }
