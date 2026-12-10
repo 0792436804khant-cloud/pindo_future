@@ -1,5 +1,5 @@
 <x-filament-panels::page>
-    <link rel="stylesheet" href="{{ asset('control-assets/vendor/leaflet-1.9.4/leaflet.css') }}">
+    <link rel="stylesheet" href="{{ asset('control-assets/lib/leaflet-1.9.4/leaflet.css') }}">
     <style>
         .pf-map-wrap{display:grid;gap:1rem;grid-template-columns:1fr}
         @media(min-width:1200px){.pf-map-wrap{grid-template-columns:3fr 1fr}}
@@ -39,7 +39,7 @@
         </div>
     </div>
 
-    <script src="{{ asset('control-assets/vendor/leaflet-1.9.4/leaflet.js') }}"></script>
+    <script src="{{ asset('control-assets/lib/leaflet-1.9.4/leaflet.js') }}"></script>
     <script type="application/json" id="pf-map-data">@json($mapData)</script>
     <script src="{{ asset('control-assets/teacher-map.js') }}?v=1"></script>
 </x-filament-panels::page>
