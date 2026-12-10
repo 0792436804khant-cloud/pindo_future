@@ -17,7 +17,7 @@
             <div id="lk-grid" style="display:grid;gap:.75rem;grid-template-columns:repeat(auto-fill,minmax(320px,1fr))"></div>
             <p id="lk-empty" style="font-size:.875rem;color:#6b7280">بانتظار الفيديو...</p>
 
-            <script src="{{ asset('control-assets/vendor/livekit-client-2.26.3.umd.js') }}"></script>
+            <script src="{{ asset('control-assets/lib/livekit-client-2.26.3.umd.js') }}"></script>
             <script type="application/json" id="lk-conn">@json($connection)</script>
             <script src="{{ asset('control-assets/live-monitor.js') }}?v=1"></script>
         @endif
