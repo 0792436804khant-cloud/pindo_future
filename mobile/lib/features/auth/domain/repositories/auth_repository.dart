@@ -1,10 +1,12 @@
 import '../entities/user.dart';
 
 abstract class AuthRepository {
-  /// Authenticate user credentials and store session token
+  /// Authenticate user credentials and store session token. Admin accounts with two-step
+  /// verification need [twoFactorCode]; without it a [TwoFactorRequiredFailure] is thrown.
   Future<User> login({
     required String email,
     required String password,
+    String? twoFactorCode,
   });
 
   /// Register a new user with role and generate session token

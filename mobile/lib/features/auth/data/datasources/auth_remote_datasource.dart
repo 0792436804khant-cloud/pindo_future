@@ -6,7 +6,14 @@ abstract class AuthRemoteDataSource {
   Future<Map<String, dynamic>> login({
     required String email,
     required String password,
+    String? twoFactorCode,
   });
+
+  /// Trades a one-time support code (from the control center) for a read-only token.
+  Future<Map<String, dynamic>> exchangeImpersonation(String code);
+
+  /// Ends a read-only support session started from the control center.
+  Future<void> endImpersonation(String token);
 
   Future<Map<String, dynamic>> register({
     required String name,
@@ -38,6 +45,7 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
   Future<Map<String, dynamic>> login({
     required String email,
     required String password,
+    String? twoFactorCode,
   }) async {
     final response = await apiClient.post(
       ApiConstants.loginEndpoint,
@@ -45,10 +53,26 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
         'email': email,
         'password': password,
         'device_name': 'Flutter Mobile App',
+        if (twoFactorCode != null && twoFactorCode.trim().isNotEmpty) 'two_factor_code': twoFactorCode.trim(),
       },
     );
 
     return response as Map<String, dynamic>;
+  }
+
+  @override
+  Future<Map<String, dynamic>> exchangeImpersonation(String code) async {
+    final response = await apiClient.post(
+      ApiConstants.impersonationExchangeEndpoint,
+      body: {'code': code},
+    );
+
+    return response as Map<String, dynamic>;
+  }
+
+  @override
+  Future<void> endImpersonation(String token) async {
+    await apiClient.post(ApiConstants.impersonationEndEndpoint, body: const {}, token: token);
   }
 
   @override

@@ -151,6 +151,22 @@ class StudyCohort extends Model
         return $count;
     }
 
+    /** Commission on live sessions: the panel setting, or the historical 15%. */
+    public static function liveFeeRate(): float
+    {
+        $rate = app(\App\Services\Admin\PlatformSettings::class)->float('commission.live_rate');
+
+        return ($rate >= 0 && $rate < 1) ? $rate : self::LIVE_PLATFORM_FEE_RATE;
+    }
+
+    /** Commission on the digital library: the panel setting, or the historical 10%. */
+    public static function libraryFeeRate(): float
+    {
+        $rate = app(\App\Services\Admin\PlatformSettings::class)->float('commission.library_rate');
+
+        return ($rate >= 0 && $rate < 1) ? $rate : self::LIBRARY_PLATFORM_FEE_RATE;
+    }
+
     /**
      * Resolve authoritative package pricing & platform/teacher split breakdown for a cohort.
      * - live_only: 15% platform fee on live price / 85% teacher
@@ -167,7 +183,7 @@ class StudyCohort extends Model
             $gross = $livePrice;
             $liveGross = $gross;
             $libraryGross = 0.0;
-            $liveFee = round($gross * self::LIVE_PLATFORM_FEE_RATE, 2);
+            $liveFee = round($gross * self::liveFeeRate(), 2);
             $libraryFee = 0.0;
             $liveAccess = true;
             $libraryAccess = false;
@@ -176,7 +192,7 @@ class StudyCohort extends Model
             $liveGross = 0.0;
             $libraryGross = $gross;
             $liveFee = 0.0;
-            $libraryFee = round($gross * self::LIBRARY_PLATFORM_FEE_RATE, 2);
+            $libraryFee = round($gross * self::libraryFeeRate(), 2);
             $liveAccess = false;
             $libraryAccess = true;
         } else {
@@ -184,8 +200,8 @@ class StudyCohort extends Model
             $gross = $bundlePrice > 0 ? $bundlePrice : ($livePrice + $libPrice);
             $liveGross = $livePrice;
             $libraryGross = $libPrice;
-            $liveFee = round($livePrice * self::LIVE_PLATFORM_FEE_RATE, 2);
-            $libraryFee = round($libPrice * self::LIBRARY_PLATFORM_FEE_RATE, 2);
+            $liveFee = round($livePrice * self::liveFeeRate(), 2);
+            $libraryFee = round($libPrice * self::libraryFeeRate(), 2);
             $liveAccess = true;
             $libraryAccess = $this->include_library;
         }

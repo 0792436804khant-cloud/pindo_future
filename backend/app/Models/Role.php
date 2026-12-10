@@ -16,6 +16,9 @@ class Role extends Model
     public const STUDENT = 'student';
     public const PARENT = 'parent';
 
+    /** Account type of administrative staff; their powers come from staff roles (is_staff). */
+    public const STAFF = 'staff';
+
     public const ALL_ROLES = [
         self::ADMIN,
         self::TEACHER,
@@ -33,7 +36,19 @@ class Role extends Model
         'name',
         'label',
         'description',
+        'is_staff',
+        'requires_scope',
     ];
+
+    protected $casts = [
+        'is_staff' => 'boolean',
+        'requires_scope' => 'boolean',
+    ];
+
+    public function scopeStaff(\Illuminate\Database\Eloquent\Builder $query): \Illuminate\Database\Eloquent\Builder
+    {
+        return $query->where('is_staff', true);
+    }
 
     /**
      * Users associated with this role.

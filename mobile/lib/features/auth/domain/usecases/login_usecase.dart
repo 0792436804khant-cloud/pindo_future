@@ -9,7 +9,8 @@ class LoginUseCase {
   Future<User> call({
     required String email,
     required String password,
+    String? twoFactorCode,
   }) async {
-    return await repository.login(email: email, password: password);
+    return await repository.login(email: email, password: password, twoFactorCode: twoFactorCode);
   }
 }

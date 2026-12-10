@@ -11,6 +11,8 @@ use App\Models\StudyCohort;
 use App\Models\TeacherEarning;
 use App\Models\TeacherPayout;
 use App\Models\User;
+use App\Services\Admin\PayoutReviewService;
+use App\Services\Admin\ReceiptReviewService;
 use App\Services\CacheManagerService;
 use App\Services\TeacherPayoutService;
 use Illuminate\Http\JsonResponse;
@@ -131,18 +133,20 @@ class AdminDashboardController extends Controller
     }
 
     /**
-     * Approve and mark payout as completed.
+     * Approve a payout (two different staff members above the dual-approval threshold).
      */
     public function approvePayout(int $id, Request $request): JsonResponse
     {
         $payout = TeacherPayout::findOrFail($id);
-        $payoutService = app(TeacherPayoutService::class);
-        $updated = $payoutService->approve($payout, $request->input('admin_notes'));
+        $result = app(PayoutReviewService::class)->approve($payout, $request->user(), $request->input('admin_notes'));
 
         return response()->json([
             'status' => 'success',
-            'message' => 'تم تأكيد تحويل المستحقات وإتمام عملية السحب بنجاح',
-            'data' => $payoutService->formatPayout($updated),
+            'message' => $result['status'] === 'awaiting_second'
+                ? 'تم تسجيل الموافقة الأولى. هذا المبلغ يحتاج موافقة ثانية من شخص آخر قبل التحويل.'
+                : 'تم تأكيد تحويل المستحقات وإتمام عملية السحب بنجاح',
+            'approval_stage' => $result['status'],
+            'data' => app(TeacherPayoutService::class)->formatPayout($result['payout']),
         ]);
     }
 
@@ -151,14 +155,15 @@ class AdminDashboardController extends Controller
      */
     public function rejectPayout(int $id, Request $request): JsonResponse
     {
+        $request->validate(['reason' => ['nullable', 'string', 'max:500']]);
         $payout = TeacherPayout::findOrFail($id);
-        $payoutService = app(TeacherPayoutService::class);
-        $updated = $payoutService->reject($payout, (string) $request->input('reason', ''));
+        $reason = trim((string) $request->input('reason', '')) ?: 'يرجى التحقق من رقم الحساب أو اسم البنك وإعادة المحاولة.';
+        $updated = app(PayoutReviewService::class)->reject($payout, $reason, $request->user());
 
         return response()->json([
             'status' => 'success',
             'message' => 'تم رفض طلب السحب وإرجاع الرصيد إلى حساب الأستاذ',
-            'data' => $payoutService->formatPayout($updated),
+            'data' => app(TeacherPayoutService::class)->formatPayout($updated),
         ]);
     }
 
@@ -184,135 +189,31 @@ class AdminDashboardController extends Controller
     }
 
     /**
-     * Admin approves a student's payment receipt, activates cohort access + session quota,
-     * and credits teacher's available earnings.
+     * Approve a student's payment receipt: activates cohort access + session quota and credits
+     * the teacher's earnings (once, even with concurrent clicks).
      */
     public function approveReceipt(int $id, Request $request): JsonResponse
     {
-        $order = Order::with(['cohort', 'user'])->findOrFail($id);
+        $order = Order::findOrFail($id);
+        $result = app(ReceiptReviewService::class)->approve($order, $request->user());
 
-        if ($order->status === Order::STATUS_COMPLETED) {
+        if ($result['status'] === 'already') {
             return response()->json([
                 'status' => 'notice',
                 'message' => 'تم تفعيل هذا الوصل مسبقاً.',
-                'data' => $this->formatPendingReceipt($order),
+                'data' => $this->formatPendingReceipt($result['order']),
             ]);
         }
-
-        $cohort = $order->cohort;
-        if (! $cohort) {
-            return response()->json([
-                'status' => 'error',
-                'message' => 'الفوج المرتبط بهذا الطلب غير موجود.',
-            ], 422);
-        }
-
-        $pricing = $cohort->resolvePackagePricing($order->package_type ?? StudyCohort::PACKAGE_FULL_BUNDLE);
-
-        $alreadyApproved = false;
-
-        DB::transaction(function () use ($order, $cohort, $pricing, &$alreadyApproved) {
-            // Row lock: two concurrent approvals must not double-credit quota or earnings.
-            $lockedStatus = Order::whereKey($order->id)->lockForUpdate()->value('status');
-            if ($lockedStatus === Order::STATUS_COMPLETED) {
-                $alreadyApproved = true;
-
-                return;
-            }
-
-            $order->update([
-                'status' => Order::STATUS_COMPLETED,
-                'paid_at' => now(),
-                'subscription_ends_at' => now()->addDays(30),
-                'rejection_reason' => null,
-            ]);
-
-            $includedQuota = max(1, (int) ($cohort->included_sessions_count ?? 8));
-            $member = CohortMember::firstOrNew([
-                'cohort_id' => $cohort->id,
-                'student_id' => $order->user_id,
-            ]);
-
-            $isRenewal = (bool) ($order->payment_metadata['is_renewal'] ?? false)
-                || ($member->exists && $member->status === 'active');
-
-            $member->status = 'active';
-            $member->package_type = $pricing['package_type'];
-            $member->price_paid_dzd = $pricing['gross_amount'];
-            $member->live_access = $isRenewal ? ($member->live_access || $pricing['live_access']) : $pricing['live_access'];
-            $member->library_access = $isRenewal ? ($member->library_access || $pricing['library_access']) : $pricing['library_access'];
-            $member->sessions_quota = $isRenewal
-                ? ((int) ($member->sessions_quota ?? 0) + $includedQuota)
-                : $includedQuota;
-            $member->sessions_attended = $member->sessions_attended ?? 0;
-            $member->joined_at = $member->joined_at ?? now();
-            $member->ends_at = now()->addDays(30);
-            $member->save();
-
-            $cohort->recalculateEnrolledCount();
-
-            TeacherEarning::firstOrCreate(
-                ['order_id' => $order->id],
-                [
-                    'teacher_id' => $cohort->teacher_id,
-                    'cohort_id' => $cohort->id,
-                    'package_type' => $pricing['package_type'],
-                    'live_gross_amount' => $pricing['live_gross_amount'],
-                    'library_gross_amount' => $pricing['library_gross_amount'],
-                    'live_platform_fee' => $pricing['live_platform_fee'],
-                    'library_platform_fee' => $pricing['library_platform_fee'],
-                    'gross_amount' => $pricing['gross_amount'],
-                    'platform_fee' => $pricing['platform_fee'],
-                    'net_amount' => $pricing['teacher_net_amount'],
-                    'status' => TeacherEarning::STATUS_AVAILABLE,
-                ]
-            );
-
-            AppNotification::create([
-                'user_id' => $order->user_id,
-                'type' => 'subscription_approved',
-                'title' => 'تم تأكيد اشتراكك وتفعيل حصصك ✅',
-                'body' => "تمت مصادقة الإدارة على وصل الدفع لـ {$cohort->name}. رصيدك الآن {$member->sessions_quota} حصص.",
-                'data' => [
-                    'cohort_id' => $cohort->id,
-                    'order_id' => $order->id,
-                ],
-            ]);
-
-            if ($cohort->teacher_id) {
-                AppNotification::create([
-                    'user_id' => $cohort->teacher_id,
-                    'type' => 'new_enrollment',
-                    'title' => 'اشتراك مؤكد جديد في فوجك 🎓',
-                    'body' => "اعتمدت الإدارة اشتراك {$order->user?->name} في {$cohort->name} (+{$pricing['teacher_net_amount']} دج).",
-                    'data' => [
-                        'cohort_id' => $cohort->id,
-                        'order_id' => $order->id,
-                    ],
-                ]);
-            }
-        });
-
-        if ($alreadyApproved) {
-            return response()->json([
-                'status' => 'notice',
-                'message' => 'تم تفعيل هذا الوصل مسبقاً.',
-                'data' => $this->formatPendingReceipt($order->fresh(['user', 'cohort.teacher'])),
-            ]);
-        }
-
-        Cache::forget("teacher:dashboard:{$cohort->teacher_id}");
-        Cache::forget("student:dashboard:{$order->user_id}");
 
         return response()->json([
             'status' => 'success',
             'message' => 'تم التحقق من الوصل وتفعيل اشتراك التلميذ واحتساب مستحقات الأستاذ بنجاح.',
-            'data' => $this->formatPendingReceipt($order->fresh(['user', 'cohort.teacher'])),
+            'data' => $this->formatPendingReceipt($result['order']),
         ]);
     }
 
     /**
-     * Admin rejects a student's payment receipt with an explicit reason.
+     * Reject a student's payment receipt with an explicit reason.
      */
     public function rejectReceipt(int $id, Request $request): JsonResponse
     {
@@ -320,38 +221,14 @@ class AdminDashboardController extends Controller
             'reason' => ['nullable', 'string', 'max:500'],
         ]);
 
-        $order = Order::with('cohort')->findOrFail($id);
+        $order = Order::findOrFail($id);
         $reason = trim((string) ($validated['reason'] ?? '')) ?: 'الوصل غير واضح أو المبلغ غير مطابق.';
-
-        $order->update([
-            'status' => Order::STATUS_FAILED,
-            'rejection_reason' => $reason,
-        ]);
-
-        if ($order->cohort_id) {
-            CohortMember::where('cohort_id', $order->cohort_id)
-                ->where('student_id', $order->user_id)
-                ->where('status', 'pending')
-                ->update(['status' => 'rejected']);
-        }
-
-        AppNotification::create([
-            'user_id' => $order->user_id,
-            'type' => 'subscription_rejected',
-            'title' => 'تم رفض وصل الدفع ❌',
-            'body' => "السبب: {$reason}. يرجى إعادة رفع وصل واضح وصحيح.",
-            'data' => [
-                'cohort_id' => $order->cohort_id,
-                'order_id' => $order->id,
-            ],
-        ]);
-
-        Cache::forget("student:dashboard:{$order->user_id}");
+        $updated = app(ReceiptReviewService::class)->reject($order, $reason, $request->user());
 
         return response()->json([
             'status' => 'success',
             'message' => 'تم رفض الوصل وإشعار التلميذ بالسبب.',
-            'data' => $this->formatPendingReceipt($order->fresh(['user', 'cohort.teacher'])),
+            'data' => $this->formatPendingReceipt($updated),
         ]);
     }
 

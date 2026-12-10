@@ -15,7 +15,7 @@ class _FakeAuthRepository implements AuthRepository {
   UserRole? lastRegisteredRole;
 
   @override
-  Future<User> login({required String email, required String password}) async {
+  Future<User> login({required String email, required String password, String? twoFactorCode}) async {
     return User(
       id: 1,
       name: 'Demo',

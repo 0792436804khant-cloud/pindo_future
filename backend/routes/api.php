@@ -53,8 +53,19 @@ Route::prefix('auth')->group(function () {
         Route::get('/me', [AuthController::class, 'me'])->name('api.v1.auth.me');
         Route::post('/logout', [AuthController::class, 'logout'])->name('api.v1.auth.logout');
         Route::delete('/account', [AuthController::class, 'deleteAccount'])->name('api.v1.auth.account.delete');
+        Route::post('/impersonation/end', [\App\Http\Controllers\Api\ImpersonationController::class, 'end'])->name('api.v1.auth.impersonation.end');
     });
+
+    // Admin "view as user" (read-only, 15 minutes): one-time code from the control center.
+    Route::post('/impersonation/exchange', [\App\Http\Controllers\Api\ImpersonationController::class, 'exchange'])
+        ->middleware('throttle:10,1')
+        ->name('api.v1.auth.impersonation.exchange');
 });
+
+// LiveKit server webhooks (signed with the LiveKit API secret) for the Live Ops center.
+Route::post('/webhooks/livekit', \App\Http\Controllers\Api\Webhooks\LiveKitWebhookController::class)
+    ->middleware('throttle:600,1')
+    ->name('api.v1.webhooks.livekit');
 
 // Apple App Store Guideline 1.2 UGC Safety & Moderation
 Route::middleware('auth:sanctum')->prefix('compliance')->group(function () {
@@ -257,17 +268,17 @@ Route::middleware('auth:sanctum')->prefix('sessions/{sessionId}/whiteboard')->gr
 
 // Admin Control Panel (Protected: auth:sanctum + admin)
 Route::middleware(['auth:sanctum', 'admin'])->prefix('admin')->group(function () {
-    Route::get('/dashboard', [\App\Http\Controllers\Api\Admin\AdminDashboardController::class, 'index'])->name('api.v1.admin.dashboard');
-    Route::get('/telemetry', [\App\Http\Controllers\Api\Admin\AdminDashboardController::class, 'telemetry'])->name('api.v1.admin.telemetry');
-    Route::get('/teachers/verifications', [TeacherVerificationAdminController::class, 'index'])->name('api.v1.admin.teachers.verifications');
-    Route::post('/teachers/{id}/verify', [TeacherVerificationAdminController::class, 'approve'])->name('api.v1.admin.teachers.verify');
-    Route::post('/teachers/{id}/reject', [TeacherVerificationAdminController::class, 'reject'])->name('api.v1.admin.teachers.reject');
-    Route::get('/payouts', [\App\Http\Controllers\Api\Admin\AdminDashboardController::class, 'payouts'])->name('api.v1.admin.payouts.index');
-    Route::post('/payouts/{id}/approve', [\App\Http\Controllers\Api\Admin\AdminDashboardController::class, 'approvePayout'])->name('api.v1.admin.payouts.approve');
-    Route::post('/payouts/{id}/reject', [\App\Http\Controllers\Api\Admin\AdminDashboardController::class, 'rejectPayout'])->name('api.v1.admin.payouts.reject');
-    Route::get('/receipts', [\App\Http\Controllers\Api\Admin\AdminDashboardController::class, 'receipts'])->name('api.v1.admin.receipts.index');
-    Route::post('/receipts/{id}/approve', [\App\Http\Controllers\Api\Admin\AdminDashboardController::class, 'approveReceipt'])->name('api.v1.admin.receipts.approve');
-    Route::post('/receipts/{id}/reject', [\App\Http\Controllers\Api\Admin\AdminDashboardController::class, 'rejectReceipt'])->name('api.v1.admin.receipts.reject');
+    Route::get('/dashboard', [\App\Http\Controllers\Api\Admin\AdminDashboardController::class, 'index'])->name('api.v1.admin.dashboard')->middleware('admin.can:dashboard.view');
+    Route::get('/telemetry', [\App\Http\Controllers\Api\Admin\AdminDashboardController::class, 'telemetry'])->name('api.v1.admin.telemetry')->middleware('admin.can:dashboard.view');
+    Route::get('/teachers/verifications', [TeacherVerificationAdminController::class, 'index'])->name('api.v1.admin.teachers.verifications')->middleware('admin.can:teachers.view');
+    Route::post('/teachers/{id}/verify', [TeacherVerificationAdminController::class, 'approve'])->name('api.v1.admin.teachers.verify')->middleware('admin.can:teachers.approve');
+    Route::post('/teachers/{id}/reject', [TeacherVerificationAdminController::class, 'reject'])->name('api.v1.admin.teachers.reject')->middleware('admin.can:teachers.approve');
+    Route::get('/payouts', [\App\Http\Controllers\Api\Admin\AdminDashboardController::class, 'payouts'])->name('api.v1.admin.payouts.index')->middleware('admin.can:payouts.view');
+    Route::post('/payouts/{id}/approve', [\App\Http\Controllers\Api\Admin\AdminDashboardController::class, 'approvePayout'])->name('api.v1.admin.payouts.approve')->middleware('admin.can:payouts.approve');
+    Route::post('/payouts/{id}/reject', [\App\Http\Controllers\Api\Admin\AdminDashboardController::class, 'rejectPayout'])->name('api.v1.admin.payouts.reject')->middleware('admin.can:payouts.approve');
+    Route::get('/receipts', [\App\Http\Controllers\Api\Admin\AdminDashboardController::class, 'receipts'])->name('api.v1.admin.receipts.index')->middleware('admin.can:receipts.view');
+    Route::post('/receipts/{id}/approve', [\App\Http\Controllers\Api\Admin\AdminDashboardController::class, 'approveReceipt'])->name('api.v1.admin.receipts.approve')->middleware('admin.can:receipts.approve');
+    Route::post('/receipts/{id}/reject', [\App\Http\Controllers\Api\Admin\AdminDashboardController::class, 'rejectReceipt'])->name('api.v1.admin.receipts.reject')->middleware('admin.can:receipts.approve');
 });
 
 // Real-Time Notification & Live Class Alerts Engine (Protected: auth:sanctum)

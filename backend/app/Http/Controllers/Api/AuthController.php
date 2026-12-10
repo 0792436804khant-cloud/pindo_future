@@ -138,6 +138,44 @@ class AuthController extends Controller
             ], 422);
         }
 
+        if ($user->isSuspended()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'تم تجميد هذا الحساب من طرف إدارة المنصة. تواصل مع الدعم لمعرفة التفاصيل.',
+                'account_suspended' => true,
+            ], 403);
+        }
+
+        if ($user->isStaff()) {
+            // Staff accounts work only in the web control center (two-factor, audit, scopes).
+            return response()->json([
+                'status' => 'error',
+                'message' => 'حسابات فريق الإدارة تدخل من مركز التحكم على الويب: ' . url('/control'),
+            ], 403);
+        }
+
+        if ($user->isSuperAdmin() && $user->hasTwoFactorEnabled()) {
+            $code = (string) $request->input('two_factor_code', '');
+            if ($code === '') {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'أدخل رمز التحقق بخطوتين من تطبيق المصادقة.',
+                    'two_factor_required' => true,
+                    'errors' => ['two_factor_code' => ['أدخل رمز التحقق بخطوتين.']],
+                ], 422);
+            }
+            if (! app(\App\Services\Admin\TwoFactorService::class)->check($user, $code)) {
+                RateLimiter::hit($throttleKey, 900);
+
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'رمز التحقق غير صحيح.',
+                    'two_factor_required' => true,
+                    'errors' => ['two_factor_code' => ['رمز التحقق غير صحيح.']],
+                ], 422);
+            }
+        }
+
         RateLimiter::clear($throttleKey);
 
         $deviceName = $validated['device_name'] ?? 'Flutter Mobile Client';

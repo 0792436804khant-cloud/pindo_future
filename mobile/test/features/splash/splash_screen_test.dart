@@ -15,7 +15,7 @@ class _FakeAuthRepository implements AuthRepository {
   Future<User?> getCurrentUser() async => null;
 
   @override
-  Future<User> login({required String email, required String password}) async => throw UnimplementedError();
+  Future<User> login({required String email, required String password, String? twoFactorCode}) async => throw UnimplementedError();
 
   @override
   Future<void> logout() async {}

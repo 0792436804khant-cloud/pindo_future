@@ -28,6 +28,8 @@ class ApiConstants {
   static const String registerEndpoint = '/auth/register';
   static const String loginEndpoint = '/auth/login';
   static const String logoutEndpoint = '/auth/logout';
+  static const String impersonationExchangeEndpoint = '/auth/impersonation/exchange';
+  static const String impersonationEndEndpoint = '/auth/impersonation/end';
   static const String meEndpoint = '/auth/me';
   static const String deleteAccountEndpoint = '/auth/account';
 

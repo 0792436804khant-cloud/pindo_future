@@ -166,8 +166,52 @@ enum StudentPlaybackQuality {
       };
 }
 
+/// A notice the platform administration pushed into the class from the control center.
+class AdminRoomMessage {
+  final int id;
+  final String text;
+  final bool critical;
+
+  const AdminRoomMessage({required this.id, required this.text, required this.critical});
+}
+
 class LiveKitRoomService extends ChangeNotifier {
+  /// LiveKit data topic used by the control center (sent by the server, never by a participant).
+  static const String adminMessageTopic = 'admin_message';
+
   Room? _room;
+  AdminRoomMessage? _adminMessage;
+  int _adminMessageSeq = 0;
+
+  /// The latest message from the administration, until dismissed.
+  AdminRoomMessage? get adminMessage => _adminMessage;
+
+  void dismissAdminMessage() {
+    if (_adminMessage == null) return;
+    _adminMessage = null;
+    notifyListeners();
+  }
+
+  /// Accepts an administration notice. Returns false for anything a participant sent.
+  @visibleForTesting
+  bool handleAdminData(List<int> bytes, {required bool fromServer}) {
+    if (!fromServer) return false;
+    try {
+      final data = jsonDecode(utf8.decode(bytes));
+      if (data is! Map) return false;
+      final text = (data['text'] ?? '').toString().trim();
+      if (text.isEmpty) return false;
+      _adminMessage = AdminRoomMessage(
+        id: ++_adminMessageSeq,
+        text: text.length > 300 ? text.substring(0, 300) : text,
+        critical: data['severity'] == 'critical',
+      );
+      notifyListeners();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
   EventsListener<RoomEvent>? _listener;
   bool _isDisposed = false;
 
@@ -695,6 +739,11 @@ class LiveKitRoomService extends ChangeNotifier {
         notifyListeners();
       })
       ..on<DataReceivedEvent>((event) {
+        if (event.topic == adminMessageTopic) {
+          // Only the LiveKit server (no participant) may speak for the administration.
+          handleAdminData(event.data, fromServer: event.participant == null);
+          return;
+        }
         try {
           final jsonString = utf8.decode(event.data);
           final data = jsonDecode(jsonString) as Map<String, dynamic>;

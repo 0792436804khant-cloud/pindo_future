@@ -1,7 +1,7 @@
 /// Constants representing the Algerian National Education & Higher Education (MESRS) System
-/// Covering 58 Wilayas, Primary/Middle/Secondary Cycles, and Complete University Specialties & Modules.
+/// Covering 69 Wilayas, Primary/Middle/Secondary Cycles, and Complete University Specialties & Modules.
 class AlgerianEducationConstants {
-  /// The 58 Algerian Wilayas
+  /// The 69 Algerian Wilayas (Law 26-06 of 4 April 2026 added 59-69)
   static const Map<int, String> wilayas = {
     1: '01 - أدرار (Adrar)',
     2: '02 - الشلف (Chlef)',
@@ -61,6 +61,17 @@ class AlgerianEducationConstants {
     56: '56 - جانت (Djanet)',
     57: '57 - المغير (El M\'Ghair)',
     58: '58 - المنيعة (El Meniaa)',
+    59: '59 - آفلو (Aflou)',
+    60: '60 - بريكة (Barika)',
+    61: '61 - القنطرة (El Kantara)',
+    62: '62 - بئر العاتر (Bir El Ater)',
+    63: '63 - العريشة (El Aricha)',
+    64: '64 - قصر الشلالة (Ksar Chellala)',
+    65: '65 - عين وسارة (Aïn Oussera)',
+    66: '66 - مسعد (Messaad)',
+    67: '67 - قصر البخاري (Ksar El Boukhari)',
+    68: '68 - بوسعادة (Bou Saâda)',
+    69: '69 - الأبيض سيدي الشيخ (El Abiodh Sidi Cheikh)',
   };
 
   /// Full Academic Levels (All Algerian School & University Years)

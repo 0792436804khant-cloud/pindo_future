@@ -109,5 +109,9 @@ class ProductionSeeder extends Seeder
 
         // 5. Seed Real National BEM/BAC Exam Bank
         $this->call(ExamBankSeeder::class);
+
+        // 6. Admin control center: permissions, default staff roles, communes for the map.
+        $this->call(AdminAccessSeeder::class);
+        $this->call(CommuneSeeder::class);
     }
 }

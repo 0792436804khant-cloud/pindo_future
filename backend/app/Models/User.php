@@ -2,6 +2,11 @@
 
 namespace App\Models;
 
+use Filament\Auth\MultiFactor\App\Contracts\HasAppAuthentication;
+use Filament\Auth\MultiFactor\App\Contracts\HasAppAuthenticationRecovery;
+use Filament\Models\Contracts\FilamentUser;
+use Filament\Models\Contracts\HasName;
+
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
@@ -10,7 +15,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\HasApiTokens;
 
-class User extends Authenticatable
+class User extends Authenticatable implements FilamentUser, HasAppAuthentication, HasAppAuthenticationRecovery, HasName
 {
     use HasApiTokens, HasFactory, Notifiable;
 
@@ -40,6 +45,7 @@ class User extends Authenticatable
         'verified_at',
         'national_id_or_diploma',
         'diploma_preview_url',
+        'commune_id',
     ];
 
     /**
@@ -50,6 +56,8 @@ class User extends Authenticatable
     protected $hidden = [
         'password',
         'remember_token',
+        'two_factor_secret',
+        'two_factor_recovery_codes',
     ];
 
     /**
@@ -68,6 +76,12 @@ class User extends Authenticatable
             'wilaya' => 'integer',
             'is_verified' => 'boolean',
             'verified_at' => 'datetime',
+            'suspended_at' => 'datetime',
+            'last_active_at' => 'datetime',
+            'two_factor_secret' => 'encrypted',
+            'two_factor_recovery_codes' => 'encrypted:array',
+            'two_factor_confirmed_at' => 'datetime',
+            'commune_id' => 'integer',
         ];
     }
 
@@ -364,5 +378,165 @@ class User extends Authenticatable
         $this->save();
 
         $this->roles()->syncWithoutDetaching([$roleModel->id]);
+    }
+
+    /* ---------------------------------------------------------------------------------------
+     | Admin control center: super admin, staff accounts, permissions, scope, two-factor.
+     * ------------------------------------------------------------------------------------- */
+
+    /** The platform owner (users.role = admin): every permission, including the super-only ones. */
+    public function isSuperAdmin(): bool
+    {
+        return $this->role === Role::ADMIN;
+    }
+
+    /** A staff account (users.role = staff) whose powers come only from its staff roles. */
+    public function isStaff(): bool
+    {
+        return $this->role === Role::STAFF;
+    }
+
+    public function isSuspended(): bool
+    {
+        return $this->suspended_at !== null;
+    }
+
+    /** Can open the admin panel at all (what it can do there depends on permissions). */
+    public function canAccessAdmin(): bool
+    {
+        if ($this->isSuspended()) {
+            return false;
+        }
+
+        return $this->isSuperAdmin() || ($this->isStaff() && $this->adminPermissionNames() !== []);
+    }
+
+    public function staffRoles(): BelongsToMany
+    {
+        return $this->belongsToMany(Role::class, 'role_user')->where('roles.is_staff', true);
+    }
+
+    public function staffScope(): \Illuminate\Database\Eloquent\Relations\HasOne
+    {
+        return $this->hasOne(StaffScope::class);
+    }
+
+    public function commune(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(Commune::class);
+    }
+
+    public function adminNotes(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(AdminUserNote::class)->latest();
+    }
+
+    /** @var list<string>|null */
+    private ?array $adminPermissionCache = null;
+
+    /**
+     * Administrative permissions this account holds. Super admin: all of them. Staff: the union of
+     * its staff roles, never a super-only one even if a role row was tampered with.
+     *
+     * @return list<string>
+     */
+    public function adminPermissionNames(): array
+    {
+        if ($this->adminPermissionCache !== null) {
+            return $this->adminPermissionCache;
+        }
+        if ($this->isSuperAdmin()) {
+            return $this->adminPermissionCache = array_keys(\App\Support\Admin\AdminAccessCatalog::PERMISSIONS);
+        }
+        if (! $this->isStaff() || $this->isSuspended()) {
+            return $this->adminPermissionCache = [];
+        }
+
+        $names = $this->staffRoles()->with('permissions:id,name')->get()
+            ->flatMap(fn (Role $role) => $role->permissions->pluck('name'))
+            ->unique()
+            ->reject(fn (string $name) => \App\Support\Admin\AdminAccessCatalog::isSuperOnly($name))
+            ->values()
+            ->all();
+
+        return $this->adminPermissionCache = $names;
+    }
+
+    public function hasAdminPermission(string $permission): bool
+    {
+        return in_array($permission, $this->adminPermissionNames(), true);
+    }
+
+    public function forgetAdminPermissions(): void
+    {
+        $this->adminPermissionCache = null;
+        $this->unsetRelation('staffRoles');
+    }
+
+    /** Wilayas this account is limited to, or null when it sees every wilaya. */
+    public function scopedWilayas(): ?array
+    {
+        if ($this->isSuperAdmin()) {
+            return null;
+        }
+
+        return $this->staffScope?->wilayaCodes();
+    }
+
+    /** Academic levels this account is limited to, or null when it sees every level. */
+    public function scopedLevels(): ?array
+    {
+        if ($this->isSuperAdmin()) {
+            return null;
+        }
+
+        return $this->staffScope?->levels();
+    }
+
+    public function hasTwoFactorEnabled(): bool
+    {
+        return filled($this->two_factor_secret) && $this->two_factor_confirmed_at !== null;
+    }
+
+    /* Filament: panel access + app (TOTP) two-factor authentication stored in our columns. */
+
+    public function canAccessPanel(\Filament\Panel $panel): bool
+    {
+        return $this->canAccessAdmin();
+    }
+
+    public function getFilamentName(): string
+    {
+        return (string) $this->name;
+    }
+
+    public function getAppAuthenticationSecret(): ?string
+    {
+        return $this->two_factor_secret;
+    }
+
+    public function saveAppAuthenticationSecret(#[\SensitiveParameter] ?string $secret): void
+    {
+        $this->forceFill([
+            'two_factor_secret' => $secret,
+            'two_factor_confirmed_at' => $secret ? now() : null,
+        ])->save();
+    }
+
+    public function getAppAuthenticationHolderName(): string
+    {
+        return (string) ($this->email ?: $this->phone ?: $this->name);
+    }
+
+    /** @return array<string>|null */
+    public function getAppAuthenticationRecoveryCodes(): ?array
+    {
+        return $this->two_factor_recovery_codes;
+    }
+
+    /** @param array<string>|null $codes */
+    public function saveAppAuthenticationRecoveryCodes(#[\SensitiveParameter] ?array $codes): void
+    {
+        $this->forceFill(['two_factor_recovery_codes' => $codes])->save();
     }
 }
