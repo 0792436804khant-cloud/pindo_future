@@ -6,6 +6,7 @@ import 'core/update/app_update_overlay.dart';
 import 'core/update/app_update_service.dart';
 import 'features/auth/data/datasources/auth_local_datasource.dart';
 import 'features/auth/data/datasources/auth_remote_datasource.dart';
+import 'features/auth/data/impersonation_service.dart';
 import 'features/auth/data/repositories/auth_repository_impl.dart';
 import 'features/auth/domain/entities/user.dart';
 import 'features/auth/domain/usecases/delete_account_usecase.dart';
@@ -19,6 +20,7 @@ import 'features/auth/presentation/screens/dashboards/parent_dashboard_screen.da
 import 'features/auth/presentation/screens/dashboards/student_dashboard_screen.dart';
 import 'features/auth/presentation/screens/dashboards/teacher_dashboard_screen.dart';
 import 'features/auth/presentation/screens/login_screen.dart';
+import 'features/auth/presentation/widgets/impersonation_banner.dart';
 import 'features/notifications/presentation/widgets/notification_scope.dart';
 import 'features/splash/presentation/screens/splash_screen.dart';
 
@@ -40,10 +42,20 @@ void main() {
     getCurrentUserUseCase: GetCurrentUserUseCase(authRepository),
     logoutUseCase: LogoutUseCase(authRepository),
     deleteAccountUseCase: DeleteAccountUseCase(authRepository),
+    impersonationService: ImpersonationService(remote: remoteDataSource, local: localDataSource),
   );
 
-  // Check persisted session on boot
-  authController.checkAuthSession();
+  // A frozen account is signed out wherever the server notices it.
+  ApiClient.onAccountSuspended = authController.handleAccountSuspended;
+
+  // Support staff open `/app/?impersonate=CODE` from the control center (read-only, in memory);
+  // everyone else resumes their saved session.
+  final impersonationCode = Uri.base.queryParameters['impersonate'];
+  if (impersonationCode != null && impersonationCode.length == 48) {
+    authController.startImpersonation(impersonationCode);
+  } else {
+    authController.checkAuthSession();
+  }
 
   // Keep users on the latest version: web reloads into new builds, Android is offered new APKs.
   AppUpdateService.instance.start();
@@ -133,12 +145,16 @@ class _PindoFutureAppState extends State<PindoFutureApp> {
           dashboard = ParentDashboardScreen(user: user, authController: controller);
       }
       // One notification session per signed-in account (polling, push, live banner).
-      return NotificationScope(
+      final scoped = NotificationScope(
         key: ValueKey('notifications_${user.id}_${user.role.name}'),
         user: user,
         authController: controller,
         child: dashboard,
       );
+      final support = controller.impersonation;
+      if (support == null) return scoped;
+
+      return ImpersonationBanner(session: support, onExit: controller.endImpersonation, child: scoped);
     }
 
     // 3. Unauthenticated: Show Login Screen

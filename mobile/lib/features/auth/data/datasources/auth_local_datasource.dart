@@ -4,6 +4,13 @@ abstract class AuthLocalDataSource {
   Future<void> saveToken(String token);
   Future<String?> getToken();
   Future<void> deleteToken();
+
+  /// Uses [token] for this run of the app only, without touching the saved session
+  /// (read-only support sessions opened from the control center).
+  void useSessionOnlyToken(String token);
+
+  /// Forgets the session-only token; the saved session (if any) is used again.
+  void clearSessionOnlyToken();
 }
 
 class AuthLocalDataSourceImpl implements AuthLocalDataSource {
@@ -37,6 +44,16 @@ class AuthLocalDataSourceImpl implements AuthLocalDataSource {
     } catch (_) {
       return _inMemoryToken;
     }
+  }
+
+  @override
+  void useSessionOnlyToken(String token) {
+    _inMemoryToken = token;
+  }
+
+  @override
+  void clearSessionOnlyToken() {
+    _inMemoryToken = null;
   }
 
   @override

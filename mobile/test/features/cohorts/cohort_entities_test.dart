@@ -68,8 +68,8 @@ void main() {
       expect(fullCohort.formattedPrice, equals('مجاني'));
     });
 
-    test('AlgerianEducationConstants covers 58 Wilayas and BAC streams', () {
-      expect(AlgerianEducationConstants.wilayas.length, equals(58));
+    test('AlgerianEducationConstants covers 69 Wilayas and BAC streams', () {
+      expect(AlgerianEducationConstants.wilayas.length, equals(69));
       expect(AlgerianEducationConstants.wilayas[16], contains('الجزائر'));
       expect(AlgerianEducationConstants.wilayas[31], contains('وهران'));
       expect(AlgerianEducationConstants.wilayas[25], contains('قسنطينة'));

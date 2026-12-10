@@ -155,14 +155,64 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
 
   Future<void> _submitSignIn() async {
     if (!(_signInFormKey.currentState?.validate() ?? false)) return;
-    final success = await widget.authController.login(
+    var success = await widget.authController.login(
       email: _loginEmailController.text.trim(),
       password: _loginPasswordController.text,
     );
+    // Admin accounts protected by two-step verification: ask for the authenticator code.
+    while (!success && widget.authController.twoFactorRequired && mounted) {
+      final code = await _askTwoFactorCode(widget.authController.errorMessage);
+      if (code == null) break;
+      success = await widget.authController.login(
+        email: _loginEmailController.text.trim(),
+        password: _loginPasswordController.text,
+        twoFactorCode: code,
+      );
+    }
     // Hand the browser / password manager the email + password that really signed in, so it
     // saves them for this account (and never attaches the password to another saved account).
     // A failed attempt is discarded so a wrong password is never offered for saving.
     TextInput.finishAutofillContext(shouldSave: success);
+  }
+
+  Future<String?> _askTwoFactorCode(String? message) {
+    final controller = TextEditingController();
+    return showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: const Text('التحقق بخطوتين'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(message ?? 'أدخل الرمز المكوّن من 6 أرقام من تطبيق المصادقة.'),
+              const SizedBox(height: 12),
+              TextField(
+                key: const ValueKey('two_factor_code_field'),
+                controller: controller,
+                autofocus: true,
+                keyboardType: TextInputType.visiblePassword,
+                textAlign: TextAlign.center,
+                maxLength: 21,
+                autofillHints: const [AutofillHints.oneTimeCode],
+                decoration: const InputDecoration(hintText: '123456 أو رمز استرداد'),
+                onSubmitted: (v) => Navigator.of(context).pop(v.trim()),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('إلغاء')),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(controller.text.trim()),
+              child: const Text('تأكيد'),
+            ),
+          ],
+        ),
+      ),
+    ).whenComplete(controller.dispose);
   }
 
   void _submitRegister() async {

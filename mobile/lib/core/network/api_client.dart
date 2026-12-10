@@ -11,6 +11,9 @@ class ApiClient {
   final http.Client client;
   final String baseUrl;
 
+  /// Called when the server says the signed-in account was frozen by the administration.
+  static void Function(String message)? onAccountSuspended;
+
   ApiClient({
     http.Client? client,
     String? baseUrl,
@@ -462,6 +465,14 @@ class ApiClient {
         if (firstError is List && firstError.isNotEmpty) {
           message = firstError.first.toString();
         }
+      }
+    }
+
+    if (response.statusCode == 403 && decoded is Map && decoded['account_suspended'] == true) {
+      final hook = onAccountSuspended;
+      final isLogin = uri.path.endsWith(ApiConstants.loginEndpoint);
+      if (hook != null && !isLogin) {
+        scheduleMicrotask(() => hook(message));
       }
     }
 

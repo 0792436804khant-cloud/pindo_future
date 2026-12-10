@@ -105,9 +105,48 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
   /// Last publisher flag the protection shield was built with.
   bool _shieldBuiltForPublisher = false;
 
+  /// Id of the last administration notice shown, so each one appears once.
+  int _shownAdminMessageId = 0;
+  ScaffoldMessengerState? _bannerMessenger;
+
+  void _showAdminMessage(AdminRoomMessage message) {
+    _shownAdminMessageId = message.id;
+    final messenger = _bannerMessenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentMaterialBanner();
+    messenger.showMaterialBanner(
+      MaterialBanner(
+        backgroundColor: message.critical ? const Color(0xFFB91C1C) : const Color(0xFF1E3A8A),
+        leading: Icon(
+          message.critical ? Icons.warning_amber_rounded : Icons.campaign_outlined,
+          color: Colors.white,
+        ),
+        content: Directionality(
+          textDirection: TextDirection.rtl,
+          child: Text(
+            'رسالة من إدارة المنصة: ${message.text}',
+            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              messenger.hideCurrentMaterialBanner();
+              widget.controller.roomService.dismissAdminMessage();
+            },
+            child: const Text('حسناً', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _onClassroomStateChanged() {
     if (!mounted) return;
     final controller = widget.controller;
+    final notice = controller.roomService.adminMessage;
+    if (notice != null && notice.id != _shownAdminMessageId) {
+      _showAdminMessage(notice);
+    }
     if (controller.canPublish != _shieldBuiltForPublisher) {
       // The shield sits outside the ListenableBuilder: rebuild it when the role becomes known.
       setState(() => _shieldBuiltForPublisher = controller.canPublish);
@@ -243,6 +282,7 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
 
   @override
   void dispose() {
+    _bannerMessenger?.hideCurrentMaterialBanner();
     _releaseUpdateHold?.call();
     widget.controller.removeListener(_onClassroomStateChanged);
     _autoRecordRetryTimer?.cancel();

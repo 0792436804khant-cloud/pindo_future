@@ -20,7 +20,7 @@ class MockAuthRepository implements AuthRepository {
   bool deleteAccountCalled = false;
 
   @override
-  Future<User> login({required String email, required String password}) async {
+  Future<User> login({required String email, required String password, String? twoFactorCode}) async {
     return mockUser ??
         const User(
           id: 2,

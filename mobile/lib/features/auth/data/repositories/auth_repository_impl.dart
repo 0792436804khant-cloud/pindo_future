@@ -19,11 +19,13 @@ class AuthRepositoryImpl implements AuthRepository {
   Future<User> login({
     required String email,
     required String password,
+    String? twoFactorCode,
   }) async {
     try {
       final data = await remoteDataSource.login(
         email: email,
         password: password,
+        twoFactorCode: twoFactorCode,
       );
 
       final token = data['token'] as String;
@@ -35,7 +37,16 @@ class AuthRepositoryImpl implements AuthRepository {
     } on NetworkException catch (e) {
       throw NetworkFailure(e.message);
     } on ServerException catch (e) {
+      final body = e.data;
+      if (body is Map && body['two_factor_required'] == true) {
+        throw TwoFactorRequiredFailure(e.message);
+      }
+      if (body is Map && body['account_suspended'] == true) {
+        throw AccountSuspendedFailure(e.message);
+      }
       throw ServerFailure(e.message);
+    } on Failure {
+      rethrow;
     } catch (e) {
       throw ServerFailure('Authentication failed: $e');
     }
