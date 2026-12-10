@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Control\ExportController;
 use App\Http\Controllers\Web\AdminPanelController;
 use App\Http\Controllers\Web\SiteWebController;
 use Illuminate\Support\Facades\Route;
@@ -43,14 +44,20 @@ Route::prefix('admin')->group(function () {
 
         // Live Operations Real-Time Telemetry & Dispatch API (Polled every 3-5 seconds)
         Route::prefix('api')->group(function () {
-            Route::get('/telemetry', [AdminPanelController::class, 'telemetry'])->name('admin.api.telemetry');
-            Route::post('/teachers/{id}/approve', [AdminPanelController::class, 'approveTeacher'])->name('admin.api.teachers.approve');
-            Route::post('/teachers/{id}/reject', [AdminPanelController::class, 'rejectTeacher'])->name('admin.api.teachers.reject');
-            Route::post('/subscriptions/{id}/approve', [AdminPanelController::class, 'approveSubscription'])->name('admin.api.subscriptions.approve');
-            Route::post('/subscriptions/{id}/reject', [AdminPanelController::class, 'rejectSubscription'])->name('admin.api.subscriptions.reject');
-            Route::post('/payouts/{id}/approve', [AdminPanelController::class, 'approvePayout'])->name('admin.api.payouts.approve');
-            Route::post('/payouts/{id}/reject', [AdminPanelController::class, 'rejectPayout'])->name('admin.api.payouts.reject');
-            Route::post('/sessions/{id}/terminate', [AdminPanelController::class, 'terminateSession'])->name('admin.api.sessions.terminate');
+            Route::get('/telemetry', [AdminPanelController::class, 'telemetry'])->name('admin.api.telemetry')->middleware('admin.can:dashboard.view');
+            Route::post('/teachers/{id}/approve', [AdminPanelController::class, 'approveTeacher'])->name('admin.api.teachers.approve')->middleware('admin.can:teachers.approve');
+            Route::post('/teachers/{id}/reject', [AdminPanelController::class, 'rejectTeacher'])->name('admin.api.teachers.reject')->middleware('admin.can:teachers.approve');
+            Route::post('/subscriptions/{id}/approve', [AdminPanelController::class, 'approveSubscription'])->name('admin.api.subscriptions.approve')->middleware('admin.can:receipts.approve');
+            Route::post('/subscriptions/{id}/reject', [AdminPanelController::class, 'rejectSubscription'])->name('admin.api.subscriptions.reject')->middleware('admin.can:receipts.approve');
+            Route::post('/payouts/{id}/approve', [AdminPanelController::class, 'approvePayout'])->name('admin.api.payouts.approve')->middleware('admin.can:payouts.approve');
+            Route::post('/payouts/{id}/reject', [AdminPanelController::class, 'rejectPayout'])->name('admin.api.payouts.reject')->middleware('admin.can:payouts.approve');
+            Route::post('/sessions/{id}/terminate', [AdminPanelController::class, 'terminateSession'])->name('admin.api.sessions.terminate')->middleware('admin.can:live.terminate');
         });
     });
 });
+
+// Control center CSV exports (same session as the Filament panel at /control)
+Route::get('/control-exports/{type}', ExportController::class)
+    ->middleware([\App\Http\Middleware\Control\EnforceIdleTimeout::class, 'throttle:20,1'])
+    ->where('type', '[a-z]+')
+    ->name('control.exports');

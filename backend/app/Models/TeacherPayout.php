@@ -39,6 +39,7 @@ class TeacherPayout extends Model
         return [
             'amount' => 'decimal:2',
             'processed_at' => 'datetime',
+            'first_approved_at' => 'datetime',
         ];
     }
 

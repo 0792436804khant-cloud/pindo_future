@@ -24,9 +24,20 @@ return Application::configure(basePath: dirname(__DIR__))
             'admin.web' => \App\Http\Middleware\EnsureAdminWebSession::class,
             'teacher' => \App\Http\Middleware\EnsureUserIsTeacher::class,
             'parent' => \App\Http\Middleware\EnsureUserIsParent::class,
+            'admin.can' => \App\Http\Middleware\EnsureAdminPermission::class,
+        ]);
+        $middleware->appendToGroup('api', [
+            \App\Http\Middleware\EnsureAccountIsActive::class,
+            \App\Http\Middleware\BlockImpersonatedWrites::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions) {
+        // Refused administrative action (wrong state, out of scope, missing reason...): readable 4xx.
+        $exceptions->render(function (\App\Services\Admin\AdminActionException $e, \Illuminate\Http\Request $request) {
+            if ($request->expectsJson() || $request->is('api/*') || $request->is('admin/api/*')) {
+                return response()->json(['status' => 'error', 'message' => $e->getMessage()], $e->status);
+            }
+        });
         // Live streaming credentials missing/weak: fail closed with a clear 503 instead of a 500.
         $exceptions->render(function (\App\Services\Streaming\StreamingNotConfiguredException $e) {
             report($e);

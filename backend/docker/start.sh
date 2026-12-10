@@ -58,6 +58,7 @@ php artisan route:cache
 # Compile Blade views from the deployed templates (never from stale copies).
 php artisan view:clear
 php artisan view:cache
+php artisan filament:optimize || log "WARNING: filament:optimize failed (non-fatal)"
 
 # Background workers (restart automatically if they exit).
 # 1) Urgent: live-class alerts, push notifications, attendance. Never stuck behind a long video job.
@@ -75,6 +76,11 @@ done) &
 (while true; do
     sleep 60
     php artisan pindo:send-session-reminders >/dev/null 2>&1 || true
+done) &
+
+(while true; do
+    sleep 60
+    php artisan pindo:scan-live-alerts >/dev/null 2>&1 || true
 done) &
 
 (while true; do

@@ -59,7 +59,7 @@ class RegisterRequest extends FormRequest
                 'string',
                 'max:50',
             ],
-            'wilaya' => ['nullable', 'integer', 'min:1', 'max:58'],
+            'wilaya' => ['nullable', 'integer', 'min:1', 'max:69'],
             'academic_level' => ['nullable', 'string', 'max:100'],
             'stream' => ['nullable', 'string', 'max:180'],
             'device_name' => ['nullable', 'string', 'max:100'],

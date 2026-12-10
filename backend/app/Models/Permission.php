@@ -14,7 +14,11 @@ class Permission extends Model
         'name',
         'label',
         'description',
+        'group',
+        'is_super_only',
     ];
+
+    protected $casts = ['is_super_only' => 'boolean'];
 
     /**
      * Roles holding this permission.

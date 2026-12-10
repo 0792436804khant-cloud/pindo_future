@@ -2,25 +2,33 @@
 
 namespace Tests\Feature;
 
+use App\Filament\Pages\Auth\ControlLogin;
 use App\Models\Role;
 use App\Models\User;
+use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Livewire\Livewire;
+use Tests\Feature\Control\ControlTestHelpers;
 use Tests\TestCase;
 
+/** The old Blade admin pages now lead to the Filament control center; its JSON endpoints stay protected. */
 class AdminWebPanelSecurityTest extends TestCase
 {
+    use ControlTestHelpers;
     use RefreshDatabase;
 
     protected function setUp(): void
     {
         parent::setUp();
-        Role::firstOrCreate(['name' => Role::ADMIN], ['label' => 'Admin']);
-        Role::firstOrCreate(['name' => Role::STUDENT], ['label' => 'Student']);
+        $this->seedAccess();
+        Filament::setCurrentPanel(Filament::getPanel('control'));
     }
 
     public function test_unauthenticated_users_cannot_access_admin_dashboard_or_api(): void
     {
         $this->get('/admin/dashboard')->assertRedirect('/admin/login');
+        $this->get('/admin/login')->assertRedirect('/control/login');
+        $this->get('/control')->assertRedirect('/control/login');
         $this->getJson('/admin/api/telemetry')->assertStatus(401);
         $this->postJson('/admin/api/teachers/1/approve')->assertStatus(401);
         $this->postJson('/admin/api/subscriptions/1/approve')->assertStatus(401);
@@ -29,75 +37,67 @@ class AdminWebPanelSecurityTest extends TestCase
 
     public function test_student_cannot_access_admin_web_api(): void
     {
-        $student = User::create([
-            'name' => 'Student User',
-            'email' => 'student.sec@pindofuture.com',
-            'password' => bcrypt('StrongPass123!'),
-            'role' => Role::STUDENT,
-        ]);
+        $student = $this->makeUser(Role::STUDENT);
 
-        $this->actingAs($student, 'web')
-            ->getJson('/admin/api/telemetry')
-            ->assertStatus(401);
+        $this->actingAs($student, 'web')->getJson('/admin/api/telemetry')->assertStatus(401);
+        $this->assertSame(403, $this->actingAs($student, 'web')->get('/control')->status());
     }
 
-    public function test_admin_login_view_does_not_expose_hardcoded_credentials(): void
+    public function test_control_login_view_does_not_expose_credentials(): void
     {
-        $response = $this->get('/admin/login');
-        $response->assertStatus(200);
-        $response->assertDontSee('AdminPassword123!');
-        $response->assertDontSee('ملء بيانات الإدارة التجريبية');
+        $this->get('/control/login')
+            ->assertOk()
+            ->assertDontSee('AdminPassword123!')
+            ->assertDontSee('ملء بيانات الإدارة التجريبية');
     }
 
-    public function test_authenticated_admin_can_access_dashboard_and_telemetry(): void
+    public function test_authenticated_admin_reaches_the_control_center_and_telemetry(): void
     {
-        $admin = User::create([
-            'name' => 'Root Admin',
-            'email' => 'root.sec@pindofuture.com',
-            'password' => bcrypt('StrongPass123!'),
-            'role' => Role::ADMIN,
-        ]);
+        $admin = $this->superAdmin();
 
-        $this->actingAs($admin, 'web')
-            ->get('/admin/dashboard')
-            ->assertStatus(200);
-
-        $this->actingAs($admin, 'web')
-            ->getJson('/admin/api/telemetry')
-            ->assertStatus(200)
-            ->assertJsonPath('status', 'success');
+        $this->actingAs($admin, 'web')->get('/admin/dashboard')->assertRedirect('/control');
+        $this->actingAs($admin, 'web')->get('/control')->assertOk();
+        $this->actingAs($admin, 'web')->getJson('/admin/api/telemetry')->assertOk()->assertJsonPath('status', 'success');
     }
 
-    public function test_admin_web_login_locks_out_after_repeated_failures(): void
+    public function test_staff_web_api_needs_the_matching_permission(): void
     {
-        User::create([
-            'name' => 'Locked Admin',
-            'email' => 'locked.admin@pindofuture.com',
-            'password' => bcrypt('CorrectPass123!'),
-            'role' => Role::ADMIN,
-        ]);
+        $support = $this->staff(['support']);
 
-        for ($i = 0; $i < 5; $i++) {
-            $this->post('/admin/login', ['email' => 'locked.admin@pindofuture.com', 'password' => 'wrong-' . $i]);
+        $this->actingAs($support, 'web')->postJson('/admin/api/payouts/1/approve')->assertForbidden();
+    }
+
+    public function test_control_login_locks_out_after_repeated_failures(): void
+    {
+        $this->superAdmin(['email' => 'locked.admin@pindofuture.test']);
+
+        for ($i = 0; $i < ControlLogin::MAX_ATTEMPTS; $i++) {
+            Livewire::test(ControlLogin::class)
+                ->set('data.email', 'locked.admin@pindofuture.test')
+                ->set('data.password', 'wrong-' . $i)
+                ->call('authenticate')
+                ->assertHasErrors('data.email');
         }
 
         // Even the correct password is refused while locked out.
-        $this->post('/admin/login', ['email' => 'locked.admin@pindofuture.com', 'password' => 'CorrectPass123!'])
-            ->assertSessionHasErrors('email');
-        $this->assertGuest();
+        Livewire::test(ControlLogin::class)
+            ->set('data.email', 'locked.admin@pindofuture.test')
+            ->set('data.password', 'Secret-Pass-123')
+            ->call('authenticate')
+            ->assertHasErrors('data.email');
+        $this->assertGuest('web');
+        $this->assertSame(ControlLogin::MAX_ATTEMPTS, \App\Models\AdminAuditLog::where('action', 'security.login_failed')->count());
     }
 
-    public function test_non_admin_account_gets_generic_error_on_admin_login(): void
+    public function test_non_admin_account_cannot_sign_in_to_the_control_center(): void
     {
-        User::create([
-            'name' => 'Plain Student',
-            'email' => 'plain.student@pindofuture.com',
-            'password' => bcrypt('StudentPass123!'),
-            'role' => Role::STUDENT,
-        ]);
+        $this->makeUser(Role::STUDENT, ['email' => 'plain.student@pindofuture.test']);
 
-        $this->post('/admin/login', ['email' => 'plain.student@pindofuture.com', 'password' => 'StudentPass123!'])
-            ->assertSessionHasErrors(['email' => 'بيانات الدخول غير صحيحة']);
-        $this->assertGuest();
+        Livewire::test(ControlLogin::class)
+            ->set('data.email', 'plain.student@pindofuture.test')
+            ->set('data.password', 'Secret-Pass-123')
+            ->call('authenticate')
+            ->assertHasErrors('data.email');
+        $this->assertGuest('web');
     }
 }

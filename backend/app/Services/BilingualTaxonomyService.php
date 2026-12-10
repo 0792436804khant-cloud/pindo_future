@@ -5,7 +5,7 @@ namespace App\Services;
 class BilingualTaxonomyService
 {
     /**
-     * Complete Algerian 58 Wilayas mapping (Code => [Arabic, French]).
+     * Complete Algerian 69 Wilayas mapping (Code => [Arabic, French]).
      */
     public const WILAYAS = [
         1 => ['Adrar', 'أدرار'],
@@ -66,6 +66,18 @@ class BilingualTaxonomyService
         56 => ['Djanet', 'جانت'],
         57 => ['El M\'Ghair', 'المغير'],
         58 => ['El Meniaa', 'المنيعة'],
+        // Law 26-06 of 4 April 2026 (JO n° 25 of 5 April 2026): 11 new wilayas.
+        59 => ['Aflou', 'آفلو'],
+        60 => ['Barika', 'بريكة'],
+        61 => ['El Kantara', 'القنطرة'],
+        62 => ['Bir El Ater', 'بئر العاتر'],
+        63 => ['El Aricha', 'العريشة'],
+        64 => ['Ksar Chellala', 'قصر الشلالة'],
+        65 => ['Aïn Ouessara', 'عين وسارة'],
+        66 => ['Messaad', 'مسعد'],
+        67 => ['Ksar El Boukhari', 'قصر البخاري'],
+        68 => ['Bou Saâda', 'بوسعادة'],
+        69 => ['El Abiodh Sidi Cheikh', 'الأبيض سيدي الشيخ'],
     ];
 
     /**

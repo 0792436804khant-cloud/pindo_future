@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Services\Admin\TeacherReviewService;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -32,13 +33,8 @@ class TeacherVerificationAdminController extends Controller
      */
     public function approve(int $id, Request $request): JsonResponse
     {
-        $teacher = User::where('role', 'teacher')->findOrFail($id);
-
-        $teacher->update([
-            'is_verified' => true,
-            'verification_status' => 'verified',
-            'verified_at' => now(),
-        ]);
+        $service = app(TeacherReviewService::class);
+        $teacher = $service->approve($service->findTeacher($id), $request->user());
 
         return response()->json([
             'status' => 'success',
@@ -58,12 +54,10 @@ class TeacherVerificationAdminController extends Controller
      */
     public function reject(int $id, Request $request): JsonResponse
     {
-        $teacher = User::where('role', 'teacher')->findOrFail($id);
-
-        $teacher->update([
-            'is_verified' => false,
-            'verification_status' => 'rejected',
-        ]);
+        $request->validate(['reason' => ['nullable', 'string', 'max:500']]);
+        $service = app(TeacherReviewService::class);
+        $reason = trim((string) $request->input('reason', '')) ?: 'الوثائق المرفقة غير كافية أو غير واضحة.';
+        $teacher = $service->reject($service->findTeacher($id), $reason, $request->user());
 
         return response()->json([
             'status' => 'success',
