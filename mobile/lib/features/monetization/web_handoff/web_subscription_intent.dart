@@ -74,3 +74,12 @@ String reviewEtaPhrase(int hours) {
   if (h <= 10) return 'خلال $h ساعات';
   return 'خلال $h ساعة';
 }
+
+/// Path, remaining query and fragment of [uri] without the [name] parameter.
+String addressWithout(Uri uri, String name) {
+  final params = Map<String, String>.from(uri.queryParameters)..remove(name);
+  final query = params.isEmpty ? '' : '?${Uri(queryParameters: params).query}';
+  final fragment = uri.hasFragment ? '#${uri.fragment}' : '';
+
+  return '${uri.path}$query$fragment';
+}

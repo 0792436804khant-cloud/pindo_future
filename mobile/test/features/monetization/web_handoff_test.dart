@@ -87,6 +87,11 @@ void main() {
     expect(back.isQuickRenewal, isFalse);
   });
 
+  test('the one-time code is removed from the address, nothing else', () {
+    expect(addressWithout(Uri.parse('https://x.app/app/?handoff=abc'), 'handoff'), '/app/');
+    expect(addressWithout(Uri.parse('https://x.app/app/?handoff=abc&lang=ar#/home'), 'handoff'), '/app/?lang=ar#/home');
+  });
+
   test('the return link carries the review time and cohort', () {
     final uri = WebHandoffService.returnToAppUri(reviewEtaHours: 24, cohortId: 7);
     expect(uri.toString(), 'pindofuture://payment-submitted?eta=24&cohort=7');
