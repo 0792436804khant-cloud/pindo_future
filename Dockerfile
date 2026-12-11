@@ -2,7 +2,7 @@ FROM php:8.4-cli-alpine
 
 # Use official trusted extension installer to guarantee clean Alpine compilation
 COPY --from=mlocati/php-extension-installer /usr/bin/install-php-extensions /usr/local/bin/
-RUN install-php-extensions pdo_pgsql redis bcmath opcache zip pcntl
+RUN install-php-extensions pdo_pgsql redis bcmath opcache zip pcntl intl
 
 # Install system utilities
 RUN apk add --no-cache git curl unzip bash
