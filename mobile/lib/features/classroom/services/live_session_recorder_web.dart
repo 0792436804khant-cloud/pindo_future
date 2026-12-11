@@ -59,7 +59,11 @@ class LiveSessionRecorder {
   }
 
   /// Downscales a cloned live track (which may be a 1080p or 4K screen share) to 720p for the recording.
+  ///
+  /// Only the recorder's own copy is resized; the live stream keeps its full quality. Safari can
+  /// resize the shared camera/screen source for every copy, so there only the bitrate cap applies.
   Future<void> _capTo720p(web.MediaStreamTrack track) async {
+    if (_isWebKitSafari()) return;
     try {
       final constraints = <String, Object>{
         'width': {'max': RecordingLimits.maxWidth},
@@ -70,6 +74,11 @@ class LiveSessionRecorder {
     } catch (_) {
       // Some sources cannot be rescaled; the bitrate cap still keeps the file small.
     }
+  }
+
+  bool _isWebKitSafari() {
+    final ua = web.window.navigator.userAgent;
+    return ua.contains('Safari') && !ua.contains('Chrome') && !ua.contains('Chromium') && !ua.contains('Edg') && !ua.contains('Android');
   }
 
   web.MediaStreamTrack? _cloneJsTrack(dynamic livekitTrack) {
