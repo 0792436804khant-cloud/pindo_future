@@ -88,10 +88,17 @@ done) &
     php artisan pindo:expire-subscriptions >/dev/null 2>&1 || true
 done) &
 
-# The built-in server is single-threaded unless PHP_CLI_SERVER_WORKERS > 1 (requires --no-reload).
+# Filament formats numbers with intl; without it every table page answers 500.
+php -m | grep -qi '^intl$' || log "WARNING: the intl PHP extension is missing"
+
+# The built-in server is single-threaded unless PHP_CLI_SERVER_WORKERS > 1.
 # Without workers, one long video stream or upload would block every other request.
 export PHP_CLI_SERVER_WORKERS="${PHP_CLI_SERVER_WORKERS:-8}"
 
+# Run PHP's built-in server directly instead of `php artisan serve`: with workers, artisan serve
+# parses every stderr line for a date and crashes on multi-line output (an exception stack
+# trace), taking the whole site down. server.php is the hardened router artisan serve used.
 log "Serving on port ${PORT:-8080} with ${PHP_CLI_SERVER_WORKERS} workers"
+cd /var/www/public
 exec php -d upload_max_filesize=512M -d post_max_size=512M -d memory_limit=512M -d max_execution_time=300 \
-    artisan serve --host=0.0.0.0 --port="${PORT:-8080}" --no-reload
+    -S "0.0.0.0:${PORT:-8080}" /var/www/server.php
