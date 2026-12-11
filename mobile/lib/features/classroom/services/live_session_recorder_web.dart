@@ -58,6 +58,20 @@ class LiveSessionRecorder {
     }
   }
 
+  /// Downscales a cloned live track (which may be a 1080p or 4K screen share) to 720p for the recording.
+  Future<void> _capTo720p(web.MediaStreamTrack track) async {
+    try {
+      final constraints = <String, Object>{
+        'width': {'max': RecordingLimits.maxWidth},
+        'height': {'max': RecordingLimits.maxHeight},
+        'frameRate': {'max': RecordingLimits.maxFps},
+      }.jsify() as web.MediaTrackConstraints;
+      await track.applyConstraints(constraints).toDart;
+    } catch (_) {
+      // Some sources cannot be rescaled; the bitrate cap still keeps the file small.
+    }
+  }
+
   web.MediaStreamTrack? _cloneJsTrack(dynamic livekitTrack) {
     if (livekitTrack == null) return null;
     try {
@@ -89,11 +103,12 @@ class LiveSessionRecorder {
     _cleanupStreams();
     _chunks.clear();
 
-    final effectiveWidth = (targetWidth ?? 1280).clamp(640, 3840);
-    final effectiveHeight = (targetHeight ?? 720).clamp(360, 2160);
-    final effectiveFps = (targetFps ?? 30).clamp(10, 30);
-    final effectiveBps = (targetVideoBitsPerSecond ?? 2500000).clamp(600000, 14000000);
-    _activeQualityLabel = qualityLabel;
+    // Recordings are always stored at 720p / ~1 Mbps, whatever the live stream quality.
+    final effectiveWidth = RecordingLimits.width(targetWidth);
+    final effectiveHeight = RecordingLimits.height(targetHeight);
+    final effectiveFps = RecordingLimits.fps(targetFps);
+    final effectiveBps = RecordingLimits.bitrate(targetVideoBitsPerSecond);
+    _activeQualityLabel = RecordingLimits.label;
     _activeVideoBps = effectiveBps;
 
     final mediaDevices = web.window.navigator.mediaDevices;
@@ -127,6 +142,7 @@ class LiveSessionRecorder {
     if (combinedStream.getVideoTracks().toDart.isEmpty) {
       final clonedVideo = _cloneJsTrack(activeVideoTrack);
       if (clonedVideo != null) {
+        await _capTo720p(clonedVideo);
         _currentStreamVideoTrack = clonedVideo;
         _lastAttachedSourceTrackId = _extractJsTrackId(activeVideoTrack);
         combinedStream.addTrack(clonedVideo);
@@ -218,7 +234,7 @@ class LiveSessionRecorder {
         web.MediaRecorderOptions(
           mimeType: mimeType,
           videoBitsPerSecond: videoBitsPerSecond,
-          audioBitsPerSecond: 128000,
+          audioBitsPerSecond: RecordingLimits.audioBitsPerSecond,
         ),
       );
     } catch (_) {
@@ -242,6 +258,7 @@ class LiveSessionRecorder {
 
     final cloned = _cloneJsTrack(livekitVideoTrack);
     if (cloned == null) return;
+    unawaited(_capTo720p(cloned));
 
     try {
       final prev = _currentStreamVideoTrack;

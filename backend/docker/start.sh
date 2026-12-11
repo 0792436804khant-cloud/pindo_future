@@ -93,6 +93,8 @@ done) &
 (while true; do
     sleep 600
     php artisan pindo:backup-database --if-due || true
+    # Recording retention set in the control center (teachers are warned 7 days before; 0 = keep forever).
+    php artisan pindo:expire-old-recordings || true
     sleep 3000
 done) &
 

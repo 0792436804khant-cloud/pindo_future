@@ -28,6 +28,7 @@ class SessionRecording extends Model
         'file_size_bytes',
         'is_published',
         'views_count',
+        'retention_warned_at',
     ];
 
     public function isExternalUrl(): bool
@@ -43,6 +44,7 @@ class SessionRecording extends Model
             'duration_seconds' => 'integer',
             'views_count' => 'integer',
             'file_size_bytes' => 'integer',
+            'retention_warned_at' => 'datetime',
         ];
     }
 

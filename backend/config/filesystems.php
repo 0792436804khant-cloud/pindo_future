@@ -50,6 +50,10 @@ return [
             'url' => env('AWS_URL'),
             'endpoint' => env('AWS_ENDPOINT'),
             'use_path_style_endpoint' => env('AWS_USE_PATH_STYLE_ENDPOINT', false),
+            // S3-compatible providers (Hetzner Object Storage, R2, B2) reject the extra checksums the
+            // AWS SDK adds by default; send them only when an operation requires them.
+            'request_checksum_calculation' => 'when_required',
+            'response_checksum_validation' => 'when_required',
             'throw' => false,
         ],
 
