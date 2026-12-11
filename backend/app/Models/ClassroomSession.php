@@ -84,6 +84,12 @@ class ClassroomSession extends Model
             }
         });
 
+        // The session's recordings go by cascade; their video files must go too.
+        static::deleting(function (ClassroomSession $session) {
+            $cleanup = app(\App\Services\MediaCleanupService::class);
+            $cleanup->deleteAfterCommit($cleanup->filesOfSession($session));
+        });
+
         static::deleted(function (ClassroomSession $session) {
             app(\App\Services\NotificationService::class)->retireSessionNotifications($session->session_id);
         });
