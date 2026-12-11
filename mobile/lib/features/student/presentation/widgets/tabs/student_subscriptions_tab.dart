@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:pindo_future_mobile/features/monetization/web_handoff/web_handoff_service.dart';
 import 'package:pindo_future_mobile/features/student/data/models/student_dashboard_model.dart';
 import 'package:pindo_future_mobile/features/monetization/services/subscription_payment_service.dart';
 import 'package:pindo_future_mobile/features/monetization/domain/entities/subscription_payment_receipt.dart';
@@ -94,14 +95,16 @@ class StudentSubscriptionsTab extends StatelessWidget {
                   borderRadius: BorderRadius.circular(14),
                   border: Border.all(color: _brightCyan.withValues(alpha: 0.25)),
                 ),
-                child: const Row(
+                child: Row(
                   children: [
-                    Icon(Icons.lightbulb_outline, color: _brightCyan, size: 20),
-                    SizedBox(width: 10),
+                    const Icon(Icons.lightbulb_outline, color: _brightCyan, size: 20),
+                    const SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        'تجديد الاشتراك يقوم بتجديد باقتك الحالية مباشرة. لتغيير نوع الباقة (من حصص فقط إلى حصص ومكتبة)، اضغط على "دفع الاشتراك / تغيير الباقة".',
-                        style: TextStyle(color: Colors.white70, fontSize: 11, height: 1.35),
+                        WebHandoffService.joinsOnWeb
+                            ? '«واصل معنا» يجدد باقتك الحالية. لتغيير نوع الباقة (من حصص فقط إلى حصص ومكتبة)، اضغط على «انضم معنا / غيّر باقتك».'
+                            : 'تجديد الاشتراك يقوم بتجديد باقتك الحالية مباشرة. لتغيير نوع الباقة (من حصص فقط إلى حصص ومكتبة)، اضغط على "دفع الاشتراك / تغيير الباقة".',
+                        style: const TextStyle(color: Colors.white70, fontSize: 11, height: 1.35),
                       ),
                     ),
                   ],
@@ -351,9 +354,9 @@ class StudentSubscriptionsTab extends StatelessWidget {
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                   ),
                   icon: const Icon(Icons.credit_card_outlined, size: 15, color: _brightCyan),
-                  label: const Text(
-                    'دفع الاشتراك / تغيير الباقة',
-                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                  label: Text(
+                    WebHandoffService.joinsOnWeb ? 'انضم معنا / غيّر باقتك' : 'دفع الاشتراك / تغيير الباقة',
+                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
                   ),
                 ),
               ),
@@ -381,9 +384,9 @@ class StudentSubscriptionsTab extends StatelessWidget {
                     elevation: 3,
                   ),
                   icon: const Icon(Icons.bolt, size: 16),
-                  label: const Text(
-                    'تجديد الاشتراك ⚡',
-                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                  label: Text(
+                    WebHandoffService.joinsOnWeb ? 'واصل معنا ⚡' : 'تجديد الاشتراك ⚡',
+                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
                   ),
                 ),
               ),

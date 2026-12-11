@@ -21,6 +21,10 @@ import 'features/auth/presentation/screens/dashboards/student_dashboard_screen.d
 import 'features/auth/presentation/screens/dashboards/teacher_dashboard_screen.dart';
 import 'features/auth/presentation/screens/login_screen.dart';
 import 'features/auth/presentation/widgets/impersonation_banner.dart';
+import 'features/monetization/web_handoff/browser_address.dart';
+import 'features/monetization/web_handoff/join_on_web_flow.dart';
+import 'features/monetization/web_handoff/pending_subscription_launcher.dart';
+import 'features/monetization/web_handoff/web_handoff_service.dart';
 import 'features/notifications/presentation/widgets/notification_scope.dart';
 import 'features/splash/presentation/screens/splash_screen.dart';
 
@@ -49,13 +53,21 @@ void main() {
   ApiClient.onAccountSuspended = authController.handleAccountSuspended;
 
   // Support staff open `/app/?impersonate=CODE` from the control center (read-only, in memory);
+  // the Google Play app opens `/app/?handoff=CODE` to finish a subscription on the website;
   // everyone else resumes their saved session.
   final impersonationCode = Uri.base.queryParameters['impersonate'];
+  final handoffCode = Uri.base.queryParameters[WebHandoffService.queryParameter];
   if (impersonationCode != null && impersonationCode.length == 48) {
     authController.startImpersonation(impersonationCode);
+  } else if (handoffCode != null && handoffCode.length == 48) {
+    removeQueryParameterFromAddressBar(WebHandoffService.queryParameter);
+    authController.signInWithHandoff(handoffCode);
   } else {
     authController.checkAuthSession();
   }
+
+  // Google Play app: back from the website after sending a receipt.
+  AppReturnLinkListener.start(PindoFutureApp.navigatorKey);
 
   // Keep users on the latest version: web reloads into new builds, Android is offered new APKs.
   AppUpdateService.instance.start();
@@ -68,6 +80,8 @@ class PindoFutureApp extends StatefulWidget {
   final AuthController authController;
 
   const PindoFutureApp({super.key, required this.authController});
+
+  static final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 
   @override
   State<PindoFutureApp> createState() => _PindoFutureAppState();
@@ -83,6 +97,7 @@ class _PindoFutureAppState extends State<PindoFutureApp> {
       builder: (context, _) {
         return MaterialApp(
           title: 'Pindo Future',
+          navigatorKey: PindoFutureApp.navigatorKey,
           debugShowCheckedModeBanner: false,
           theme: AppTheme.lightTheme,
           builder: (context, child) => AppUpdateOverlay(child: child ?? const SizedBox.shrink()),
@@ -152,7 +167,15 @@ class _PindoFutureAppState extends State<PindoFutureApp> {
         child: dashboard,
       );
       final support = controller.impersonation;
-      if (support == null) return scoped;
+      // Kept in the tree for every account so the dashboard is never rebuilt from scratch; it only
+      // acts when the website was opened from the Google Play app.
+      if (support == null) {
+        return PendingSubscriptionLauncher(
+          key: ValueKey('pending_subscription_${user.id}'),
+          authController: controller,
+          child: scoped,
+        );
+      }
 
       return ImpersonationBanner(session: support, onExit: controller.endImpersonation, child: scoped);
     }

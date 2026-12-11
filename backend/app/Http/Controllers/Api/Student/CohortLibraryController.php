@@ -96,10 +96,15 @@ class CohortLibraryController extends Controller
         $access = $this->resolveLibraryAccess($cohort->id, $student->id);
         $isSubscribed = $access['has_access'];
 
+        $member = $access['member'];
         $recordings = SessionRecording::where('cohort_id', $cohort->id)
             ->published()
+            ->with('session:id,scheduled_at')
             ->orderByDesc('created_at')
             ->get()
+            // A subscriber's library starts on the day their library access began.
+            ->filter(fn (SessionRecording $rec) => ! $isSubscribed || $member->canWatchRecording($rec))
+            ->values()
             ->map(function (SessionRecording $rec) use ($isSubscribed) {
                 return [
                     'id' => $rec->id,
@@ -175,9 +180,12 @@ class CohortLibraryController extends Controller
             ->get();
 
         $sessionIds = $sessions->pluck('id')->all();
+        $member = $access['member'];
         $recordingsBySession = SessionRecording::where('cohort_id', $cohort->id)
             ->published()
+            ->with('session:id,scheduled_at')
             ->get()
+            ->filter(fn (SessionRecording $rec) => ! $hasLibrary || $member->canWatchRecording($rec))
             ->keyBy('classroom_session_id');
 
         $attendanceBySession = ClassroomAttendance::where('user_id', $student->id)
@@ -256,6 +264,15 @@ class CohortLibraryController extends Controller
                     'message' => $message,
                     'requires_subscription' => true,
                     'requires_library_upgrade' => $access['reason'] === 'no_library_package',
+                    'cohort_id' => $recording->cohort_id,
+                ], 403);
+            }
+
+            if (! $access['member']->canWatchRecording($recording)) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'هذا التسجيل سابق لتاريخ اشتراكك في المكتبة. تظهر لك تسجيلات الحصص من يوم اشتراكك فما بعد.',
+                    'reason' => 'before_library_access',
                     'cohort_id' => $recording->cohort_id,
                 ], 403);
             }
@@ -363,6 +380,9 @@ class CohortLibraryController extends Controller
                 $access = $this->resolveLibraryAccess($recording->cohort_id, $uid);
                 if (! $access['has_access']) {
                     abort(403, 'تم إلغاء أو انتهاء صلاحية اشتراكك في المكتبة.');
+                }
+                if (! $access['member']->canWatchRecording($recording)) {
+                    abort(403, 'هذا التسجيل سابق لتاريخ اشتراكك في المكتبة.');
                 }
             }
         }

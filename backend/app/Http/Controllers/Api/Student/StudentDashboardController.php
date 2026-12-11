@@ -38,7 +38,7 @@ class StudentDashboardController extends Controller
                         'cohort:id,teacher_id,name,subject,academic_level,stream,included_sessions_count',
                         'cohort.teacher:id,name',
                     ])
-                    ->get(['id', 'cohort_id', 'ends_at', 'live_access', 'library_access', 'sessions_quota', 'sessions_attended']);
+                    ->get(['id', 'cohort_id', 'ends_at', 'live_access', 'library_access', 'library_access_since', 'joined_at', 'created_at', 'sessions_quota', 'sessions_attended']);
                 $cohortIds = $activeMemberships->pluck('cohort_id')->toArray();
                 $activeCohortsCount = count($cohortIds);
                 $remainingCredits = CreditLedger::getStudentBalance($user->id);
@@ -177,8 +177,19 @@ class StudentDashboardController extends Controller
                         ->where('is_published', true)
                         ->with(['cohort:id,name,subject', 'teacher:id,name', 'session.cohort', 'session.teacher'])
                         ->latest()
-                        ->take(30)
+                        ->take(60)
                         ->get()
+                        // Library subscribers never see recordings from before their access began.
+                        ->filter(function ($rec) use ($activeMemberships, $libraryCohortIds) {
+                            if (! in_array($rec->cohort_id, $libraryCohortIds, true)) {
+                                return true;
+                            }
+                            $member = $activeMemberships->firstWhere('cohort_id', $rec->cohort_id);
+
+                            return $member === null || $member->canWatchRecording($rec);
+                        })
+                        ->take(30)
+                        ->values()
                         ->map(function ($rec) use ($libraryCohortIds) {
                             $subjectName = $rec->cohort?->subject ?? $rec->session?->cohort?->subject ?? 'مادة دراسية';
                             $teacherName = $rec->teacher?->name ?? $rec->session?->teacher?->name ?? 'الأستاذ';

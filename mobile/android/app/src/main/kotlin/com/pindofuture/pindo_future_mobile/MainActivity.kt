@@ -1,6 +1,8 @@
 package com.pindofuture.pindo_future_mobile
 
+import android.content.Intent
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -16,10 +18,28 @@ class MainActivity : FlutterActivity() {
     private val CHANNEL = "pindo_future/anti_piracy"
     private val SCREEN_CAPTURE_CHANNEL = "pindo_future/screen_capture"
     private val APP_INFO_CHANNEL = "pindo_future/app_info"
+    private val APP_LINKS_CHANNEL = "pindo_future/app_links"
     private var secureModeRequested = false
+    private var appLinksChannel: MethodChannel? = null
+
+    /** `pindofuture://` link that started the app, handed to Flutter once it asks for it. */
+    private var initialLink: String? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+
+        // Links back into the app, e.g. pindofuture://payment-submitted from the website.
+        appLinksChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, APP_LINKS_CHANNEL).apply {
+            setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "initialLink" -> {
+                        result.success(initialLink)
+                        initialLink = null
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
 
         // Installed version, compared with the published APK to offer updates.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, APP_INFO_CHANNEL).setMethodCallHandler { call, result ->
@@ -127,6 +147,24 @@ class MainActivity : FlutterActivity() {
                 }
             }
         })
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) initialLink = appLink(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val link = appLink(intent) ?: return
+        val channel = appLinksChannel
+        if (channel != null) channel.invokeMethod("onLink", link) else initialLink = link
+    }
+
+    private fun appLink(intent: Intent?): String? {
+        val data = intent?.data ?: return null
+        return if (intent.action == Intent.ACTION_VIEW && data.scheme == "pindofuture") data.toString() else null
     }
 
     override fun onDestroy() {

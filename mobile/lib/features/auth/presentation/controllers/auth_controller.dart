@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import '../../../../core/errors/failures.dart';
+import '../../../monetization/web_handoff/web_handoff_service.dart';
+import '../../../monetization/web_handoff/web_subscription_intent.dart';
+import '../../data/datasources/auth_local_datasource.dart';
 import '../../data/impersonation_service.dart';
+import '../../data/models/user_model.dart';
 import '../../domain/entities/user.dart';
 import '../../domain/usecases/delete_account_usecase.dart';
 import '../../domain/usecases/get_current_user_usecase.dart';
@@ -31,6 +35,8 @@ class AuthController extends ChangeNotifier {
   String? _errorMessage;
   bool _twoFactorRequired = false;
   ImpersonationSession? _impersonation;
+  WebSubscriptionIntent? _pendingWebSubscription;
+  int _reviewEtaHours = 24;
 
   AuthController({
     required this.loginUseCase,
@@ -51,6 +57,17 @@ class AuthController extends ChangeNotifier {
   /// The read-only support session in progress, if any.
   ImpersonationSession? get impersonation => _impersonation;
   bool get isImpersonating => _impersonation != null;
+
+  /// Web app opened from the Google Play app: the subscription to finish right after sign-in.
+  WebSubscriptionIntent? get pendingWebSubscription => _pendingWebSubscription;
+
+  /// Receipt review time announced with the pending subscription, in hours.
+  int get reviewEtaHours => _reviewEtaHours;
+
+  /// The pending subscription has been shown; do not show it again.
+  void clearPendingWebSubscription() {
+    _pendingWebSubscription = null;
+  }
 
   bool get isAuthenticating => _status == AuthStatus.authenticating;
   bool get isAuthenticated => _status == AuthStatus.authenticated && _currentUser != null;
@@ -185,6 +202,29 @@ class AuthController extends ChangeNotifier {
       return false;
     } finally {
       notifyListeners();
+    }
+  }
+
+  /// Web app: signs in with the one-time code from the Google Play app and keeps the session,
+  /// then remembers which subscription to open. Falls back to the saved session when the code
+  /// is no longer valid.
+  Future<void> signInWithHandoff(String code, {WebHandoffService? service, AuthLocalDataSource? local}) async {
+    _status = AuthStatus.authenticating;
+    _errorMessage = null;
+    notifyListeners();
+    try {
+      final data = await (service ?? WebHandoffService.instance).exchange(code);
+      final token = data['token'] as String;
+      await (local ?? AuthLocalDataSourceImpl()).saveToken(token);
+      _currentUser = UserModel.fromJson((data['user'] as Map).cast<String, dynamic>(), token: token);
+      final intent = (data['intent'] as Map?)?.cast<String, dynamic>();
+      _pendingWebSubscription = intent == null || intent.isEmpty ? null : WebSubscriptionIntent.fromJson(intent);
+      _reviewEtaHours = int.tryParse('${data['review_eta_hours']}') ?? 24;
+      _status = AuthStatus.authenticated;
+      notifyListeners();
+    } catch (_) {
+      _errorMessage = 'انتهت صلاحية رابط الدخول. سجّل الدخول أو ارجع إلى التطبيق واضغط «انضم معنا» مرة أخرى.';
+      await checkAuthSession();
     }
   }
 

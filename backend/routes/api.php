@@ -54,7 +54,15 @@ Route::prefix('auth')->group(function () {
         Route::post('/logout', [AuthController::class, 'logout'])->name('api.v1.auth.logout');
         Route::delete('/account', [AuthController::class, 'deleteAccount'])->name('api.v1.auth.account.delete');
         Route::post('/impersonation/end', [\App\Http\Controllers\Api\ImpersonationController::class, 'end'])->name('api.v1.auth.impersonation.end');
+        Route::post('/web-handoff', [\App\Http\Controllers\Api\WebHandoffController::class, 'store'])
+            ->middleware('throttle:20,1')
+            ->name('api.v1.auth.web-handoff');
     });
+
+    // Continue on the web app with a one-time code issued by the mobile app (5 minutes, single use).
+    Route::post('/web-handoff/exchange', [\App\Http\Controllers\Api\WebHandoffController::class, 'exchange'])
+        ->middleware('throttle:10,1')
+        ->name('api.v1.auth.web-handoff.exchange');
 
     // Admin "view as user" (read-only, 15 minutes): one-time code from the control center.
     Route::post('/impersonation/exchange', [\App\Http\Controllers\Api\ImpersonationController::class, 'exchange'])
