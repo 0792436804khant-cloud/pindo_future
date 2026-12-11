@@ -88,6 +88,14 @@ done) &
     php artisan pindo:expire-subscriptions >/dev/null 2>&1 || true
 done) &
 
+# Daily database backup on the storage volume (last 7 kept, downloadable from the control center).
+# Checked every hour so a restart never skips or repeats a day.
+(while true; do
+    sleep 600
+    php artisan pindo:backup-database --if-due || true
+    sleep 3000
+done) &
+
 # Filament formats numbers with intl; without it every table page answers 500.
 php -m | grep -qi '^intl$' || log "WARNING: the intl PHP extension is missing"
 
