@@ -829,6 +829,7 @@
                         <li><a href="/download/android" class="hover:text-cyan-300 transition-colors">تحميل تطبيق أندرويد (APK)</a></li>
                         <li><a href="#exams" class="hover:text-cyan-300 transition-colors">بنك امتحانات BEM &amp; BAC</a></li>
                         <li><a href="/privacy" class="hover:text-cyan-300 transition-colors">سياسة الخصوصية وشروط الاستخدام</a></li>
+                        <li><a href="/account/delete" class="hover:text-cyan-300 transition-colors">حذف الحساب</a></li>
                     </ul>
                 </div>
 

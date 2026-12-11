@@ -33,7 +33,13 @@ class MainActivity : FlutterActivity() {
                             @Suppress("DEPRECATION")
                             info.versionCode.toLong()
                         }
-                        result.success(mapOf("version_code" to code, "version_name" to (info.versionName ?: "")))
+                        result.success(
+                            mapOf(
+                                "version_code" to code,
+                                "version_name" to (info.versionName ?: ""),
+                                "installer" to installerPackageName(),
+                            )
+                        )
                     } catch (e: Exception) {
                         result.error("unavailable", e.message, null)
                     }
@@ -83,6 +89,18 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
+    }
+
+    /** Package that installed this app ("com.android.vending" for Google Play), or null when unknown. */
+    private fun installerPackageName(): String? = try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            packageManager.getInstallSourceInfo(packageName).installingPackageName
+        } else {
+            @Suppress("DEPRECATION")
+            packageManager.getInstallerPackageName(packageName)
+        }
+    } catch (e: Exception) {
+        null
     }
 
     /** Starts the capture foreground service and answers once it is really in the foreground (max ~3 s). */
