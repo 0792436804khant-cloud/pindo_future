@@ -8,6 +8,7 @@ use App\Http\Requests\Auth\RegisterRequest;
 use App\Http\Resources\UserResource;
 use App\Models\Role;
 use App\Models\User;
+use App\Services\AccountDeletionService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -219,30 +220,18 @@ class AuthController extends Controller
      * Delete the authenticated user account and all personal data.
      * Compliant with Apple Guideline 5.1.1(v) & Google Play Data Safety policies.
      */
-    public function deleteAccount(Request $request): JsonResponse
+    public function deleteAccount(Request $request, AccountDeletionService $deletion): JsonResponse
     {
         $user = $request->user();
 
-        // Revoke all Sanctum tokens
-        $user->tokens()->delete();
+        if (! $deletion->canSelfDelete($user)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Administration accounts cannot be deleted from the app.',
+            ], 403);
+        }
 
-        \Illuminate\Support\Facades\DB::transaction(function () use ($user) {
-            // Remove parent-student links
-            \App\Models\ParentStudent::where('parent_id', $user->id)
-                ->orWhere('student_id', $user->id)
-                ->delete();
-
-            // Delete guardian notes
-            \App\Models\GuardianNote::where('student_id', $user->id)
-                ->orWhere('author_id', $user->id)
-                ->delete();
-
-            // Detach roles
-            $user->roles()->detach();
-
-            // Delete user
-            $user->delete();
-        });
+        $deletion->delete($user);
 
         return response()->json([
             'status' => 'success',

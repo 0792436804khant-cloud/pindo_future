@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Control\ExportController;
+use App\Http\Controllers\Web\AccountDeletionController;
 use App\Http\Controllers\Web\AdminPanelController;
 use App\Http\Controllers\Web\SiteWebController;
 use Illuminate\Support\Facades\Route;
@@ -10,6 +11,12 @@ Route::get('/', [SiteWebController::class, 'home'])->name('site.home');
 Route::get('/privacy', [SiteWebController::class, 'privacy'])->name('site.privacy');
 Route::get('/teacher/{teacherId}', [SiteWebController::class, 'teacherShowcase'])->name('site.teacher');
 Route::get('/download/android', [SiteWebController::class, 'downloadAndroid'])->name('site.download.android');
+
+// Account deletion page (Google Play "delete account" URL).
+Route::get('/account/delete', [AccountDeletionController::class, 'show'])->name('site.account.delete');
+Route::post('/account/delete', [AccountDeletionController::class, 'destroy'])
+    ->middleware('throttle:10,1')
+    ->name('site.account.delete.destroy');
 
 // Omnichannel Flutter Web PWA Application (/app/)
 Route::get('/app', function () {
