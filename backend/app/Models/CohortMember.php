@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
 
 class CohortMember extends Model
 {
@@ -20,6 +21,7 @@ class CohortMember extends Model
         'price_paid_dzd',
         'live_access',
         'library_access',
+        'library_access_since',
         'sessions_quota',
         'sessions_attended',
         'first_session_number',
@@ -32,6 +34,7 @@ class CohortMember extends Model
         'price_paid_dzd' => 'float',
         'live_access' => 'boolean',
         'library_access' => 'boolean',
+        'library_access_since' => 'datetime',
         'sessions_quota' => 'integer',
         'sessions_attended' => 'integer',
         'first_session_number' => 'integer',
@@ -39,6 +42,45 @@ class CohortMember extends Model
         'joined_at' => 'datetime',
         'ends_at' => 'datetime',
     ];
+
+    protected static function booted(): void
+    {
+        // Library access starts the moment it is granted (new member, approved receipt or an
+        // upgrade from a live-only package). Earlier recordings of the cohort stay hidden.
+        static::saving(function (CohortMember $member) {
+            $hasLibrary = $member->library_access !== false;
+            $justGranted = $member->exists && $member->isDirty('library_access') && $member->getOriginal('library_access') === false;
+
+            if ($hasLibrary && ($member->library_access_since === null || $justGranted)) {
+                $member->library_access_since = now();
+            }
+        });
+    }
+
+    /** First day whose recordings this member may watch (null when the package has no library). */
+    public function libraryVisibleFrom(): ?Carbon
+    {
+        if ($this->library_access === false) {
+            return null;
+        }
+
+        $since = $this->library_access_since ?? $this->joined_at ?? $this->created_at;
+
+        return $since ? Carbon::parse($since)->startOfDay() : null;
+    }
+
+    /** A recording belongs to the member's library when its lesson took place on or after access began. */
+    public function canWatchRecording(SessionRecording $recording): bool
+    {
+        $from = $this->libraryVisibleFrom();
+        if ($from === null) {
+            return false;
+        }
+
+        $lessonDate = $recording->session?->scheduled_at ?? $recording->created_at;
+
+        return $lessonDate === null || Carbon::parse($lessonDate)->greaterThanOrEqualTo($from);
+    }
 
     /**
      * Remaining included regular sessions before subscription renewal.
