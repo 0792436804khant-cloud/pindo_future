@@ -113,8 +113,22 @@ void main() {
   });
 
   group('AndroidUpdateChecker', () {
-    AndroidUpdateChecker checker({required int installed, required Map<String, dynamic>? release}) =>
-        AndroidUpdateChecker(installedVersionCode: () async => installed, fetchRelease: () async => release);
+    AndroidUpdateChecker checker({
+      required int installed,
+      required Map<String, dynamic>? release,
+      bool playBuild = false,
+      String? installer,
+      void Function()? onFetch,
+    }) =>
+        AndroidUpdateChecker(
+          installedVersionCode: () async => installed,
+          fetchRelease: () async {
+            onFetch?.call();
+            return release;
+          },
+          isPlayStoreBuild: playBuild,
+          installerPackage: () async => installer,
+        );
 
     const published = {
       'available': true,
@@ -145,6 +159,30 @@ void main() {
       await unknown.check();
       expect(unknown.available, isNull);
     });
+
+    test('a Google Play build never asks the website for an APK', () async {
+      var fetched = 0;
+      final c = checker(installed: 1, release: published, playBuild: true, onFetch: () => fetched++);
+      await c.check();
+      expect(c.available, isNull);
+      expect(fetched, 0);
+    });
+
+    test('a copy installed by Google Play never offers the website APK', () async {
+      var fetched = 0;
+      final c = checker(installed: 1, release: published, installer: 'com.android.vending', onFetch: () => fetched++);
+      await c.check();
+      expect(c.available, isNull);
+      expect(fetched, 0);
+    });
+
+    test('website installs (browser or file manager) still get the APK offer', () async {
+      for (final installer in [null, 'com.google.android.packageinstaller']) {
+        final c = checker(installed: 1, release: published, installer: installer);
+        await c.check();
+        expect(c.available?.versionName, '1.0.1', reason: 'installer: $installer');
+      }
+    });
   });
 
   group('AppUpdateOverlay', () {
@@ -152,6 +190,7 @@ void main() {
       final h = _Harness(server: 'build-2');
       final android = AndroidUpdateChecker(
         installedVersionCode: () async => 1,
+        installerPackage: () async => null,
         fetchRelease: () async => const {
           'available': true,
           'version_code': 2,
