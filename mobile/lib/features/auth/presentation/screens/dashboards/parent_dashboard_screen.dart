@@ -1,5 +1,6 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:pindo_future_mobile/features/monetization/web_handoff/web_handoff_service.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import '../../../../../core/network/api_client.dart';
 import '../../../../../core/utils/course_visual_helper.dart';
@@ -879,7 +880,7 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
                           );
 
                           final payBtn = FuturisticCapsuleButton(
-                            text: 'تجديد ودفع اشتراك الابن ببريدي موب ⚡',
+                            text: WebHandoffService.joinsOnWeb ? 'واصل مع ابنك رحلة التفوق 🚀' : 'تجديد ودفع اشتراك الابن ببريدي موب ⚡',
                             icon: Icons.flash_on_rounded,
                             height: 38,
                             fontSize: 11.5,

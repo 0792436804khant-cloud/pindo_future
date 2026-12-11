@@ -1,0 +1,76 @@
+/// The subscription a student chose in the Google Play app, finished on the website.
+class WebSubscriptionIntent {
+  final int? cohortId;
+  final String cohortName;
+  final String teacherName;
+  final String subject;
+  final String packageName;
+  final String? packageType;
+  final int priceDzd;
+  final int? livePriceDzd;
+  final int? libraryPriceDzd;
+  final int? includedSessionsCount;
+  final bool isQuickRenewal;
+
+  const WebSubscriptionIntent({
+    this.cohortId,
+    required this.cohortName,
+    required this.teacherName,
+    required this.subject,
+    required this.packageName,
+    this.packageType,
+    required this.priceDzd,
+    this.livePriceDzd,
+    this.libraryPriceDzd,
+    this.includedSessionsCount,
+    this.isQuickRenewal = false,
+  });
+
+  Map<String, dynamic> toJson() => {
+        if (cohortId != null) 'cohort_id': cohortId,
+        'cohort_name': cohortName,
+        'teacher_name': teacherName,
+        'subject': subject,
+        'package_name': packageName,
+        if (packageType != null) 'package_type': packageType,
+        'price_dzd': priceDzd,
+        if (livePriceDzd != null) 'live_price_dzd': livePriceDzd,
+        if (libraryPriceDzd != null) 'library_price_dzd': libraryPriceDzd,
+        if (includedSessionsCount != null) 'included_sessions_count': includedSessionsCount,
+        'is_quick_renewal': isQuickRenewal,
+      };
+
+  factory WebSubscriptionIntent.fromJson(Map<String, dynamic> json) {
+    int? asInt(Object? v) => v == null ? null : int.tryParse(v.toString());
+
+    return WebSubscriptionIntent(
+      cohortId: asInt(json['cohort_id']),
+      cohortName: (json['cohort_name'] ?? '').toString(),
+      teacherName: (json['teacher_name'] ?? '').toString(),
+      subject: (json['subject'] ?? '').toString(),
+      packageName: (json['package_name'] ?? '').toString(),
+      packageType: json['package_type']?.toString(),
+      priceDzd: asInt(json['price_dzd']) ?? 0,
+      livePriceDzd: asInt(json['live_price_dzd']),
+      libraryPriceDzd: asInt(json['library_price_dzd']),
+      includedSessionsCount: asInt(json['included_sessions_count']),
+      isQuickRenewal: json['is_quick_renewal'] == true || json['is_quick_renewal'] == 1,
+    );
+  }
+}
+
+/// "خلال 24 ساعة" / "خلال يومين" – how long the receipt review takes, in words.
+String reviewEtaPhrase(int hours) {
+  final h = hours < 1 ? 24 : hours;
+  if (h % 24 == 0) {
+    final days = h ~/ 24;
+    if (days == 1) return 'خلال يوم واحد';
+    if (days == 2) return 'خلال يومين';
+    if (days <= 10) return 'خلال $days أيام';
+    return 'خلال $days يومًا';
+  }
+  if (h == 1) return 'خلال ساعة واحدة';
+  if (h == 2) return 'خلال ساعتين';
+  if (h <= 10) return 'خلال $h ساعات';
+  return 'خلال $h ساعة';
+}

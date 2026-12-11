@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:pindo_future_mobile/features/monetization/web_handoff/web_handoff_service.dart';
 import '../../../../../core/config/platform_payment_config.dart';
 import 'algerian_payment_sheet_modal.dart';
 
@@ -313,9 +314,9 @@ class _SubscriptionPackageModalState extends State<SubscriptionPackageModal> {
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                   elevation: 4,
                 ),
-                icon: const Icon(Icons.payment, size: 18),
+                icon: Icon(WebHandoffService.joinsOnWeb ? Icons.group_add_rounded : Icons.payment, size: 18),
                 label: Text(
-                  'المتابعة إلى الدفع ($_selectedPrice دج) 💳',
+                  WebHandoffService.ctaLabel('المتابعة إلى الدفع ($_selectedPrice دج) 💳'),
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
                 ),

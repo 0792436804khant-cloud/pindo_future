@@ -21,6 +21,7 @@ class PlatformSettings
         'commission.library_rate' => [0.10, 'عمولة المنصة على المكتبة', 'rate'],
         'commission.course_rate' => [0.20, 'عمولة المنصة على الدورات المباشرة', 'rate'],
         'payouts.dual_approval_threshold' => [50000, 'مبلغ السحب الذي يحتاج موافقة شخصين (دج)', 'amount'],
+        'payments.review_eta_hours' => [24, 'مدة مراجعة وصل الدفع التي تُعلَن للتلميذ (ساعات)', 'hours'],
         'live.not_started_grace_minutes' => [10, 'تنبيه «حصة لم تبدأ» بعد (دقائق)', 'minutes'],
         'live.low_attendance_percent' => [40, 'تنبيه «حضور ضعيف» تحت نسبة (%)', 'percent'],
         'live.low_attendance_after_minutes' => [10, 'فحص الحضور بعد بداية الحصة بـ (دقائق)', 'minutes'],

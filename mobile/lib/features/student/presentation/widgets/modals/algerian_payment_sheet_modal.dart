@@ -5,6 +5,9 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:pindo_future_mobile/core/config/platform_payment_config.dart';
 import 'package:pindo_future_mobile/features/monetization/services/subscription_payment_service.dart';
+import 'package:pindo_future_mobile/features/monetization/web_handoff/join_on_web_flow.dart';
+import 'package:pindo_future_mobile/features/monetization/web_handoff/web_handoff_service.dart';
+import 'package:pindo_future_mobile/features/monetization/web_handoff/web_subscription_intent.dart';
 import 'package:pindo_future_mobile/features/teachers/presentation/widgets/modals/live_camera_capture_modal.dart';
 
 class AlgerianPaymentSheetModal extends StatefulWidget {
@@ -25,6 +28,13 @@ class AlgerianPaymentSheetModal extends StatefulWidget {
   final int? includedSessionsCount;
   final VoidCallback? onReceiptSubmitted;
 
+  /// Website opened from the Google Play app: after the receipt, offer the way back to the app.
+  final bool returnToAppAfterSubmit;
+  final int reviewEtaHours;
+
+  /// Headline shown above the payment details (e.g. «أكمل اشتراكك في فوج …»).
+  final String? headline;
+
   const AlgerianPaymentSheetModal({
     super.key,
     this.cohortId,
@@ -43,6 +53,9 @@ class AlgerianPaymentSheetModal extends StatefulWidget {
     this.studentCode,
     this.includedSessionsCount,
     this.onReceiptSubmitted,
+    this.returnToAppAfterSubmit = false,
+    this.reviewEtaHours = 24,
+    this.headline,
   });
 
   static Future<void> show(
@@ -63,7 +76,30 @@ class AlgerianPaymentSheetModal extends StatefulWidget {
     String? studentCode,
     int? includedSessionsCount,
     VoidCallback? onReceiptSubmitted,
+    bool returnToAppAfterSubmit = false,
+    int reviewEtaHours = 24,
+    String? headline,
   }) {
+    // Google Play app: no payment inside the app, the student continues on the website.
+    if (WebHandoffService.joinsOnWeb) {
+      return JoinOnWebFlow.start(
+        context,
+        WebSubscriptionIntent(
+          cohortId: cohortId,
+          cohortName: cohortName,
+          teacherName: teacherName,
+          subject: subject,
+          packageName: packageName,
+          packageType: packageType,
+          priceDzd: priceDzd,
+          livePriceDzd: livePriceDzd,
+          libraryPriceDzd: libraryPriceDzd,
+          includedSessionsCount: includedSessionsCount,
+          isQuickRenewal: isQuickRenewal,
+        ),
+      );
+    }
+
     return showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -85,6 +121,9 @@ class AlgerianPaymentSheetModal extends StatefulWidget {
         studentCode: studentCode,
         includedSessionsCount: includedSessionsCount,
         onReceiptSubmitted: onReceiptSubmitted,
+        returnToAppAfterSubmit: returnToAppAfterSubmit,
+        reviewEtaHours: reviewEtaHours,
+        headline: headline,
       ),
     );
   }
@@ -298,6 +337,11 @@ class _AlgerianPaymentSheetModalState extends State<AlgerianPaymentSheetModal> {
       widget.onReceiptSubmitted?.call();
       Navigator.of(context).pop();
 
+      if (widget.returnToAppAfterSubmit) {
+        ReturnToAppDialog.show(context, reviewEtaHours: widget.reviewEtaHours, cohortId: widget.cohortId);
+        return;
+      }
+
       final orderNumber = serverData['order_number']?.toString() ?? serverData['local_reference']?.toString() ?? '-';
 
       showDialog(
@@ -433,13 +477,14 @@ class _AlgerianPaymentSheetModalState extends State<AlgerianPaymentSheetModal> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      widget.isQuickRenewal ? 'تجديد الاشتراك الفوري ⚡' : 'دفع الاشتراك وتفعيل الحساب 💳',
+                                      widget.headline ??
+                                          (widget.isQuickRenewal ? 'تجديد الاشتراك الفوري ⚡' : 'دفع الاشتراك وتفعيل الحساب 💳'),
                                       style: const TextStyle(
                                         color: Colors.white,
                                         fontSize: 15.5,
                                         fontWeight: FontWeight.bold,
                                       ),
-                                      maxLines: 1,
+                                      maxLines: 2,
                                       overflow: TextOverflow.ellipsis,
                                     ),
                                     const SizedBox(height: 2),
