@@ -48,13 +48,21 @@ class DatabaseBackupService
     /** @return list<array{name: string, path: string, size: int, created_at: Carbon}> newest first */
     public function list(): array
     {
-        $files = glob($this->directory() . DIRECTORY_SEPARATOR . 'pindo-db-*.jsonl.gz') ?: [];
-        $items = array_map(fn (string $path) => [
-            'name' => basename($path),
-            'path' => $path,
-            'size' => (int) filesize($path),
-            'created_at' => Carbon::createFromTimestamp((int) filemtime($path)),
-        ], $files);
+        $items = [];
+        foreach (glob($this->directory() . DIRECTORY_SEPARATOR . 'pindo-db-*.jsonl.gz') ?: [] as $path) {
+            clearstatcache(true, $path);
+            $size = @filesize($path);
+            $mtime = @filemtime($path);
+            if ($size === false || $mtime === false) {
+                continue; // removed meanwhile
+            }
+            $items[] = [
+                'name' => basename($path),
+                'path' => $path,
+                'size' => (int) $size,
+                'created_at' => Carbon::createFromTimestamp($mtime),
+            ];
+        }
         usort($items, fn ($a, $b) => strcmp($b['name'], $a['name']));
 
         return $items;
@@ -126,11 +134,23 @@ class DatabaseBackupService
             gzclose($gz);
         }
 
-        rename($partial, $final);
+        // Retry briefly: on Windows an antivirus may hold a freshly written file for a moment.
+        $renamed = false;
+        for ($attempt = 0; $attempt < 5 && ! $renamed; $attempt++) {
+            $renamed = @rename($partial, $final);
+            if (! $renamed) {
+                usleep(200000);
+            }
+        }
+        if (! $renamed) {
+            @unlink($partial);
+            throw new RuntimeException("Cannot finish the backup file {$final}");
+        }
         @chmod($final, 0600);
-        $this->prune();
+        $size = (int) filesize($final);
+        $this->prune(keep: $final);
 
-        return ['name' => $name, 'path' => $final, 'size' => (int) filesize($final), 'tables' => $counts];
+        return ['name' => $name, 'path' => $final, 'size' => $size, 'tables' => $counts];
     }
 
     /**
@@ -251,13 +271,15 @@ class DatabaseBackupService
         gzwrite($gz, json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE) . "\n");
     }
 
-    private function prune(): void
+    /** Keeps the newest {@see KEEP} backups, always including the one just written. */
+    private function prune(string $keep): void
     {
-        foreach (array_slice($this->list(), self::KEEP) as $old) {
+        $others = array_values(array_filter($this->list(), fn (array $b) => $b['path'] !== $keep));
+        foreach (array_slice($others, self::KEEP - 1) as $old) {
             @unlink($old['path']);
         }
         foreach (glob($this->directory() . DIRECTORY_SEPARATOR . '*.part') ?: [] as $stale) {
-            if (filemtime($stale) < time() - 3600) {
+            if ((@filemtime($stale) ?: time()) < time() - 3600) {
                 @unlink($stale);
             }
         }
