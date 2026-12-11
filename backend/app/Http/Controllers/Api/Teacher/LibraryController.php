@@ -30,16 +30,15 @@ class LibraryController extends Controller
      */
     protected function resolveRecordingsDisk(): string
     {
-        $preferred = (string) config('filesystems.recordings_disk', config('filesystems.default', 'public'));
-        if ($preferred === 's3') {
-            $bucket = (string) config('filesystems.disks.s3.bucket', '');
-            $key = (string) config('filesystems.disks.s3.key', '');
-            if ($bucket !== '' && $key !== '') {
-                return 's3';
-            }
+        $preferred = (string) config('filesystems.recordings_disk', '');
+        if (in_array($preferred, ['public', 'local'], true)) {
+            return 'public';
         }
 
-        return 'public';
+        $bucket = (string) config('filesystems.disks.s3.bucket', '');
+        $key = (string) config('filesystems.disks.s3.key', '');
+
+        return ($bucket !== '' && $key !== '') ? 's3' : 'public';
     }
 
     /**

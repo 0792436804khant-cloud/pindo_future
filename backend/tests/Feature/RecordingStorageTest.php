@@ -81,6 +81,7 @@ class RecordingStorageTest extends TestCase
 
     public function test_old_recordings_are_announced_then_deleted_a_week_later(): void
     {
+        app(PlatformSettings::class)->set('recordings.retention_months', 12);
         Carbon::setTestNow('2026-12-11 10:00');
         $old = $this->recording('s3', '2025-11-01 10:00');      // 13 months old
         $soon = $this->recording('public', '2025-12-14 10:00'); // reaches 12 months in 3 days
@@ -109,9 +110,8 @@ class RecordingStorageTest extends TestCase
         $this->assertDatabaseHas('admin_audit_logs', ['action' => 'recordings.retention_deleted']);
     }
 
-    public function test_retention_zero_keeps_everything(): void
+    public function test_retention_is_off_by_default_and_keeps_everything(): void
     {
-        app(PlatformSettings::class)->set('recordings.retention_months', 0);
         $old = $this->recording('public', '2020-01-01 10:00');
 
         $this->artisan('pindo:expire-old-recordings')->assertSuccessful();
@@ -119,6 +119,25 @@ class RecordingStorageTest extends TestCase
         $this->assertNotNull($old->fresh());
         $this->assertNull($old->fresh()->retention_warned_at);
         $this->assertSame(0, AppNotification::count());
+    }
+
+    public function test_new_recordings_go_to_external_storage_once_its_keys_are_set(): void
+    {
+        $controller = new class extends \App\Http\Controllers\Api\Teacher\LibraryController {
+            public function disk(): string
+            {
+                return $this->resolveRecordingsDisk();
+            }
+        };
+
+        config(['filesystems.recordings_disk' => null]);
+        $this->assertSame('s3', $controller->disk(), 'keys set → external storage');
+
+        config(['filesystems.disks.s3.key' => null]);
+        $this->assertSame('public', $controller->disk(), 'no keys → server volume');
+
+        config(['filesystems.disks.s3.key' => 'test-key', 'filesystems.recordings_disk' => 'public']);
+        $this->assertSame('public', $controller->disk(), 'RECORDINGS_DISK=public forces the volume');
     }
 
     public function test_recordings_on_hetzner_play_through_a_short_lived_link(): void
