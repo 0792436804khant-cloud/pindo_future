@@ -9,7 +9,9 @@ return [
     */
 
     'default' => env('FILESYSTEM_DISK', 'public'),
-    'recordings_disk' => env('RECORDINGS_DISK', env('FILESYSTEM_DISK', 'public')),
+    // Recordings go to the object storage (Hetzner / Cloudflare R2, disk "s3") as soon as its keys
+    // are set; RECORDINGS_DISK=public keeps them on the server volume even then.
+    'recordings_disk' => env('RECORDINGS_DISK'),
 
     /*
     |--------------------------------------------------------------------------

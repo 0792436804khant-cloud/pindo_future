@@ -70,7 +70,7 @@ class PlatformSettingsPage extends Page
                     'rate' => $input->suffix('%')->minValue(0)->maxValue(60)->step(0.5)->helperText('الافتراضي ' . ($default * 100) . '%. يطبَّق على الاشتراكات الجديدة فقط.'),
                     'amount' => $input->suffix('دج')->minValue(0)->maxValue(10000000)->helperText('الافتراضي ' . number_format($default) . ' دج'),
                     'percent' => $input->suffix('%')->minValue(0)->maxValue(100)->integer(),
-                    'months' => $input->suffix('شهر')->minValue(0)->maxValue(60)->integer()->helperText('الافتراضي ' . $default . ' شهرًا. يُنبَّه الأستاذ قبل الحذف بـ 7 أيام. 0 = تبقى التسجيلات دائمًا.'),
+                    'months' => $input->suffix('شهر')->minValue(0)->maxValue(60)->integer()->helperText('0 = تبقى التسجيلات دائمًا (الافتراضي). مثلًا 12 = تُحذف التسجيلات الأقدم من سنة، ويُنبَّه الأستاذ قبل الحذف بـ 7 أيام.'),
                     'hours' => $input->suffix('ساعة')->minValue(1)->maxValue(168)->integer()->helperText('الافتراضي ' . $default . ' ساعة. تظهر للتلميذ بعد إرسال الوصل.'),
                     default => $input->suffix('دقيقة')->minValue(1)->maxValue(240)->integer()->helperText('الافتراضي ' . $default),
                 };
