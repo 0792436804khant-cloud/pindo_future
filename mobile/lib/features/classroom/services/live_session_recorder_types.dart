@@ -26,3 +26,21 @@ class LiveRecordingResult {
   bool get hasMediaData =>
       sizeBytes > 0 || (bytes != null && bytes!.isNotEmpty) || localFilePath != null || webBlob != null;
 }
+
+/// Every class recording is kept at 720p and about 1 Mbps (~450 MB per hour of class), whatever
+/// the live stream quality, so a library of a thousand lessons stays affordable to store.
+class RecordingLimits {
+  RecordingLimits._();
+
+  static const int maxWidth = 1280;
+  static const int maxHeight = 720;
+  static const int maxFps = 25;
+  static const int videoBitsPerSecond = 1000000;
+  static const int audioBitsPerSecond = 64000;
+  static const String label = 'HD 720p';
+
+  static int width(int? requested) => (requested ?? maxWidth).clamp(320, maxWidth);
+  static int height(int? requested) => (requested ?? maxHeight).clamp(180, maxHeight);
+  static int fps(int? requested) => (requested ?? maxFps).clamp(10, maxFps);
+  static int bitrate(int? requested) => (requested ?? videoBitsPerSecond).clamp(300000, videoBitsPerSecond);
+}

@@ -19,7 +19,7 @@ $activeExtensions = [
 ];
 
 /** Private upload folders inside the storage volume: only reachable through signed API endpoints. */
-$privateStorageFolders = ['receipts', 'recordings', 'materials', 'recording_uploads', 'chunked_uploads'];
+$privateStorageFolders = ['receipts', 'recordings', 'materials', 'recording_uploads', 'chunked_uploads', 'backups'];
 
 $isStaticFileAllowed = static function (string $uri) use ($publicPath, $activeExtensions, $privateStorageFolders): bool {
     if ($uri === '/' || str_contains($uri, "\0")) {

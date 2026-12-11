@@ -65,6 +65,12 @@ class StudyCohort extends Model
     {
         parent::boot();
 
+        // Recordings, materials and chat rows go by cascade; their files must go too.
+        static::deleting(function (StudyCohort $cohort) {
+            $cleanup = app(\App\Services\MediaCleanupService::class);
+            $cleanup->deleteAfterCommit($cleanup->filesOfCohort($cohort));
+        });
+
         static::creating(function (StudyCohort $cohort) {
             if (empty($cohort->cohort_code)) {
                 $cohort->cohort_code = 'COHORT_' . strtoupper(Str::random(8));

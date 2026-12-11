@@ -195,11 +195,13 @@ class UploadAndMediaSecurityTest extends TestCase
         File::ensureDirectoryExists("{$public}/storage/receipts");
         File::ensureDirectoryExists("{$public}/storage/recordings/cohort_1");
         File::ensureDirectoryExists("{$public}/storage/chat_media");
+        File::ensureDirectoryExists("{$public}/storage/backups");
         File::ensureDirectoryExists("{$public}/app");
         File::put("{$public}/index.php", '<?php echo "LARAVEL";');
         File::put("{$public}/storage/receipts/r.jpg", 'x');
         File::put("{$public}/storage/recordings/cohort_1/v.mp4", 'x');
         File::put("{$public}/storage/chat_media/ok.png", 'x');
+        File::put("{$public}/storage/backups/pindo-db-20261211-020000-abcdef.jsonl.gz", 'x');
         File::put("{$public}/storage/chat_media/evil.php", '<?php echo "PWNED";');
         File::put("{$public}/storage/chat_media/evil.html", '<script></script>');
         File::put("{$public}/app/main.dart.js", 'x');
@@ -219,6 +221,7 @@ class UploadAndMediaSecurityTest extends TestCase
             $this->assertSame('LARAVEL', $route('/storage/chat_media/evil.php'));
             $this->assertSame('LARAVEL', $route('/storage/chat_media/evil.html'));
             $this->assertSame('LARAVEL', $route('/index.php'));
+            $this->assertSame('LARAVEL', $route('/storage/backups/pindo-db-20261211-020000-abcdef.jsonl.gz'));
 
             $this->assertSame('', $route('/storage/chat_media/ok.png'));
             $this->assertSame('', $route('/app/main.dart.js'));

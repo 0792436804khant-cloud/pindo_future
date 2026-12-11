@@ -92,6 +92,12 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
     {
         parent::boot();
 
+        // Deleting an account removes its uploads: chat files, receipts, and a teacher's cohort files.
+        static::deleting(function (User $user) {
+            $cleanup = app(\App\Services\MediaCleanupService::class);
+            $cleanup->deleteAfterCommit($cleanup->filesOfUser($user));
+        });
+
         static::creating(function (User $user) {
             if ($user->role === Role::TEACHER && empty($user->teacher_id)) {
                 $user->teacher_id = 'TCH_' . strtoupper(Str::random(6));

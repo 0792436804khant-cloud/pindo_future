@@ -38,6 +38,7 @@ class PlatformSettingsPage extends Page
         'العمولات' => ['commission.live_rate', 'commission.library_rate', 'commission.course_rate'],
         'المالية' => ['payouts.dual_approval_threshold', 'payments.review_eta_hours'],
         'تنبيهات البث المباشر' => ['live.not_started_grace_minutes', 'live.low_attendance_percent', 'live.low_attendance_after_minutes'],
+        'التسجيلات' => ['recordings.retention_months'],
         'الأمان' => ['security.session_idle_minutes'],
     ];
 
@@ -69,6 +70,7 @@ class PlatformSettingsPage extends Page
                     'rate' => $input->suffix('%')->minValue(0)->maxValue(60)->step(0.5)->helperText('الافتراضي ' . ($default * 100) . '%. يطبَّق على الاشتراكات الجديدة فقط.'),
                     'amount' => $input->suffix('دج')->minValue(0)->maxValue(10000000)->helperText('الافتراضي ' . number_format($default) . ' دج'),
                     'percent' => $input->suffix('%')->minValue(0)->maxValue(100)->integer(),
+                    'months' => $input->suffix('شهر')->minValue(0)->maxValue(60)->integer()->helperText('الافتراضي ' . $default . ' شهرًا. يُنبَّه الأستاذ قبل الحذف بـ 7 أيام. 0 = تبقى التسجيلات دائمًا.'),
                     'hours' => $input->suffix('ساعة')->minValue(1)->maxValue(168)->integer()->helperText('الافتراضي ' . $default . ' ساعة. تظهر للتلميذ بعد إرسال الوصل.'),
                     default => $input->suffix('دقيقة')->minValue(1)->maxValue(240)->integer()->helperText('الافتراضي ' . $default),
                 };
