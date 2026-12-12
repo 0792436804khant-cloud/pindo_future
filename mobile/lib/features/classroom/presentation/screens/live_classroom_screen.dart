@@ -11,6 +11,8 @@ import '../../../auth/data/datasources/auth_local_datasource.dart';
 import '../../domain/entities/classroom_stage_mode.dart';
 import '../../services/live_session_recorder.dart';
 import '../../services/livekit_room_service.dart';
+import '../../services/recording_director.dart';
+import '../../services/recording_scene.dart';
 import '../controllers/classroom_controller.dart';
 import '../widgets/classroom_chat_panel.dart';
 import '../widgets/classroom_controls_bar.dart';
@@ -20,6 +22,7 @@ import '../widgets/interactive_whiteboard_canvas.dart';
 import '../widgets/raised_hands_dialog.dart';
 import '../widgets/recording_save_methods_modal.dart';
 import '../widgets/video_track_card.dart';
+import '../widgets/whiteboard/recording_overlay_painter.dart';
 import '../widgets/draggable_stage_thumbnail.dart';
 import '../widgets/screen_share_unavailable_dialog.dart';
 import '../../services/screen_capture_support.dart';
@@ -54,6 +57,16 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
   DateTime? _joinedAtForRec;
   Timer? _autoRecordRetryTimer;
   final LiveSessionRecorder _recorder = LiveSessionRecorder();
+  late final RecordingBoardPainter _recordingPainter = RecordingBoardPainter(
+    session: widget.controller.whiteboard,
+    title: widget.roomTitle ?? 'حصة مباشرة',
+  );
+  late final RecordingDirector _recordingDirector = RecordingDirector(
+    recorder: _recorder,
+    whiteboard: widget.controller.whiteboard,
+    resolveScene: _recordingScene,
+    paintOverlay: _recordingPainter.paint,
+  );
   Timer? _recTicker;
   Timer? _chromeHideTimer;
   // A new app version waits until the class ends instead of reloading mid-class.
@@ -154,10 +167,7 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
     if (!controller.canPublish || !controller.isConnected) return;
 
     if (_recorder.isRecording) {
-      final (videoTrack, _) = _resolveTeacherMediaTracks(controller);
-      if (videoTrack != null) {
-        _recorder.updateVideoTrack(videoTrack);
-      }
+      _recordingDirector.sync();
       return;
     }
 
@@ -187,34 +197,42 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
     });
   }
 
-  ({int width, int height, int fps, int bps, String label}) _recordingProfileFor(
-    ClassroomController controller, {
-    required bool isScreenActive,
-  }) {
-    final preset = controller.qualityPreset;
-    final params = isScreenActive ? preset.screenShareParameters : preset.cameraParameters;
-    final rawBps = params.encoding?.maxBitrate ?? 2500000;
-    return (
-      width: params.dimensions.width,
-      height: params.dimensions.height,
-      fps: params.encoding?.maxFramerate ?? 30,
-      bps: rawBps.clamp(750000, 12000000),
-      label: preset.shortBadge,
+  /// What the recording must show right now: the same stage the students see.
+  RecordingScene _recordingScene(Size canvas) {
+    final controller = widget.controller;
+    final local = controller.localParticipant;
+    final camera = controller.cameraTrackFor(local);
+    final screen = controller.screenShareTrackFor(local);
+    AudioTrack? soundOf(TrackSource source) => local?.audioTrackPublications
+        .where((p) => p.source == source)
+        .firstOrNull
+        ?.track;
+    final mic = soundOf(TrackSource.microphone);
+    return RecordingScene.resolve(
+      canvas: canvas,
+      stage: switch (controller.currentStageMode) {
+        ClassroomStageMode.camera => RecordingStage.camera,
+        ClassroomStageMode.screenShare => RecordingStage.screen,
+        ClassroomStageMode.whiteboard => RecordingStage.whiteboard,
+      },
+      annotating: controller.isScreenAnnotationEnabled,
+      penAspect: controller.whiteboard.penAreaAspect,
+      cameraTrack: camera != null && !camera.muted ? camera : null,
+      screenTrack: screen != null && !screen.muted ? screen : null,
+      micTrack: mic,
+      screenAudioTrack: soundOf(TrackSource.screenShareAudio),
+      micEnabled: mic != null && !mic.muted && controller.isMicrophoneEnabled,
     );
   }
 
-  (dynamic, dynamic) _resolveTeacherMediaTracks(ClassroomController controller) {
-    final local = controller.localParticipant;
-    if (local == null) return (null, null);
-
-    final screenVideo = controller.screenShareTrackFor(local);
-    final camVideo = controller.cameraTrackFor(local);
-    final micAudio = local.audioTrackPublications
-        .where((p) => p.source == TrackSource.microphone)
-        .firstOrNull
-        ?.track;
-
-    return (screenVideo ?? camVideo, micAudio);
+  Future<void> _startRecording({bool captureScreen = false}) {
+    // An upright phone films an upright picture, everything else a wide one.
+    final media = MediaQuery.of(context);
+    final uprightPhone = media.orientation == Orientation.portrait && media.size.shortestSide < 600;
+    return _recordingDirector.start(
+      portrait: uprightPhone && !captureScreen,
+      preferScreenCapture: captureScreen,
+    );
   }
 
   Future<void> _maybeStartAutoRecording() async {
@@ -228,38 +246,28 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
     }
     if (controller.connectionDetails?.recordingEnabled != true || _recorder.isRecording) return;
 
-    final (videoTrack, audioTrack) = _resolveTeacherMediaTracks(controller);
+    final local = controller.localParticipant;
+    final hasSource = controller.cameraTrackFor(local) != null ||
+        controller.screenShareTrackFor(local) != null ||
+        (local?.audioTrackPublications.any((p) => p.track != null) ?? false);
     // Tracks on real devices/browsers may still be initializing — wait for the next notification/retry tick.
-    if (videoTrack == null && audioTrack == null) return;
+    if (!hasSource) return;
 
     _isStartingAutoRecord = true;
-    final local = controller.localParticipant;
-    final isScreenActive = local != null && controller.screenShareTrackFor(local) != null;
-    final profile = _recordingProfileFor(controller, isScreenActive: isScreenActive);
 
     try {
-      await _recorder.start(
-        preferScreenCapture: false,
-        includeMicAudio: true,
-        activeVideoTrack: videoTrack,
-        activeAudioTrack: audioTrack,
-        targetVideoBitsPerSecond: profile.bps,
-        targetWidth: profile.width,
-        targetHeight: profile.height,
-        targetFps: profile.fps,
-        qualityLabel: profile.label,
-      );
+      await _startRecording();
       _autoRecordSucceeded = true;
       _autoRecordRetryTimer?.cancel();
       _syncRecTicker();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
+          const SnackBar(
             content: Text(
-              '🔴 بدأ التسجيل التلقائي بجودة ${profile.label} — عند إغلاق البث ستُخيَّر بين نقله للمكتبة أو حفظه في جهازك.',
+              '🔴 بدأ التسجيل التلقائي بجودة ${RecordingLimits.label} — عند إغلاق البث ستُخيَّر بين نقله للمكتبة أو حفظه في جهازك.',
             ),
-            backgroundColor: const Color(0xFFEF4444),
-            duration: const Duration(seconds: 5),
+            backgroundColor: Color(0xFFEF4444),
+            duration: Duration(seconds: 5),
           ),
         );
       }
@@ -288,6 +296,8 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
     _autoRecordRetryTimer?.cancel();
     _recTicker?.cancel();
     _chromeHideTimer?.cancel();
+    _recordingDirector.dispose();
+    _recordingPainter.dispose();
     _recorder.dispose();
     if (_isFullScreen) {
       WebSecurityBridge.setBrowserFullscreen(false);
@@ -396,24 +406,14 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
   }
 
   void _openRecordingModal(ClassroomController controller) {
-    final (videoTrack, audioTrack) = _resolveTeacherMediaTracks(controller);
-    final local = controller.localParticipant;
-    final isScreenActive = local != null && controller.screenShareTrackFor(local) != null;
-    final profile = _recordingProfileFor(controller, isScreenActive: isScreenActive);
     RecordingSaveMethodsModal.show(
       context,
       sessionId: widget.sessionId,
       sessionTitle: widget.roomTitle ?? 'حصة مباشرة',
       initialCohortId: controller.connectionDetails?.cohortId,
-      activeVideoTrack: videoTrack,
-      activeAudioTrack: audioTrack,
       recorder: _recorder,
+      onStartRecording: ({required captureScreen}) => _startRecording(captureScreen: captureScreen),
       isRecording: _recorder.isRecording,
-      targetVideoBitsPerSecond: profile.bps,
-      targetWidth: profile.width,
-      targetHeight: profile.height,
-      targetFps: profile.fps,
-      qualityLabel: profile.label,
       onRecordingStateChanged: _syncRecTicker,
     );
   }

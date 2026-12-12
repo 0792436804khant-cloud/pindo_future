@@ -181,6 +181,13 @@ class WhiteboardSession extends ChangeNotifier {
   WhiteboardSender? sender;
   final WhiteboardLiveFeed live;
 
+  /// The stroke being drawn on this device. The board widget shows it by itself; it is kept here
+  /// so the class recording shows the writing as it happens, not only once the pen is lifted.
+  final ValueNotifier<WhiteboardStrokeEntity?> drawing = ValueNotifier(null);
+
+  /// Width / height of the area in which this teacher writes over the video (screen pen).
+  double penAreaAspect = 16 / 9;
+
   /// LiveKit reliable data packets must stay small; larger states are split into chunks.
   static const int maxPayloadBytes = 12000;
 
@@ -347,6 +354,7 @@ class WhiteboardSession extends ChangeNotifier {
     _pageCount = 1;
     _background = WhiteboardBackground.grid;
     live.clear();
+    drawing.value = null;
     _changed();
   }
 
@@ -627,6 +635,7 @@ class WhiteboardSession extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     live.dispose();
+    drawing.dispose();
     super.dispose();
   }
 }

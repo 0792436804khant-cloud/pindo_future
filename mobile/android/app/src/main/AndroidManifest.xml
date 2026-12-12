@@ -25,6 +25,9 @@
     <!-- Screen sharing: Android 10+ needs a mediaProjection foreground service while capturing -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <!-- The teacher keeps talking while showing another app: without this type Android 11+ mutes
+         the microphone as soon as Pindo Future is no longer on screen. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
 
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
@@ -68,7 +71,7 @@
         <service
             android:name=".ScreenCaptureService"
             android:exported="false"
-            android:foregroundServiceType="mediaProjection" />
+            android:foregroundServiceType="mediaProjection|microphone" />
 
         <meta-data
             android:name="flutterEmbedding"

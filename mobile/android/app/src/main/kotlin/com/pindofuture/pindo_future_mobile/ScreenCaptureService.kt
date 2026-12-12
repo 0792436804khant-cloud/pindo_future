@@ -1,5 +1,6 @@
 package com.pindofuture.pindo_future_mobile
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -7,9 +8,11 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import androidx.annotation.RequiresApi
 
 /**
  * Android 10+ only lets an app capture the screen (MediaProjection) while a foreground service of
@@ -31,7 +34,7 @@ class ScreenCaptureService : Service() {
         val notification = buildNotification()
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+                startWithTypes(notification)
             } else {
                 startForeground(NOTIFICATION_ID, notification)
             }
@@ -42,6 +45,25 @@ class ScreenCaptureService : Service() {
             stopSelf()
         }
         return START_NOT_STICKY
+    }
+
+    /**
+     * Also keeps the microphone open while another app is on screen (Android 11+). Sharing must still
+     * work for a teacher who refused the microphone, so that type is dropped when not allowed.
+     */
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun startWithTypes(notification: Notification) {
+        val projection = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+        val micAllowed = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && micAllowed) {
+            try {
+                startForeground(NOTIFICATION_ID, notification, projection or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+                return
+            } catch (e: SecurityException) {
+                // Microphone not available to services right now: share the screen without it.
+            }
+        }
+        startForeground(NOTIFICATION_ID, notification, projection)
     }
 
     override fun onDestroy() {

@@ -1,36 +1,302 @@
 import 'dart:async';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
-import 'dart:typed_data';
-import 'package:web/web.dart' as web;
-import 'live_session_recorder_types.dart';
+import 'dart:ui' show Rect, Size;
 
+import 'package:flutter/foundation.dart';
+import 'package:web/web.dart' as web;
+
+import 'live_session_recorder_types.dart';
+import 'recording_scene.dart';
+
+/// Records the class in the browser.
+///
+/// The browser's MediaRecorder stops for good when a track is added to or removed from what it
+/// records, so it never sees the camera or the shared screen directly. It records one canvas and one
+/// mixed sound, which stay the same for the whole class; changing the stage only changes what is
+/// drawn on that canvas.
 class LiveSessionRecorder {
   web.MediaRecorder? _recorder;
-  final List<web.MediaStream> _ownedStreams = [];
-  final List<web.MediaStreamTrack> _clonedTracks = [];
   final List<web.Blob> _chunks = [];
   DateTime? _startedAt;
-  Completer<LiveRecordingResult?>? _stopCompleter;
-  String _activeMimeType = 'video/mp4';
-  String _pendingSessionId = 'session';
-  String _activeQualityLabel = 'HD 720p';
-  int _activeVideoBps = 2500000;
-  web.MediaStream? _combinedStream;
-  web.MediaStreamTrack? _currentStreamVideoTrack;
-  String? _lastAttachedSourceTrackId;
+  DateTime? _endedAt;
+  bool _starting = false;
+  Completer<void>? _stopped;
+  String _mimeType = 'video/mp4';
+
+  Size _canvasSize = const Size(1280, 720);
+  RecordingScene? _scene;
+
+  web.HTMLCanvasElement? _canvas;
+  web.CanvasRenderingContext2D? _context;
+  web.HTMLCanvasElement? _overlayCanvas;
+  bool _overlayReady = false;
+  web.HTMLElement? _videoHost;
+  final _VideoLayer _main = _VideoLayer();
+  final _VideoLayer _pip = _VideoLayer();
+  _FrameClock? _clock;
+
+  web.AudioContext? _audioContext;
+  web.MediaStreamAudioDestinationNode? _audioOut;
+  final _AudioInput _mic = _AudioInput();
+  final _AudioInput _screenAudio = _AudioInput();
+  JSFunction? _resumeAudio;
+
+  /// Set when the teacher chose to film a whole window/screen instead of the class stage.
+  web.MediaStream? _displayStream;
 
   bool get isSupported => true;
-  bool get isRecording => _recorder != null && _recorder!.state == 'recording';
-  String get activeQualityLabel => _activeQualityLabel;
+  bool get isRecording => _startedAt != null && _stopped == null;
+  String get activeQualityLabel => RecordingLimits.label;
+
+  /// Size of the recorded picture, fixed for the whole recording.
+  Size get canvas => _canvasSize;
 
   int get elapsedSeconds =>
-      _startedAt == null ? 0 : DateTime.now().difference(_startedAt!).inSeconds;
+      _startedAt == null ? 0 : (_endedAt ?? DateTime.now()).difference(_startedAt!).inSeconds;
 
-  String _pickBestMimeType() {
-    // Prefer MP4/H264 when supported so recordings play seamlessly on both iPhone Safari and Chrome/Android
+  Future<void> start({
+    required RecordingScene scene,
+    required Size canvas,
+    bool preferScreenCapture = false,
+  }) async {
+    if (_startedAt != null || _starting) return;
+    _starting = true;
+    _release();
+    _chunks.clear();
+    _endedAt = null;
+    _canvasSize = canvas;
+
+    if (preferScreenCapture) await _openDisplayCapture();
+
+    try {
+      _setUpPicture();
+      _setUpSound();
+      _applyScene(scene);
+
+      final picture = _canvas!.captureStream(RecordingLimits.maxFps);
+      final stream = web.MediaStream();
+      for (final track in picture.getVideoTracks().toDart) {
+        stream.addTrack(track);
+      }
+      for (final track in _audioOut?.stream.getAudioTracks().toDart ?? const <web.MediaStreamTrack>[]) {
+        stream.addTrack(track);
+      }
+
+      _mimeType = _pickBestMimeType();
+      final recorder = _createMediaRecorder(stream, _mimeType);
+      recorder.addEventListener(
+        'dataavailable',
+        ((web.BlobEvent event) {
+          if (event.data.size > 0) _chunks.add(event.data);
+        }).toJS,
+      );
+      recorder.addEventListener(
+        'stop',
+        ((web.Event _) {
+          // Normally answers stop(). If the browser stopped by itself, what was recorded is kept
+          // and handed over when the class ends.
+          _endedAt ??= DateTime.now();
+          final stopped = _stopped;
+          if (stopped != null && !stopped.isCompleted) stopped.complete();
+        }).toJS,
+      );
+      _recorder = recorder;
+      _drawFrame();
+      _clock = _FrameClock(RecordingLimits.maxFps, _drawFrame)..start();
+      // Saved in pieces of 4 seconds: light on memory over a class of several hours.
+      recorder.start(4000);
+      _startedAt = DateTime.now();
+    } catch (e) {
+      _release();
+      rethrow;
+    } finally {
+      _starting = false;
+    }
+  }
+
+  /// Switches what is being recorded (camera, shared screen, whiteboard, microphone).
+  void updateScene(RecordingScene scene) {
+    if (!isRecording) return;
+    _applyScene(scene);
+  }
+
+  /// New picture of the layer drawn by the app; null removes it.
+  Future<void> updateOverlay(RecordingOverlayFrame? frame) async {
+    final overlay = _overlayCanvas;
+    if (!isRecording || overlay == null) return;
+    if (frame == null) {
+      _overlayReady = false;
+      return;
+    }
+    if (overlay.width != frame.width || overlay.height != frame.height) {
+      overlay.width = frame.width;
+      overlay.height = frame.height;
+    }
+    final pixels = frame.rgba.buffer.asUint8ClampedList(frame.rgba.offsetInBytes, frame.rgba.lengthInBytes);
+    final context = overlay.getContext('2d') as web.CanvasRenderingContext2D?;
+    if (context == null) return;
+    context.putImageData(web.ImageData(pixels.toJS, frame.width, frame.height.toJS), 0, 0);
+    _overlayReady = true;
+  }
+
+  // ------------------------------------------------------------------ picture
+
+  void _setUpPicture() {
+    final canvas = web.document.createElement('canvas') as web.HTMLCanvasElement
+      ..width = _canvasSize.width.round()
+      ..height = _canvasSize.height.round();
+    _canvas = canvas;
+    _context = canvas.getContext('2d', {'alpha': false}.jsify()) as web.CanvasRenderingContext2D?;
+    if (_context == null) throw UnsupportedError('هذا المتصفح لا يدعم تسجيل الحصة.');
+    _overlayCanvas = web.document.createElement('canvas') as web.HTMLCanvasElement;
+    _overlayReady = false;
+
+    // Videos must be part of the page, or Safari stops refreshing them. They stay out of sight.
+    final host = web.document.createElement('div') as web.HTMLElement;
+    host.setAttribute('aria-hidden', 'true');
+    host.style
+      ..position = 'fixed'
+      ..left = '0'
+      ..top = '0'
+      ..width = '2px'
+      ..height = '2px'
+      ..overflow = 'hidden'
+      ..opacity = '0.01'
+      ..pointerEvents = 'none'
+      ..zIndex = '-1';
+    web.document.body?.append(host);
+    _videoHost = host;
+    _main.attach(host);
+    _pip.attach(host);
+  }
+
+  void _applyScene(RecordingScene scene) {
+    final previous = _scene;
+    if (previous == null || previous.overlay != scene.overlay) _overlayReady = false;
+    _scene = scene;
+
+    final display = _displayStream?.getVideoTracks().toDart.firstOrNull;
+    _main.show(display ?? _jsTrack(scene.mainTrack));
+    _pip.show(display != null ? null : _jsTrack(scene.pipTrack));
+
+    final context = _audioContext;
+    final out = _audioOut;
+    if (context != null && out != null) {
+      _mic.connect(context, out, _jsTrack(scene.micTrack), scene.micEnabled ? 1 : 0);
+      final displayAudio = _displayStream?.getAudioTracks().toDart.firstOrNull;
+      _screenAudio.connect(context, out, displayAudio ?? _jsTrack(scene.screenAudioTrack), 1);
+    }
+  }
+
+  void _drawFrame() {
+    final context = _context;
+    final scene = _scene;
+    if (context == null || scene == null) return;
+    try {
+      context.fillStyle = '#0B1120'.toJS;
+      context.fillRect(0, 0, _canvasSize.width, _canvasSize.height);
+
+      final layout = scene.layout;
+      var video = _main.draw(context, layout.main);
+      if (_displayStream != null) return;
+      // The shared screen has not sent its first picture yet: keep showing the teacher.
+      final waitingForMain = video == null && scene.mainTrack != null;
+      if (waitingForMain) video = _pip.draw(context, layout.main);
+
+      final overlay = _overlayCanvas;
+      if (_overlayReady && overlay != null) {
+        final pen = layout.penAspect;
+        final area = pen != null && video != null ? RecordingLayout.penAreaAround(video, pen) : layout.overlay;
+        context.drawImage(overlay, area.left, area.top, area.width, area.height);
+      }
+      final pip = layout.pip;
+      if (pip != null && !waitingForMain) _pip.draw(context, pip);
+    } catch (e) {
+      debugPrint('Recording: frame skipped: $e');
+    }
+  }
+
+  // ------------------------------------------------------------------ sound
+
+  void _setUpSound() {
+    try {
+      final context = web.AudioContext();
+      _audioContext = context;
+      _audioOut = context.createMediaStreamDestination();
+      // Browsers may hold the sound back until the next touch, or after a phone call (iPhone).
+      final resume = ((web.Event _) {
+        if (context.state != 'running' && context.state != 'closed') {
+          context.resume().toDart.ignore();
+        }
+      }).toJS;
+      _resumeAudio = resume;
+      web.document.addEventListener('pointerdown', resume);
+      web.document.addEventListener('visibilitychange', resume);
+      context.resume().toDart.ignore();
+    } catch (e) {
+      debugPrint('Recording: sound mixer unavailable: $e');
+      _audioContext = null;
+      _audioOut = null;
+    }
+  }
+
+  // ------------------------------------------------------------------ sources
+
+  web.MediaStreamTrack? _jsTrack(dynamic livekitTrack) {
+    if (livekitTrack == null) return null;
+    try {
+      return (livekitTrack.mediaStreamTrack as dynamic).jsTrack as web.MediaStreamTrack?;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static bool _canUseDisplayCapture() {
+    try {
+      final ua = web.window.navigator.userAgent.toLowerCase();
+      if (ua.contains('iphone') || ua.contains('ipad') || ua.contains('android')) return false;
+      return (web.window.navigator.mediaDevices as JSObject).hasProperty('getDisplayMedia'.toJS).toDart;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _openDisplayCapture() async {
+    if (!_canUseDisplayCapture()) return;
+    try {
+      final stream = await web.window.navigator.mediaDevices
+          .getDisplayMedia(web.DisplayMediaStreamOptions(
+            video: {
+              'width': {'ideal': RecordingLimits.maxWidth},
+              'height': {'ideal': RecordingLimits.maxHeight},
+              'frameRate': {'max': RecordingLimits.maxFps},
+            }.jsify()!,
+            audio: true.toJS,
+          ))
+          .toDart;
+      _displayStream = stream;
+      // "Stop sharing" in the browser bar: carry on with the class stage.
+      stream.getVideoTracks().toDart.firstOrNull?.addEventListener(
+            'ended',
+            ((web.Event _) {
+              _displayStream = null;
+              final scene = _scene;
+              if (isRecording && scene != null) _applyScene(scene);
+            }).toJS,
+          );
+    } catch (_) {
+      // The teacher closed the picker: record the class stage.
+    }
+  }
+
+  // ------------------------------------------------------------------ file
+
+  static String _pickBestMimeType() {
+    // Prefer MP4/H264 when supported so recordings play on both iPhone Safari and Chrome/Android.
     const candidates = [
       'video/mp4;codecs=avc1,mp4a.40.2',
+      'video/mp4;codecs=avc1.42E01F,mp4a.40.2',
       'video/mp4',
       'video/webm;codecs=h264,opus',
       'video/webm;codecs=vp8,opus',
@@ -38,284 +304,58 @@ class LiveSessionRecorder {
     ];
     for (final candidate in candidates) {
       try {
-        if (web.MediaRecorder.isTypeSupported(candidate)) {
-          return candidate;
-        }
+        if (web.MediaRecorder.isTypeSupported(candidate)) return candidate;
       } catch (_) {}
     }
     return 'video/webm';
   }
 
-  bool _canUseDisplayCapture() {
-    try {
-      final ua = web.window.navigator.userAgent.toLowerCase();
-      final isMobile = ua.contains('iphone') || ua.contains('ipad') || ua.contains('android');
-      if (isMobile) return false;
-      final mediaDevices = web.window.navigator.mediaDevices;
-      return (mediaDevices as JSObject).hasProperty('getDisplayMedia'.toJS).toDart;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  /// Downscales a cloned live track (which may be a 1080p or 4K screen share) to 720p for the recording.
-  ///
-  /// Only the recorder's own copy is resized; the live stream keeps its full quality. Safari can
-  /// resize the shared camera/screen source for every copy, so there only the bitrate cap applies.
-  Future<void> _capTo720p(web.MediaStreamTrack track) async {
-    if (_isWebKitSafari()) return;
-    try {
-      final constraints = <String, Object>{
-        'width': {'max': RecordingLimits.maxWidth},
-        'height': {'max': RecordingLimits.maxHeight},
-        'frameRate': {'max': RecordingLimits.maxFps},
-      }.jsify() as web.MediaTrackConstraints;
-      await track.applyConstraints(constraints).toDart;
-    } catch (_) {
-      // Some sources cannot be rescaled; the bitrate cap still keeps the file small.
-    }
-  }
-
-  bool _isWebKitSafari() {
-    final ua = web.window.navigator.userAgent;
-    return ua.contains('Safari') && !ua.contains('Chrome') && !ua.contains('Chromium') && !ua.contains('Edg') && !ua.contains('Android');
-  }
-
-  web.MediaStreamTrack? _cloneJsTrack(dynamic livekitTrack) {
-    if (livekitTrack == null) return null;
-    try {
-      final webrtcTrack = livekitTrack.mediaStreamTrack;
-      if (webrtcTrack == null) return null;
-      final rawJsTrack = (webrtcTrack as dynamic).jsTrack;
-      if (rawJsTrack != null) {
-        final trackObj = rawJsTrack as web.MediaStreamTrack;
-        final cloned = trackObj.clone();
-        _clonedTracks.add(cloned);
-        return cloned;
-      }
-    } catch (_) {}
-    return null;
-  }
-
-  Future<void> start({
-    bool preferScreenCapture = true,
-    bool includeMicAudio = true,
-    dynamic activeVideoTrack,
-    dynamic activeAudioTrack,
-    int? targetVideoBitsPerSecond,
-    int? targetWidth,
-    int? targetHeight,
-    int? targetFps,
-    String qualityLabel = 'HD 720p',
-  }) async {
-    if (isRecording) return;
-    _cleanupStreams();
-    _chunks.clear();
-
-    // Recordings are always stored at 720p / ~1 Mbps, whatever the live stream quality.
-    final effectiveWidth = RecordingLimits.width(targetWidth);
-    final effectiveHeight = RecordingLimits.height(targetHeight);
-    final effectiveFps = RecordingLimits.fps(targetFps);
-    final effectiveBps = RecordingLimits.bitrate(targetVideoBitsPerSecond);
-    _activeQualityLabel = RecordingLimits.label;
-    _activeVideoBps = effectiveBps;
-
-    final mediaDevices = web.window.navigator.mediaDevices;
-    final web.MediaStream combinedStream = web.MediaStream();
-    _combinedStream = combinedStream;
-
-    // 1. Desktop Screen Capture if requested & supported
-    if (preferScreenCapture && _canUseDisplayCapture()) {
-      try {
-        final videoConstraints = <String, Object>{
-          'width': {'ideal': effectiveWidth},
-          'height': {'ideal': effectiveHeight},
-          'frameRate': {'ideal': effectiveFps, 'max': effectiveFps},
-        }.jsify();
-
-        final displayOptions = web.DisplayMediaStreamOptions(
-          video: videoConstraints ?? true.toJS,
-          audio: true.toJS,
-        );
-        final screenStream = await mediaDevices.getDisplayMedia(displayOptions).toDart;
-        _ownedStreams.add(screenStream);
-        for (final track in screenStream.getTracks().toDart) {
-          combinedStream.addTrack(track);
-        }
-      } catch (_) {
-        // User declined screen picker or unsupported -> fall back cleanly to active camera track
-      }
-    }
-
-    // 2. Clone active LiveKit video track (safe on iPhone Safari & avoids hardware camera contention)
-    if (combinedStream.getVideoTracks().toDart.isEmpty) {
-      final clonedVideo = _cloneJsTrack(activeVideoTrack);
-      if (clonedVideo != null) {
-        await _capTo720p(clonedVideo);
-        _currentStreamVideoTrack = clonedVideo;
-        _lastAttachedSourceTrackId = _extractJsTrackId(activeVideoTrack);
-        combinedStream.addTrack(clonedVideo);
-      } else {
-        try {
-          final camConstraints = <String, Object>{
-            'width': {'ideal': effectiveWidth},
-            'height': {'ideal': effectiveHeight},
-            'frameRate': {'ideal': effectiveFps},
-          }.jsify();
-          final camStream = await mediaDevices
-              .getUserMedia(web.MediaStreamConstraints(video: camConstraints ?? true.toJS))
-              .toDart;
-          _ownedStreams.add(camStream);
-          for (final track in camStream.getVideoTracks().toDart) {
-            _currentStreamVideoTrack = track;
-            combinedStream.addTrack(track);
-          }
-        } catch (_) {}
-      }
-    }
-
-    // 3. Attach microphone audio (cloned from LiveKit mic track first, fallback to getUserMedia)
-    if (includeMicAudio && combinedStream.getAudioTracks().toDart.isEmpty) {
-      final clonedAudio = _cloneJsTrack(activeAudioTrack);
-      if (clonedAudio != null) {
-        combinedStream.addTrack(clonedAudio);
-      } else {
-        try {
-          final micStream = await mediaDevices
-              .getUserMedia(web.MediaStreamConstraints(audio: true.toJS))
-              .toDart;
-          _ownedStreams.add(micStream);
-          for (final track in micStream.getAudioTracks().toDart) {
-            combinedStream.addTrack(track);
-          }
-        } catch (_) {}
-      }
-    }
-
-    if (combinedStream.getTracks().toDart.isEmpty) {
-      _cleanupStreams();
-      throw UnsupportedError('تعذر العثور على مصدر كاميرا أو صوت نشط للتسجيل.');
-    }
-
-    _activeMimeType = _pickBestMimeType();
-    final recorder = _createMediaRecorder(combinedStream, _activeMimeType, effectiveBps);
-
-    recorder.addEventListener(
-      'dataavailable',
-      ((web.BlobEvent event) {
-        if (event.data.size > 0) {
-          _chunks.add(event.data);
-        }
-      }).toJS,
-    );
-
-    recorder.addEventListener(
-      'stop',
-      ((web.Event _) {
-        _finalizeStop();
-      }).toJS,
-    );
-
-    _recorder = recorder;
-    _startedAt = DateTime.now();
-    // 4s timeslices keep chunk metadata overhead minimal over 4-5 hour classes
-    recorder.start(4000);
-  }
-
-  String? _extractJsTrackId(dynamic livekitTrack) {
-    if (livekitTrack == null) return null;
-    try {
-      final rawJs = (livekitTrack.mediaStreamTrack as dynamic).jsTrack as web.MediaStreamTrack?;
-      return rawJs?.id;
-    } catch (_) {
-      return null;
-    }
-  }
-
-  web.MediaRecorder _createMediaRecorder(
-    web.MediaStream stream,
-    String mimeType,
-    int videoBitsPerSecond,
-  ) {
+  web.MediaRecorder _createMediaRecorder(web.MediaStream stream, String mimeType) {
     try {
       return web.MediaRecorder(
         stream,
         web.MediaRecorderOptions(
           mimeType: mimeType,
-          videoBitsPerSecond: videoBitsPerSecond,
+          videoBitsPerSecond: RecordingLimits.videoBitsPerSecond,
           audioBitsPerSecond: RecordingLimits.audioBitsPerSecond,
         ),
       );
     } catch (_) {
-      try {
-        return web.MediaRecorder(
-          stream,
-          web.MediaRecorderOptions(mimeType: mimeType),
-        );
-      } catch (_) {
-        return web.MediaRecorder(stream);
-      }
+      return web.MediaRecorder(stream, web.MediaRecorderOptions(mimeType: mimeType));
     }
   }
 
-  /// Dynamically switch the live recorded video track (e.g. Camera <-> Screen Share) without stopping REC.
-  void updateVideoTrack(dynamic livekitVideoTrack) {
-    final stream = _combinedStream;
-    if (!isRecording || stream == null || livekitVideoTrack == null) return;
-    final nextId = _extractJsTrackId(livekitVideoTrack);
-    if (nextId != null && nextId == _lastAttachedSourceTrackId) return;
+  Future<LiveRecordingResult?> stop({String sessionId = 'session'}) async {
+    final recorder = _recorder;
+    if (recorder == null || !isRecording) return null;
 
-    final cloned = _cloneJsTrack(livekitVideoTrack);
-    if (cloned == null) return;
-    unawaited(_capTo720p(cloned));
-
-    try {
-      final prev = _currentStreamVideoTrack;
-      if (prev != null) {
-        stream.removeTrack(prev);
-        prev.stop();
-      }
-      stream.addTrack(cloned);
-      _currentStreamVideoTrack = cloned;
-      _lastAttachedSourceTrackId = nextId;
-    } catch (_) {}
-  }
-
-  Future<void> _finalizeStop() async {
-    try {
-      if (_chunks.isEmpty) {
-        _stopCompleter?.complete(null);
-      } else {
-        final baseMime = _activeMimeType.split(';').first;
-        // Wrap native browser chunks into a single Blob WITHOUT copying multi-GB video into Dart RAM
-        final blob = web.Blob(
-          _chunks.toJS,
-          web.BlobPropertyBag(type: baseMime),
-        );
-        final int totalBytes = blob.size;
-        _chunks.clear();
-        final ext = baseMime.contains('mp4') ? 'mp4' : 'webm';
-        final stamp = DateTime.now().millisecondsSinceEpoch;
-        _stopCompleter?.complete(
-          LiveRecordingResult(
-            sizeBytes: totalBytes,
-            webBlob: blob,
-            mimeType: baseMime,
-            filename: '${_pendingSessionId}_$stamp.$ext',
-            durationSeconds: elapsedSeconds,
-            qualityLabel: _activeQualityLabel,
-            videoBitsPerSecond: _activeVideoBps,
-          ),
-        );
-      }
-    } catch (e) {
-      _stopCompleter?.completeError(e);
-    } finally {
-      _chunks.clear();
-      _cleanupStreams();
-      _recorder = null;
-      _startedAt = null;
+    final stopped = _stopped = Completer<void>();
+    if (recorder.state != 'inactive') {
+      recorder.stop();
+      // Even if the browser never answers, the pieces already received make a usable video.
+      await stopped.future.timeout(const Duration(seconds: 10), onTimeout: () {});
     }
+    _endedAt ??= DateTime.now();
+
+    LiveRecordingResult? result;
+    if (_chunks.isNotEmpty) {
+      final baseMime = _mimeType.split(';').first;
+      // One Blob over the browser's own pieces: nothing is copied into Dart memory.
+      final blob = web.Blob(_chunks.toJS, web.BlobPropertyBag(type: baseMime));
+      final stamp = DateTime.now().millisecondsSinceEpoch;
+      result = LiveRecordingResult(
+        sizeBytes: blob.size,
+        webBlob: blob,
+        mimeType: baseMime,
+        filename: '${sessionId}_$stamp.${baseMime.contains('mp4') ? 'mp4' : 'webm'}',
+        durationSeconds: elapsedSeconds,
+        qualityLabel: RecordingLimits.label,
+        videoBitsPerSecond: RecordingLimits.videoBitsPerSecond,
+      );
+    }
+    _chunks.clear();
+    _release();
+    return result;
   }
 
   /// Read only a small byte range [start, end) from the recorded Blob for chunked upload.
@@ -323,41 +363,13 @@ class LiveSessionRecorder {
     final safeEnd = end.clamp(start, result.sizeBytes);
     final blob = result.webBlob as web.Blob?;
     if (blob != null) {
-      final slice = blob.slice(start, safeEnd, result.mimeType);
-      final buffer = await slice.arrayBuffer().toDart;
+      final buffer = await blob.slice(start, safeEnd, result.mimeType).arrayBuffer().toDart;
       return buffer.toDart.asUint8List();
     }
-    final bytes = result.bytes;
-    if (bytes != null) {
-      return bytes.sublist(start, safeEnd);
-    }
-    return Uint8List(0);
+    return result.bytes?.sublist(start, safeEnd) ?? Uint8List(0);
   }
 
-  Future<void> discardLocalRecording(LiveRecordingResult result) async {
-    _chunks.clear();
-  }
-
-  Future<LiveRecordingResult?> stop({String sessionId = 'session'}) async {
-    final recorder = _recorder;
-    if (recorder == null || recorder.state == 'inactive') {
-      _cleanupStreams();
-      return null;
-    }
-
-    _pendingSessionId = sessionId;
-    _stopCompleter = Completer<LiveRecordingResult?>();
-    recorder.stop();
-    return _stopCompleter!.future.timeout(
-      const Duration(seconds: 10),
-      onTimeout: () {
-        _cleanupStreams();
-        _recorder = null;
-        _startedAt = null;
-        return null;
-      },
-    );
-  }
+  Future<void> discardLocalRecording(LiveRecordingResult result) async {}
 
   Future<String?> triggerLocalDownload(LiveRecordingResult result) async {
     final blob = (result.webBlob as web.Blob?) ??
@@ -382,33 +394,184 @@ class LiveSessionRecorder {
     return 'تم تحميل وحفظ الفيديو (${result.filename}) على جهازك بنجاح.';
   }
 
-  void _cleanupStreams() {
-    _currentStreamVideoTrack = null;
-    _lastAttachedSourceTrackId = null;
-    _combinedStream = null;
-    for (final track in _clonedTracks) {
-      try {
-        track.stop();
-      } catch (_) {}
-    }
-    _clonedTracks.clear();
+  /// Frees everything used while recording. LiveKit's own tracks are left running.
+  void _release() {
+    _clock?.stop();
+    _clock = null;
+    _main.release();
+    _pip.release();
+    _videoHost?.remove();
+    _videoHost = null;
+    _canvas = null;
+    _context = null;
+    _overlayCanvas = null;
+    _overlayReady = false;
 
-    for (final stream in _ownedStreams) {
-      for (final track in stream.getTracks().toDart) {
-        try {
-          track.stop();
-        } catch (_) {}
-      }
+    final resume = _resumeAudio;
+    if (resume != null) {
+      web.document.removeEventListener('pointerdown', resume);
+      web.document.removeEventListener('visibilitychange', resume);
+      _resumeAudio = null;
     }
-    _ownedStreams.clear();
+    _mic.release();
+    _screenAudio.release();
+    final context = _audioContext;
+    if (context != null && context.state != 'closed') context.close().toDart.ignore();
+    _audioContext = null;
+    _audioOut = null;
+
+    for (final track in _displayStream?.getTracks().toDart ?? const <web.MediaStreamTrack>[]) {
+      track.stop();
+    }
+    _displayStream = null;
+    _scene = null;
+    _recorder = null;
+    _startedAt = null;
+    _stopped = null;
   }
 
   void dispose() {
-    if (_recorder != null && _recorder!.state == 'recording') {
+    final recorder = _recorder;
+    if (recorder != null && recorder.state != 'inactive') {
       try {
-        _recorder!.stop();
+        recorder.stop();
       } catch (_) {}
     }
-    _cleanupStreams();
+    _chunks.clear();
+    _release();
+  }
+}
+
+/// A hidden video element that follows one live track and is copied onto the recorded canvas.
+class _VideoLayer {
+  web.HTMLVideoElement? _element;
+  String? _trackId;
+
+  void attach(web.HTMLElement host) {
+    final element = web.document.createElement('video') as web.HTMLVideoElement
+      ..muted = true
+      ..autoplay = true
+      ..playsInline = true;
+    element.setAttribute('playsinline', '');
+    element.style
+      ..width = '2px'
+      ..height = '2px';
+    host.append(element);
+    _element = element;
+  }
+
+  void show(web.MediaStreamTrack? track) {
+    final element = _element;
+    if (element == null || _trackId == track?.id) return;
+    _trackId = track?.id;
+    if (track == null) {
+      element.srcObject = null;
+      return;
+    }
+    element.srcObject = web.MediaStream([track].toJS);
+    element.play().toDart.then((_) {}, onError: (Object _) {});
+  }
+
+  /// Draws the current picture inside [area] without cropping; returns where it landed.
+  Rect? draw(web.CanvasRenderingContext2D context, Rect area) {
+    final element = _element;
+    if (element == null || _trackId == null || element.readyState < 2) return null;
+    final width = element.videoWidth;
+    final height = element.videoHeight;
+    if (width == 0 || height == 0) return null;
+    if (element.paused) element.play().toDart.then((_) {}, onError: (Object _) {});
+    final place = RecordingLayout.fit(width / height, area);
+    context.drawImage(element, place.left, place.top, place.width, place.height);
+    return place;
+  }
+
+  void release() {
+    _element?.srcObject = null;
+    _element?.remove();
+    _element = null;
+    _trackId = null;
+  }
+}
+
+/// One sound source of the recording, replaced without interrupting it.
+class _AudioInput {
+  web.MediaStreamAudioSourceNode? _source;
+  web.GainNode? _gain;
+  String? _trackId;
+
+  void connect(web.AudioContext context, web.AudioNode out, web.MediaStreamTrack? track, num volume) {
+    if (_trackId != track?.id) {
+      release();
+      if (track != null) {
+        try {
+          final source = context.createMediaStreamSource(web.MediaStream([track].toJS));
+          final gain = context.createGain();
+          source.connect(gain);
+          gain.connect(out);
+          _source = source;
+          _gain = gain;
+          _trackId = track.id;
+        } catch (e) {
+          debugPrint('Recording: sound source skipped: $e');
+        }
+      }
+    }
+    _gain?.gain.value = volume.toDouble();
+  }
+
+  void release() {
+    try {
+      _source?.disconnect();
+      _gain?.disconnect();
+    } catch (_) {}
+    _source = null;
+    _gain = null;
+    _trackId = null;
+  }
+}
+
+/// Ticks at a steady rate even when the tab is hidden.
+///
+/// Page timers drop to one tick a second as soon as the teacher opens the window being shared, which
+/// is exactly when the recording matters most. Timers inside a worker are not slowed down.
+class _FrameClock {
+  _FrameClock(this.fps, this.onTick);
+
+  final int fps;
+  final void Function() onTick;
+  web.Worker? _worker;
+  String? _url;
+  Timer? _fallback;
+
+  void start() {
+    final interval = (1000 / fps).round();
+    try {
+      final code = 'setInterval(function(){postMessage(0)},$interval);';
+      final blob = web.Blob([code.toJS].toJS, web.BlobPropertyBag(type: 'application/javascript'));
+      final url = web.URL.createObjectURL(blob);
+      _url = url;
+      final worker = web.Worker(url.toJS);
+      worker.onmessage = ((web.Event _) => onTick()).toJS;
+      worker.onerror = ((web.Event _) => _startFallback(interval)).toJS;
+      _worker = worker;
+    } catch (_) {
+      _startFallback(interval);
+    }
+  }
+
+  void _startFallback(int interval) {
+    _worker?.terminate();
+    _worker = null;
+    _fallback ??= Timer.periodic(Duration(milliseconds: interval), (_) => onTick());
+  }
+
+  void stop() {
+    _worker?.terminate();
+    _worker = null;
+    _fallback?.cancel();
+    _fallback = null;
+    final url = _url;
+    if (url != null) web.URL.revokeObjectURL(url);
+    _url = null;
   }
 }

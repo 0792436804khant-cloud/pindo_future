@@ -1,103 +1,169 @@
+import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
-import 'package:file_picker/file_picker.dart';
-import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
-import 'live_session_recorder_types.dart';
 
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+// The WebRTC build livekit_client itself depends on.
+// ignore: depend_on_referenced_packages
+import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
+
+import 'live_session_recorder_types.dart';
+import 'recording_scene.dart';
+
+/// Records the class in the phone app.
+///
+/// Android uses our own recorder (`ClassRecorder.kt`), which composes camera, shared screen and
+/// whiteboard into one video. iOS is not distributed yet and still records a single video track.
 class LiveSessionRecorder {
-  rtc.MediaRecorder? _nativeRecorder;
-  String? _outputFilePath;
+  static const MethodChannel _channel = MethodChannel('pindo_future/class_recorder');
+  static const String _filePrefix = 'pindo_rec_';
+
+  rtc.MediaRecorder? _iosRecorder;
+  String? _path;
   DateTime? _startedAt;
-  String _activeQualityLabel = 'HD 720p';
-  int _activeVideoBps = 2500000;
+  bool _busy = false;
+  Size _canvasSize = const Size(1280, 720);
+
+  static bool get _isAndroid => defaultTargetPlatform == TargetPlatform.android;
 
   bool get isSupported => true;
-  bool get isRecording => _nativeRecorder != null && _startedAt != null;
-  String get activeQualityLabel => _activeQualityLabel;
+  bool get isRecording => _startedAt != null;
+  String get activeQualityLabel => RecordingLimits.label;
 
-  int get elapsedSeconds =>
-      _startedAt == null ? 0 : DateTime.now().difference(_startedAt!).inSeconds;
+  /// Size of the recorded picture, fixed for the whole recording.
+  Size get canvas => _canvasSize;
+
+  int get elapsedSeconds => _startedAt == null ? 0 : DateTime.now().difference(_startedAt!).inSeconds;
 
   Future<void> start({
-    bool preferScreenCapture = true,
-    bool includeMicAudio = true,
-    dynamic activeVideoTrack,
-    dynamic activeAudioTrack,
-    int? targetVideoBitsPerSecond,
-    int? targetWidth,
-    int? targetHeight,
-    int? targetFps,
-    String qualityLabel = 'HD 720p',
+    required RecordingScene scene,
+    required Size canvas,
+    bool preferScreenCapture = false,
   }) async {
-    if (isRecording) return;
-
-    rtc.MediaStreamTrack? videoTrack;
+    if (isRecording || _busy) return;
+    _busy = true;
     try {
-      videoTrack = activeVideoTrack?.mediaStreamTrack as rtc.MediaStreamTrack?;
-    } catch (_) {}
-
-    if (videoTrack == null) {
-      throw UnsupportedError(
-        'يرجى تفعيل الكاميرا أولاً لبدء تسجيل البث على الهاتف، أو رفع ملف فيديو مسجل إلى المكتبة.',
-      );
+      await _deleteForgottenRecordings();
+      _canvasSize = canvas;
+      final path = '${Directory.systemTemp.path}/$_filePrefix${DateTime.now().millisecondsSinceEpoch}.mp4';
+      if (_isAndroid) {
+        await _channel.invokeMethod<void>('start', {
+          'path': path,
+          'width': canvas.width.round(),
+          'height': canvas.height.round(),
+          'fps': RecordingLimits.maxFps,
+          'video_bitrate': RecordingLimits.videoBitsPerSecond,
+          'audio_bitrate': RecordingLimits.audioBitsPerSecond,
+          ..._sceneArguments(scene),
+        });
+      } else {
+        await _startOnIos(path, scene);
+      }
+      _path = path;
+      _startedAt = DateTime.now();
+    } finally {
+      _busy = false;
     }
-
-    _activeQualityLabel = qualityLabel;
-    _activeVideoBps = (targetVideoBitsPerSecond ?? 2500000).clamp(600000, 14000000);
-
-    final tempDir = Directory.systemTemp;
-    final stamp = DateTime.now().millisecondsSinceEpoch;
-    _outputFilePath = '${tempDir.path}/pindo_rec_$stamp.mp4';
-
-    final recorder = rtc.MediaRecorder();
-    await recorder.start(
-      _outputFilePath!,
-      videoTrack: videoTrack,
-      audioChannel: includeMicAudio ? rtc.RecorderAudioChannel.INPUT : null,
-    );
-    _nativeRecorder = recorder;
-    _startedAt = DateTime.now();
   }
 
-  void updateVideoTrack(dynamic activeVideoTrack) {
-    // Native rtc.MediaRecorder remains bound to its initial track until stop.
+  Future<void> _startOnIos(String path, RecordingScene scene) async {
+    final track = (scene.mainTrack ?? scene.pipTrack)?.mediaStreamTrack as rtc.MediaStreamTrack?;
+    if (track == null) throw UnsupportedError('يرجى تفعيل الكاميرا أولاً لبدء تسجيل البث.');
+    final recorder = rtc.MediaRecorder();
+    await recorder.start(path, videoTrack: track, audioChannel: rtc.RecorderAudioChannel.INPUT);
+    _iosRecorder = recorder;
+  }
+
+  static Map<String, Object?> _sceneArguments(RecordingScene scene) => {
+        'main_track': RecordingScene.trackId(scene.mainTrack),
+        'pip_track': RecordingScene.trackId(scene.pipTrack),
+        'mic_track': RecordingScene.trackId(scene.micTrack),
+        'mic_enabled': scene.micEnabled,
+        'overlay_kind': scene.overlay.name,
+        'main': _area(scene.layout.main),
+        'overlay': _area(scene.layout.overlay),
+        'pip': scene.layout.pip == null ? null : _area(scene.layout.pip!),
+        'pen_aspect': scene.layout.penAspect,
+      };
+
+  static List<double> _area(Rect r) => [r.left, r.top, r.width, r.height];
+
+  /// Switches what is being recorded (camera, shared screen, whiteboard, microphone).
+  void updateScene(RecordingScene scene) {
+    if (!isRecording || !_isAndroid) return;
+    unawaited(_send('scene', _sceneArguments(scene)));
+  }
+
+  /// New picture of the layer drawn by the app; null removes it.
+  Future<void> updateOverlay(RecordingOverlayFrame? frame) async {
+    if (!isRecording || !_isAndroid) return;
+    await _send('overlay', {
+      'rgba': frame?.rgba,
+      'width': frame?.width ?? 0,
+      'height': frame?.height ?? 0,
+    });
+  }
+
+  Future<void> _send(String method, Map<String, Object?> arguments) async {
+    try {
+      await _channel.invokeMethod<void>(method, arguments);
+    } catch (e) {
+      debugPrint('Recording: $method failed: $e');
+    }
   }
 
   Future<LiveRecordingResult?> stop({String sessionId = 'session'}) async {
-    final recorder = _nativeRecorder;
-    final path = _outputFilePath;
-    final duration = elapsedSeconds;
-    _nativeRecorder = null;
+    final path = _path;
+    var seconds = elapsedSeconds;
+    final iosRecorder = _iosRecorder;
+    final wasRecording = isRecording;
+    _iosRecorder = null;
     _startedAt = null;
-    _outputFilePath = null;
-
-    if (recorder == null || path == null) return null;
+    _path = null;
+    if (!wasRecording || path == null) return null;
 
     try {
-      await recorder.stop();
+      if (iosRecorder != null) {
+        await iosRecorder.stop();
+      } else {
+        final report = await _channel.invokeMapMethod<String, Object?>('stop');
+        if (report?['error'] != null) debugPrint('Recording ended early: ${report!['error']}');
+        final ms = report?['duration_ms'] as int?;
+        if (ms == null) return null;
+        seconds = (ms / 1000).round();
+      }
       final file = File(path);
       if (!await file.exists()) return null;
       final sizeBytes = await file.length();
       if (sizeBytes <= 0) {
-        try {
-          await file.delete();
-        } catch (_) {}
+        await file.delete();
         return null;
       }
-
-      final stamp = DateTime.now().millisecondsSinceEpoch;
       return LiveRecordingResult(
         sizeBytes: sizeBytes,
         localFilePath: path,
         mimeType: 'video/mp4',
-        filename: '${sessionId}_$stamp.mp4',
-        durationSeconds: duration,
-        qualityLabel: _activeQualityLabel,
-        videoBitsPerSecond: _activeVideoBps,
+        filename: '${sessionId}_${DateTime.now().millisecondsSinceEpoch}.mp4',
+        durationSeconds: seconds,
+        qualityLabel: RecordingLimits.label,
+        videoBitsPerSecond: RecordingLimits.videoBitsPerSecond,
       );
-    } catch (_) {
+    } catch (e) {
+      debugPrint('Recording could not be finished: $e');
       return null;
     }
+  }
+
+  /// A class weighs about 450 MB an hour: do not let abandoned copies fill the phone.
+  static Future<void> _deleteForgottenRecordings() async {
+    try {
+      final limit = DateTime.now().subtract(const Duration(days: 3));
+      await for (final entry in Directory.systemTemp.list()) {
+        if (entry is! File || !entry.uri.pathSegments.last.startsWith(_filePrefix)) continue;
+        if ((await entry.lastModified()).isBefore(limit)) await entry.delete();
+      }
+    } catch (_) {}
   }
 
   /// Read only a byte range [start, end) from disk using RandomAccessFile so multi-GB files use <= 8MB RAM.
@@ -138,7 +204,19 @@ class LiveSessionRecorder {
     if (result.localFilePath != null) {
       final src = File(result.localFilePath!);
       if (await src.exists()) {
-        // Prefer direct stream copy into Android Download folder to avoid loading multi-GB file into RAM
+        if (_isAndroid) {
+          try {
+            final saved = await _channel.invokeMethod<bool>('saveToDownloads', {
+              'path': src.path,
+              'name': result.filename,
+            });
+            if (saved == true) {
+              return 'تم حفظ الفيديو في مجلد التنزيلات (Download) على هاتفك: ${result.filename}';
+            }
+          } catch (_) {}
+        }
+
+        // Before Android 10: prefer direct stream copy into Android Download folder to avoid loading multi-GB file into RAM
         try {
           final androidDownloads = Directory('/storage/emulated/0/Download');
           if (await androidDownloads.exists()) {
@@ -185,11 +263,15 @@ class LiveSessionRecorder {
 
   void dispose() {
     if (isRecording) {
-      try {
-        _nativeRecorder?.stop();
-      } catch (_) {}
+      final iosRecorder = _iosRecorder;
+      if (iosRecorder != null) {
+        iosRecorder.stop().ignore();
+      } else {
+        unawaited(_send('stop', const {}));
+      }
     }
-    _nativeRecorder = null;
+    _iosRecorder = null;
     _startedAt = null;
+    _path = null;
   }
 }

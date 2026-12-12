@@ -10,15 +10,11 @@ class RecordingSaveMethodsModal extends StatefulWidget {
   final String sessionId;
   final String sessionTitle;
   final int? initialCohortId;
-  final dynamic activeVideoTrack;
-  final dynamic activeAudioTrack;
   final LiveSessionRecorder recorder;
+
+  /// Starts recording the class stage, or a window the teacher picks when asked to (computers only).
+  final Future<void> Function({required bool captureScreen}) onStartRecording;
   final bool isRecording;
-  final int? targetVideoBitsPerSecond;
-  final int? targetWidth;
-  final int? targetHeight;
-  final int? targetFps;
-  final String qualityLabel;
   final VoidCallback onRecordingStateChanged;
 
   const RecordingSaveMethodsModal({
@@ -26,15 +22,9 @@ class RecordingSaveMethodsModal extends StatefulWidget {
     required this.sessionId,
     required this.sessionTitle,
     this.initialCohortId,
-    this.activeVideoTrack,
-    this.activeAudioTrack,
     required this.recorder,
+    required this.onStartRecording,
     required this.isRecording,
-    this.targetVideoBitsPerSecond,
-    this.targetWidth,
-    this.targetHeight,
-    this.targetFps,
-    this.qualityLabel = 'HD 720p',
     required this.onRecordingStateChanged,
   });
 
@@ -43,15 +33,9 @@ class RecordingSaveMethodsModal extends StatefulWidget {
     required String sessionId,
     required String sessionTitle,
     int? initialCohortId,
-    dynamic activeVideoTrack,
-    dynamic activeAudioTrack,
     required LiveSessionRecorder recorder,
+    required Future<void> Function({required bool captureScreen}) onStartRecording,
     required bool isRecording,
-    int? targetVideoBitsPerSecond,
-    int? targetWidth,
-    int? targetHeight,
-    int? targetFps,
-    String qualityLabel = 'HD 720p',
     required VoidCallback onRecordingStateChanged,
   }) {
     return showModalBottomSheet(
@@ -62,15 +46,9 @@ class RecordingSaveMethodsModal extends StatefulWidget {
         sessionId: sessionId,
         sessionTitle: sessionTitle,
         initialCohortId: initialCohortId,
-        activeVideoTrack: activeVideoTrack,
-        activeAudioTrack: activeAudioTrack,
         recorder: recorder,
+        onStartRecording: onStartRecording,
         isRecording: isRecording,
-        targetVideoBitsPerSecond: targetVideoBitsPerSecond,
-        targetWidth: targetWidth,
-        targetHeight: targetHeight,
-        targetFps: targetFps,
-        qualityLabel: qualityLabel,
         onRecordingStateChanged: onRecordingStateChanged,
       ),
     );
@@ -152,26 +130,16 @@ class _RecordingSaveMethodsModalState extends State<RecordingSaveMethodsModal> {
 
   Future<void> _startCapture() async {
     try {
-      await widget.recorder.start(
-        preferScreenCapture: _captureScreenForRec,
-        includeMicAudio: true,
-        activeVideoTrack: widget.activeVideoTrack,
-        activeAudioTrack: widget.activeAudioTrack,
-        targetVideoBitsPerSecond: widget.targetVideoBitsPerSecond,
-        targetWidth: widget.targetWidth,
-        targetHeight: widget.targetHeight,
-        targetFps: widget.targetFps,
-        qualityLabel: widget.qualityLabel,
-      );
+      await widget.onStartRecording(captureScreen: _captureScreenForRec);
       widget.onRecordingStateChanged();
       if (mounted) {
         Navigator.of(context).pop();
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
+          const SnackBar(
             content: Text(
-              'بدأ التسجيل المباشر بجودة ${widget.qualityLabel} (REC 🔴) — سيتم تخييرك بين المكتبة أو الحفظ المحلي عند الإيقاف.',
+              'بدأ التسجيل المباشر بجودة ${RecordingLimits.label} (REC 🔴) — سيتم تخييرك بين المكتبة أو الحفظ المحلي عند الإيقاف.',
             ),
-            backgroundColor: const Color(0xFFEF4444),
+            backgroundColor: Color(0xFFEF4444),
           ),
         );
       }
@@ -535,7 +503,7 @@ class _RecordingSaveMethodsModalState extends State<RecordingSaveMethodsModal> {
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
                       activeThumbColor: _brightCyan,
-                      title: const Text('تسجيل الشاشة + الصوت (متاح على الحاسوب، ويسجل الكاميرا تلقائياً على الهاتف)', style: TextStyle(color: Colors.white70, fontSize: 12)),
+                      title: const Text('تسجيل نافذة أو شاشة تختارها (على الحاسوب فقط). بدون هذا الخيار تُسجَّل الحصة كما يراها التلاميذ: الكاميرا والشاشة والسبورة.', style: TextStyle(color: Colors.white70, fontSize: 12)),
                       value: _captureScreenForRec,
                       onChanged: (v) => setState(() => _captureScreenForRec = v),
                     ),

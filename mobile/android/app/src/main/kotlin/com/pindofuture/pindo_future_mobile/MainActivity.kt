@@ -21,12 +21,16 @@ class MainActivity : FlutterActivity() {
     private val APP_LINKS_CHANNEL = "pindo_future/app_links"
     private var secureModeRequested = false
     private var appLinksChannel: MethodChannel? = null
+    private var classRecorder: ClassRecorderChannel? = null
 
     /** `pindofuture://` link that started the app, handed to Flutter once it asks for it. */
     private var initialLink: String? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+
+        // Saves the live class (camera, shared screen, whiteboard) as one video.
+        classRecorder = ClassRecorderChannel(applicationContext, flutterEngine)
 
         // Links back into the app, e.g. pindofuture://payment-submitted from the website.
         appLinksChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, APP_LINKS_CHANNEL).apply {
@@ -168,6 +172,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        classRecorder?.release()
+        classRecorder = null
         ScreenCaptureService.stop(applicationContext)
         super.onDestroy()
     }

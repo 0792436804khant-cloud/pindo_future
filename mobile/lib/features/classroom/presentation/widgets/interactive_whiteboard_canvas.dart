@@ -105,6 +105,7 @@ class _InteractiveWhiteboardCanvasState extends State<InteractiveWhiteboardCanva
     _board.removeListener(_onBoardChanged);
     _liveTimer?.cancel();
     _laserFade?.cancel();
+    _clearDrawing();
     _tools.removeListener(_syncToolsLayout);
     _tools.dispose();
     _toolsLayout.dispose();
@@ -260,6 +261,11 @@ class _InteractiveWhiteboardCanvasState extends State<InteractiveWhiteboardCanva
     } else {
       _active.value = stroke;
     }
+    if (widget.isTeacher) _board.drawing.value = stroke;
+  }
+
+  void _clearDrawing() {
+    if (widget.isTeacher && _board.drawing.value != null) _board.drawing.value = null;
   }
 
   void _flushLive() {
@@ -319,7 +325,10 @@ class _InteractiveWhiteboardCanvasState extends State<InteractiveWhiteboardCanva
       unawaited(_board.endLive(id));
       _strokeId = null;
       _laserFade?.cancel();
-      _laserFade = Timer(const Duration(milliseconds: 450), () => _active.value = null);
+      _laserFade = Timer(const Duration(milliseconds: 450), () {
+        _active.value = null;
+        _clearDrawing();
+      });
       return;
     }
 
@@ -356,6 +365,7 @@ class _InteractiveWhiteboardCanvasState extends State<InteractiveWhiteboardCanva
     _points.clear();
     _active.value = null;
     _activeEraser.value = null;
+    _clearDrawing();
   }
 
   // ------------------------------------------------------------------ stroke eraser
@@ -664,6 +674,7 @@ class _InteractiveWhiteboardCanvasState extends State<InteractiveWhiteboardCanva
       );
 
   Widget _buildOverlay(Size viewport) {
+    if (widget.isTeacher && !viewport.isEmpty) _board.penAreaAspect = viewport.aspectRatio;
     final layers = _buildBoardLayers(viewport);
     final collapsed = _tools.collapsed;
     return _withShortcuts(Stack(
