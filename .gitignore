@@ -12,3 +12,6 @@ postgres_data/
 redis_data/
 bootstrap/cache/*.php
 backend/bootstrap/cache/*.php
+
+# Play Console upload files (large binaries)
+docs/play-store/*.aab
