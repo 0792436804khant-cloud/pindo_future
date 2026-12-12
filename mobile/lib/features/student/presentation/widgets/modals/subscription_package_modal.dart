@@ -309,6 +309,7 @@ class _SubscriptionPackageModalState extends State<SubscriptionPackageModal> {
               child: ElevatedButton.icon(
                 onPressed: _proceedToPayment,
                 style: ElevatedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
                   backgroundColor: _brightCyan,
                   foregroundColor: const Color(0xFF070B14),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),

@@ -347,7 +347,7 @@ class _TeacherGroupsTabState extends State<TeacherGroupsTab> {
               ),
               icon: const Icon(Icons.forum_rounded, size: 17),
               label: const Row(
-                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
                     'محادثة الفوج والدردشة 💬',

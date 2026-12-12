@@ -96,6 +96,7 @@ class ReturnToAppDialog extends StatelessWidget {
                 );
               },
               style: ElevatedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
                 backgroundColor: _cyan,
                 foregroundColor: const Color(0xFF070B14),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),

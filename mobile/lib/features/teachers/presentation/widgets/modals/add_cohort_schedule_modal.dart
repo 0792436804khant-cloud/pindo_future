@@ -320,6 +320,7 @@ class _AddCohortScheduleModalState extends State<AddCohortScheduleModal> {
                   style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
                 ),
                 style: ElevatedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
                   backgroundColor: _brightCyan,
                   foregroundColor: Colors.black,
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../theme/app_theme.dart';
 import 'android_update_checker.dart';
 import 'app_update_service.dart';
 
@@ -128,7 +129,7 @@ class _UpdateBanner extends StatelessWidget {
                         backgroundColor: const Color(0xFF22D3EE),
                         foregroundColor: const Color(0xFF0F172A),
                         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                        textStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
+                        textStyle: const TextStyle(fontFamilyFallback: AppTheme.arabicFontFallback, fontSize: 12.5, fontWeight: FontWeight.w800),
                       ),
                       child: Text(actionLabel),
                     ),

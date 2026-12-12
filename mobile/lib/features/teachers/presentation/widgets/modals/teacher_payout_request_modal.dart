@@ -420,6 +420,7 @@ class _TeacherPayoutRequestModalState extends State<TeacherPayoutRequestModal> {
                       style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
                     ),
                     style: ElevatedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
                       backgroundColor: widget.setupAccountsOnly ? _electricPurple : Colors.amber.shade700,
                       foregroundColor: Colors.white,
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),

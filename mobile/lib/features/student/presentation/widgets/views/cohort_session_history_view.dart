@@ -541,6 +541,7 @@ class _CohortSessionHistoryViewState extends State<CohortSessionHistoryView> {
                       : widget.cohortId,
                 ),
                 style: ElevatedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
                   backgroundColor: const Color(0xFFEF4444),
                   foregroundColor: Colors.white,
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),

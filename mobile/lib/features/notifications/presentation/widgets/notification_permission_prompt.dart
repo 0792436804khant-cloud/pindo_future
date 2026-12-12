@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../../../core/theme/app_theme.dart';
 import '../../../../core/notifications/permission/notification_permission_controller.dart';
 
 const Color _cyan = Color(0xFF22D3EE);
@@ -191,7 +192,7 @@ class _NotificationPermissionDialogState extends State<NotificationPermissionDia
                       backgroundColor: _cyan,
                       foregroundColor: const Color(0xFF0F172A),
                       minimumSize: const Size.fromHeight(50),
-                      textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                      textStyle: const TextStyle(fontFamilyFallback: AppTheme.arabicFontFallback, fontSize: 15, fontWeight: FontWeight.w800),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                     ),
                   ),

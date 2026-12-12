@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../../core/theme/app_theme.dart';
+
 /// Which device the teacher is on, as far as screen sharing is concerned.
 enum ScreenShareDevice { androidBrowser, appleMobileBrowser, otherBrowser }
 
@@ -115,7 +117,7 @@ class ScreenShareUnavailableDialog extends StatelessWidget {
                       backgroundColor: _cyan,
                       foregroundColor: const Color(0xFF0F172A),
                       minimumSize: const Size.fromHeight(48),
-                      textStyle: const TextStyle(fontWeight: FontWeight.w800),
+                      textStyle: const TextStyle(fontFamilyFallback: AppTheme.arabicFontFallback, fontWeight: FontWeight.w800),
                     ),
                   ),
                 if (onOpenWhiteboard != null)
