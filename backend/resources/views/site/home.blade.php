@@ -100,16 +100,16 @@
     <!-- 1. Sticky Glassmorphic Navigation -->
     <header class="glass-nav sticky top-0 z-50">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div class="flex items-center justify-between h-18 py-3 gap-4">
+            <div class="flex items-center justify-between h-18 py-3 gap-2 sm:gap-4">
                 <!-- Brand -->
-                <a href="/" class="flex items-center gap-3 shrink-0 group">
+                <a href="/" class="flex items-center gap-2 sm:gap-3 shrink-0 group">
                     <img src="/images/pindo_logo_badge.png" alt="Pindo Future" class="w-11 h-11 rounded-2xl shadow-lg shadow-cyan-500/20 border border-white/15 group-hover:scale-105 transition-transform">
                     <div>
                         <div class="flex items-center gap-2">
-                            <span class="font-black text-lg tracking-tight text-white">Pindo <span class="text-cyan-400">Future</span></span>
+                            <span class="font-black text-base sm:text-lg leading-tight tracking-tight text-white">Pindo <br class="sm:hidden"><span class="text-cyan-400">Future</span></span>
                             <span class="hidden sm:inline-flex px-2 py-0.5 text-[10px] font-extrabold rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-400/25">DZ</span>
                         </div>
-                        <p class="text-[11px] font-bold text-slate-400" data-i18n="brand_sub">مستقبل التعليم في الجزائر</p>
+                        <p class="hidden sm:block text-[11px] font-bold text-slate-400" data-i18n="brand_sub">مستقبل التعليم في الجزائر</p>
                     </div>
                 </a>
 
@@ -126,7 +126,7 @@
                 </nav>
 
                 <!-- Right Actions: Language Switcher & Launch App -->
-                <div class="flex items-center gap-2.5">
+                <div class="flex items-center gap-2 sm:gap-2.5">
                     <!-- Language Switcher -->
                     <div class="flex items-center bg-slate-900/90 border border-white/10 rounded-xl p-1 text-[11px] font-extrabold">
                         <button onclick="setSiteLang('ar')" id="lang-ar" class="px-2 py-1 rounded-lg bg-cyan-500 text-slate-950 transition-all">AR</button>
@@ -134,7 +134,7 @@
                         <button onclick="setSiteLang('fr')" id="lang-fr" class="px-2 py-1 rounded-lg text-slate-400 hover:text-white transition-all">FR</button>
                     </div>
 
-                    <a href="/app/" class="px-4 py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 via-teal-400 to-emerald-400 hover:brightness-110 text-slate-950 font-black text-xs shadow-lg shadow-cyan-500/25 transition-all flex items-center gap-1.5">
+                    <a href="/app/" class="px-3 sm:px-4 py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 via-teal-400 to-emerald-400 hover:brightness-110 text-slate-950 font-black text-xs whitespace-nowrap shadow-lg shadow-cyan-500/25 transition-all flex items-center gap-1.5">
                         <span data-i18n="nav_open_app">دخول المنصة</span>
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M13 7l5 5m0 0l-5 5m5-5H6"/></svg>
                     </a>
@@ -155,6 +155,10 @@
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
                 <!-- Text Column -->
                 <div class="lg:col-span-7 space-y-7 text-center lg:text-start">
+                    <div class="flex justify-center lg:justify-start px-4 pt-3" style="--logo-size: clamp(112px, 12vw, 148px)">
+                        @include('site.partials.logo-motion')
+                    </div>
+
                     <!-- Flagship Badge -->
                     <div class="inline-flex flex-wrap items-center justify-center lg:justify-start gap-2.5 px-4 py-1.5 rounded-full bg-slate-900/80 border border-cyan-400/30 shadow-lg shadow-cyan-500/10">
                         <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 pulse-dot"></span>
@@ -190,116 +194,30 @@
                             <span class="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 text-[10px] font-mono">{{ $apkSizeMb }} MB</span>
                         </a>
                     </div>
-
-                    <!-- Live Honest Platform Telemetry Strip -->
-                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-4 max-w-2xl mx-auto lg:mx-0">
-                        <div class="glass-card rounded-2xl p-3.5 text-center">
-                            <div class="text-xl font-black text-cyan-300 font-mono">58</div>
-                            <div class="text-[11px] font-bold text-slate-400 mt-0.5" data-i18n="stat_wilayas">ولاية جزائرية مدعومة</div>
-                        </div>
-                        <div class="glass-card rounded-2xl p-3.5 text-center">
-                            <div class="text-xl font-black text-violet-300 font-mono">30K</div>
-                            <div class="text-[11px] font-bold text-slate-400 mt-0.5" data-i18n="stat_sfu">طاقة البث التفاعلي</div>
-                        </div>
-                        <div class="glass-card rounded-2xl p-3.5 text-center">
-                            <div class="text-xl font-black text-emerald-300 font-mono">{{ $totalExamsCount }}</div>
-                            <div class="text-[11px] font-bold text-slate-400 mt-0.5" data-i18n="stat_exams">مواضيع BEM &amp; BAC</div>
-                        </div>
-                        <div class="glass-card rounded-2xl p-3.5 text-center">
-                            <div class="text-xl font-black text-amber-300 font-mono">DZD</div>
-                            <div class="text-[11px] font-bold text-slate-400 mt-0.5" data-i18n="stat_pay">بريدي موب و CCP</div>
-                        </div>
-                    </div>
                 </div>
 
-                <!-- Visual Interactive Showcase Card -->
+                <!-- The app on a phone: real screenshots -->
                 <div class="lg:col-span-5">
-                    <div class="relative float-slow">
-                        <!-- Ambient Glow -->
-                        <div class="absolute -inset-4 bg-gradient-to-tr from-violet-600/30 via-cyan-500/20 to-emerald-500/20 rounded-[36px] blur-2xl"></div>
+                    @include('site.partials.phone-showcase')
+                </div>
 
-                        <!-- Glass Device Frame -->
-                        <div class="relative glass-card rounded-[30px] p-5 border border-white/15 shadow-2xl">
-                            <!-- Top Window Header -->
-                            <div class="flex items-center justify-between pb-4 mb-4 border-b border-white/10">
-                                <div class="flex items-center gap-2.5">
-                                    <img src="/images/pindo_logo_badge.png" alt="Logo" class="w-8 h-8 rounded-xl">
-                                    <div>
-                                        <div class="text-xs font-black text-white">Pindo Future Classroom</div>
-                                        <div class="text-[10px] font-mono text-emerald-400 flex items-center gap-1">
-                                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-                                            LiveKit WebRTC • DRM Active
-                                        </div>
-                                    </div>
-                                </div>
-                                <span class="px-2.5 py-1 rounded-lg bg-red-500/15 text-red-300 border border-red-500/30 text-[10px] font-extrabold">
-                                    LIVE SFU
-                                </span>
-                            </div>
-
-                            <!-- Simulated Interactive Whiteboard + Classroom Stage -->
-                            <div class="rounded-2xl bg-slate-950/90 border border-white/10 p-4 space-y-3 relative overflow-hidden">
-                                <!-- Watermark Overlay Preview -->
-                                <div class="absolute top-3 left-3 px-2 py-0.5 rounded bg-white/5 border border-white/10 text-[9px] font-mono text-cyan-300/80 select-none">
-                                    🔒 DRM 4-Vector Shield • FLAG_SECURE
-                                </div>
-
-                                <div class="pt-5 pb-1 space-y-2.5">
-                                    <div>
-                                        <div class="text-[11px] font-bold text-cyan-400">السبورة الاحترافية • مباشرة</div>
-                                        <div class="text-sm font-black text-white mt-0.5">ما يكتبه الأستاذ يظهر عند التلاميذ لحظة بلحظة</div>
-                                    </div>
-                                    <!-- The teacher's three live modes -->
-                                    <div class="flex items-center gap-1.5 text-[10px] font-extrabold">
-                                        <span class="px-2 py-1 rounded-lg bg-white/5 border border-white/10 text-slate-300">🎥 الكاميرا</span>
-                                        <span class="px-2 py-1 rounded-lg bg-cyan-500/15 border border-cyan-400/40 text-cyan-200">✏️ السبورة</span>
-                                        <span class="px-2 py-1 rounded-lg bg-white/5 border border-white/10 text-slate-300">🖥️ عرض الشاشة</span>
-                                    </div>
-                                </div>
-
-                                <!-- Vector Math Curve SVG -->
-                                <div class="rounded-xl bg-[#070D1D] border border-cyan-500/20 p-3">
-                                    <svg viewBox="0 0 320 90" class="w-full h-20">
-                                        <defs>
-                                            <linearGradient id="curveGrad" x1="0" y1="0" x2="1" y2="0">
-                                                <stop offset="0%" stop-color="#22D3EE"/>
-                                                <stop offset="100%" stop-color="#A78BFA"/>
-                                            </linearGradient>
-                                        </defs>
-                                        <line x1="20" y1="75" x2="300" y2="75" stroke="rgba(255,255,255,0.12)" stroke-width="1"/>
-                                        <line x1="40" y1="10" x2="40" y2="85" stroke="rgba(255,255,255,0.12)" stroke-width="1"/>
-                                        <path d="M 40 70 Q 120 15, 190 50 T 295 18" fill="none" stroke="url(#curveGrad)" stroke-width="3" stroke-linecap="round"/>
-                                        <circle cx="190" cy="50" r="4.5" fill="#22D3EE"/>
-                                        <text x="198" y="47" fill="#94A3B8" font-size="10" font-family="monospace">f(x) = e^x - 1</text>
-                                    </svg>
-                                </div>
-
-                                <!-- 3 Feature Pills inside mockup -->
-                                <div class="grid grid-cols-3 gap-2 pt-1">
-                                    <div class="rounded-xl bg-white/5 p-2.5 text-center border border-white/5">
-                                        <div class="text-xs font-black text-emerald-400">رادار الولي</div>
-                                        <div class="text-[10px] text-slate-400">متابعة الحضور</div>
-                                    </div>
-                                    <div class="rounded-xl bg-white/5 p-2.5 text-center border border-white/5">
-                                        <div class="text-xs font-black text-amber-400">BaridiMob</div>
-                                        <div class="text-[10px] text-slate-400">توثيق بالبصمة</div>
-                                    </div>
-                                    <div class="rounded-xl bg-white/5 p-2.5 text-center border border-white/5">
-                                        <div class="text-xs font-black text-violet-400">BEM &amp; BAC</div>
-                                        <div class="text-[10px] text-slate-400">محاكاة مؤقتة</div>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <!-- Live Server Status Footer inside Card -->
-                            <div class="mt-4 flex items-center justify-between text-[11px] px-1">
-                                <span class="text-slate-400 font-semibold flex items-center gap-1.5">
-                                    <span class="w-2 h-2 rounded-full {{ $dbOnline ? 'bg-emerald-400' : 'bg-amber-400' }}"></span>
-                                    {{ $dbOnline ? 'الخادم السحابي متصل ونشط' : 'وضع التشغيل الاحتياطي' }}
-                                </span>
-                                <span class="font-mono text-cyan-300 font-bold">v1.0.0 Cloud</span>
-                            </div>
-                        </div>
+                <!-- Live Honest Platform Telemetry Strip -->
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 lg:col-span-12">
+                    <div class="glass-card rounded-2xl p-3.5 text-center">
+                        <div class="text-xl font-black text-cyan-300 font-mono">58</div>
+                        <div class="text-[11px] font-bold text-slate-400 mt-0.5" data-i18n="stat_wilayas">ولاية جزائرية مدعومة</div>
+                    </div>
+                    <div class="glass-card rounded-2xl p-3.5 text-center">
+                        <div class="text-xl font-black text-violet-300 font-mono">30K</div>
+                        <div class="text-[11px] font-bold text-slate-400 mt-0.5" data-i18n="stat_sfu">طاقة البث التفاعلي</div>
+                    </div>
+                    <div class="glass-card rounded-2xl p-3.5 text-center">
+                        <div class="text-xl font-black text-emerald-300 font-mono">{{ $totalExamsCount }}</div>
+                        <div class="text-[11px] font-bold text-slate-400 mt-0.5" data-i18n="stat_exams">مواضيع BEM &amp; BAC</div>
+                    </div>
+                    <div class="glass-card rounded-2xl p-3.5 text-center">
+                        <div class="text-xl font-black text-amber-300 font-mono">DZD</div>
+                        <div class="text-[11px] font-bold text-slate-400 mt-0.5" data-i18n="stat_pay">بريدي موب و CCP</div>
                     </div>
                 </div>
             </div>
@@ -901,6 +819,9 @@
                 stat_sfu: 'طاقة البث التفاعلي',
                 stat_exams: 'مواضيع BEM & BAC',
                 stat_pay: 'بريدي موب و CCP',
+                shot_groups: 'الأفواج',
+                shot_schedule: 'جدول الحصص',
+                shot_profile: 'ملف الأستاذ',
                 omni_title: 'تعلّم وعلّم من أي جهاز وفي أي وقت',
                 roles_badge: 'منظومة ثلاثية متكاملة',
                 roles_title: 'فضاء مخصص ومستقل لكل فرد في العملية التعليمية',
@@ -930,6 +851,9 @@
                 stat_sfu: 'SFU Live Capacity',
                 stat_exams: 'BEM & BAC Papers',
                 stat_pay: 'BaridiMob & CCP',
+                shot_groups: 'Groups',
+                shot_schedule: 'Schedule',
+                shot_profile: 'Teacher profile',
                 omni_title: 'Learn & Teach Anywhere, On Any Device',
                 roles_badge: 'Unified 3-Role Ecosystem',
                 roles_title: 'Dedicated Workspaces for Students, Teachers & Parents',
@@ -959,6 +883,9 @@
                 stat_sfu: 'Capacité Live SFU',
                 stat_exams: 'Sujets BEM & BAC',
                 stat_pay: 'BaridiMob & CCP',
+                shot_groups: 'Groupes',
+                shot_schedule: 'Planning',
+                shot_profile: 'Profil du prof',
                 omni_title: 'Apprenez et Enseignez sur Tous Vos Appareils',
                 roles_badge: 'Écosystème Unifié en 3 Espaces',
                 roles_title: 'Un Espace Dédié pour Chaque Acteur Éducatif',
