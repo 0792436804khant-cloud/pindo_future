@@ -7,9 +7,15 @@ class AppTheme {
   static const Color surfaceColor = Color(0xFFF8FAFC);
   static const Color darkBackground = Color(0xFF0F172A);
 
+  /// Bundled Arabic font. Without it the web app draws Arabic as empty boxes until the
+  /// browser has downloaded a font. A [TextStyle] that replaces the theme's style instead of
+  /// merging with it (a button's `textStyle`, a `TextPainter`) must list it explicitly.
+  static const List<String> arabicFontFallback = ['NotoSansArabic'];
+
   static ThemeData get lightTheme {
     return ThemeData(
       useMaterial3: true,
+      fontFamilyFallback: arabicFontFallback,
       colorScheme: ColorScheme.fromSeed(
         seedColor: primaryColor,
         primary: primaryColor,
@@ -39,6 +45,7 @@ class AppTheme {
             borderRadius: BorderRadius.circular(12),
           ),
           textStyle: const TextStyle(
+            fontFamilyFallback: arabicFontFallback,
             fontSize: 16,
             fontWeight: FontWeight.w600,
           ),

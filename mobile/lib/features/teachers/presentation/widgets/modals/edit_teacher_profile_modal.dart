@@ -470,6 +470,7 @@ class _EditTeacherProfileModalState extends State<EditTeacherProfileModal> {
                   style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
                 ),
                 style: ElevatedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
                   backgroundColor: _brightCyan,
                   foregroundColor: Colors.black,
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),

@@ -337,6 +337,7 @@ class _CourseCheckoutModalState extends State<CourseCheckoutModal> {
             height: 48,
             child: ElevatedButton(
               style: ElevatedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
                 backgroundColor: const Color(0xFF2DD4BF),
                 foregroundColor: Colors.black,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -470,6 +471,7 @@ class _CourseCheckoutModalState extends State<CourseCheckoutModal> {
           height: 46,
           child: ElevatedButton(
             style: ElevatedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
               backgroundColor: const Color(0xFF2DD4BF),
               foregroundColor: Colors.black,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),

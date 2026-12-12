@@ -210,6 +210,7 @@ class TeacherFinanceTab extends StatelessWidget {
               icon: const Icon(Icons.account_balance_rounded, size: 18),
               label: const Text('طلب سحب الأرباح (CCP / حساب بنكي)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
               style: ElevatedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
                 backgroundColor: Colors.amber.shade700,
                 foregroundColor: Colors.white,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),

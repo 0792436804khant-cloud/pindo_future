@@ -504,7 +504,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
           if (_isLoading)
             const Center(
               child: Padding(
-                padding: EdgeInsets.only(right: 8.0),
+                padding: EdgeInsetsDirectional.only(end: 8.0),
                 child: SizedBox(
                   width: 16,
                   height: 16,
@@ -515,7 +515,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
 
           // Cohort Chats Button
           Padding(
-            padding: const EdgeInsets.only(right: 6.0),
+            padding: const EdgeInsetsDirectional.only(end: 6.0),
             child: GlassmorphicScaleButton(
               tooltip: 'محادثات الأفواج والرسائل',
               onPressed: () => CohortChatsHubModal.show(
@@ -568,7 +568,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
 
           // Notifications Bell Button (live unread counter, shared notification center)
           Padding(
-            padding: const EdgeInsets.only(right: 6.0),
+            padding: const EdgeInsetsDirectional.only(end: 6.0),
             child: NotificationBell(
               iconSize: 19,
               frameBuilder: (context, icon, onPressed) => GlassmorphicScaleButton(
@@ -589,7 +589,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
 
           // Settings Button
           Padding(
-            padding: const EdgeInsets.only(right: 6.0),
+            padding: const EdgeInsetsDirectional.only(end: 6.0),
             child: GlassmorphicScaleButton(
               tooltip: 'إعدادات الحساب',
               onPressed: _openSettingsModal,
@@ -607,7 +607,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
 
           // Sign Out Button
           Padding(
-            padding: const EdgeInsets.only(right: 8.0),
+            padding: const EdgeInsetsDirectional.only(end: 8.0),
             child: GlassmorphicScaleButton(
               tooltip: 'تسجيل الخروج',
               onPressed: () => widget.authController.logout(),

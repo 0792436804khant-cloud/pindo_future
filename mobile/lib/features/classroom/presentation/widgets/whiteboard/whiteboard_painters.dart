@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/entities/whiteboard_stroke_entity.dart';
 import '../../../services/whiteboard_session.dart';
 
@@ -212,7 +213,13 @@ class WhiteboardStrokeRenderer {
     return TextPainter(
       text: TextSpan(
         text: text,
-        style: TextStyle(color: color, fontSize: fontSize, height: 1.25, fontWeight: FontWeight.w600),
+        style: TextStyle(
+          color: color,
+          fontSize: fontSize,
+          height: 1.25,
+          fontWeight: FontWeight.w600,
+          fontFamilyFallback: AppTheme.arabicFontFallback,
+        ),
       ),
       textDirection: rtl ? TextDirection.rtl : TextDirection.ltr,
       textAlign: rtl ? TextAlign.right : TextAlign.left,

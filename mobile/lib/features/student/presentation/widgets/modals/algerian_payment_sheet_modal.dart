@@ -642,6 +642,7 @@ class _AlgerianPaymentSheetModalState extends State<AlgerianPaymentSheetModal> {
                       child: ElevatedButton.icon(
                         onPressed: _isSubmitting ? null : _submitPayment,
                         style: ElevatedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
                           backgroundColor: canSubmit ? _brightCyan : Colors.white12,
                           foregroundColor: canSubmit ? const Color(0xFF070B14) : Colors.white54,
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
