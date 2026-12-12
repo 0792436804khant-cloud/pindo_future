@@ -52,6 +52,23 @@ class SiteWebTest extends TestCase
         $response->assertDontSee('الدفع بالبطاقة الذهبية لبريد الجزائر');
     }
 
+    public function test_home_shows_the_animated_logo_and_the_app_screens_on_a_phone(): void
+    {
+        $html = $this->get('/')->assertOk()->assertSee('id="phone-showcase"', false)->getContent();
+
+        $images = ['/images/pindo_logo_circle.webp', '/images/app/groups.webp', '/images/app/schedule.webp', '/images/app/teacher-profile.webp'];
+        foreach ($images as $image) {
+            $this->assertStringContainsString('src="'.$image.'"', $html);
+            $this->assertFileExists(public_path($image));
+        }
+
+        // Each button under the phone has a name in Arabic, English and French.
+        foreach (['shot_groups', 'shot_schedule', 'shot_profile'] as $key) {
+            $this->assertStringContainsString('data-i18n="'.$key.'"', $html);
+            $this->assertSame(3, substr_count($html, $key.':'));
+        }
+    }
+
     public function test_privacy_policy_page_renders(): void
     {
         $this->get('/privacy')
