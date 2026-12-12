@@ -717,7 +717,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
           icon: Icons.payments,
           iconColor: const Color(0xFFF59E0B),
           title: 'Algerian Dinar (DZD) Monetization',
-          subtitle: 'Automated 80/20 instructor splits, instant checkout & CCP disbursements.',
+          subtitle: 'Teachers keep 85% of live sessions and 90% of library sales, paid out by CCP.',
         )
             .animate()
             .fadeIn(delay: 420.ms, duration: 380.ms)

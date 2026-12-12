@@ -235,10 +235,13 @@ class _TeacherEarningsScreenState extends State<TeacherEarningsScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Row(
+                    const Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         Text(
-                          '80% Instructor Split',
+                          'Live 85% • Library 90%',
                           style: TextStyle(
                             color: Colors.white,
                             fontSize: 18,
@@ -254,7 +257,7 @@ class _TeacherEarningsScreenState extends State<TeacherEarningsScreen> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      '20% Platform Hosting & WebRTC SFU • Instant Settlements',
+                      'Your share. Platform fee: 15% on live sessions, 10% on library.',
                       style: TextStyle(
                         color: Colors.white.withValues(alpha: 0.75),
                         fontSize: 12.5,
@@ -312,7 +315,7 @@ class _TeacherEarningsScreenState extends State<TeacherEarningsScreen> {
         final heroCard = BentoCard(
           isHero: true,
           title: '$available DZD',
-          subtitle: 'Available Balance (80% net earnings ready for transfer)',
+          subtitle: 'Available Balance (net earnings ready for transfer)',
           icon: Icons.account_balance_wallet_rounded,
           accentColor: _brightCyan,
           secondaryAccent: _neonGreen,
@@ -346,7 +349,7 @@ class _TeacherEarningsScreenState extends State<TeacherEarningsScreen> {
 
         final feesCard = BentoCard(
           title: '$fees DZD',
-          subtitle: 'Platform WebRTC infrastructure & hosting fees (20%)',
+          subtitle: 'Platform fees (15% live, 10% library)',
           icon: Icons.cloud_done_rounded,
           accentColor: const Color(0xFF94A3B8),
           secondaryAccent: _deepIndigo,

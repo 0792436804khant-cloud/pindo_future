@@ -104,7 +104,7 @@ void main() {
         'pending_payout': 3600.00,
         'paid_out': 0.0,
         'total_sales_count': 2,
-        'revenue_split': '80% Instructor / 20% Platform',
+        'revenue_split': 'Live: 85%/15% • Library: 90%/10%',
       };
 
       final summary = TeacherEarningsSummaryEntity.fromJson(json);

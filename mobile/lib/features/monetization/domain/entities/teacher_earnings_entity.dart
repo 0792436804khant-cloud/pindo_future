@@ -43,7 +43,7 @@ class TeacherEarningsSummaryEntity {
       pendingPayout: _parseDouble(json['pending_payout']),
       paidOut: _parseDouble(json['paid_out']),
       totalSalesCount: _parseInt(json['total_sales_count']),
-      revenueSplit: json['revenue_split'] as String? ?? '80% Instructor / 20% Platform',
+      revenueSplit: json['revenue_split'] as String? ?? 'Live: 85%/15% • Library: 90%/10%',
     );
   }
 }
