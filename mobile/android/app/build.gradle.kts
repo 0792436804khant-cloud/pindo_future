@@ -86,5 +86,8 @@ flutter {
 }
 
 dependencies {
+    // Only to compile ClassRecorder against the WebRTC classes flutter_webrtc already ships in the app:
+    // nothing is added to the APK. Keep the version of flutter_webrtc's own android/build.gradle.
+    compileOnly("io.github.webrtc-sdk:android:150.7871.01")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }
