@@ -126,6 +126,14 @@ class LiveQualityReportTest extends TestCase
             ->assertSuccessful();
     }
 
+    public function test_command_without_a_session_lists_the_measured_classes(): void
+    {
+        $this->artisan('live:quality-report')->expectsOutputToContain('No class')->assertSuccessful();
+
+        $this->teacherSample(0, 720, 'none', false);
+        $this->artisan('live:quality-report')->expectsOutputToContain('SES_REPORT')->assertSuccessful();
+    }
+
     public function test_command_says_when_there_is_nothing_to_report(): void
     {
         $this->artisan('live:quality-report', ['session_id' => 'SES_REPORT'])->assertFailed();

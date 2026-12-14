@@ -8,12 +8,16 @@ use Illuminate\Console\Command;
 
 class LiveQualityReportCommand extends Command
 {
-    protected $signature = 'live:quality-report {session_id : Public session id, e.g. SES_AB12CD34}';
+    protected $signature = 'live:quality-report {session_id? : Public session id, e.g. SES_AB12CD34; leave out to list the measured classes}';
 
     protected $description = 'Connection path (UDP/TCP/relay), delay, loss and what limited the teacher video in one class';
 
     public function handle(LiveQualityReport $reports): int
     {
+        if (! $this->argument('session_id')) {
+            return $this->listMeasuredClasses();
+        }
+
         $session = ClassroomSession::bySessionId((string) $this->argument('session_id'))->first();
         if (! $session) {
             $this->error('Session not found.');
@@ -79,6 +83,28 @@ class LiveQualityReportCommand extends Command
                 "{$p['freezes']} ({$p['freeze_seconds']} s)",
             ], $report['participants']),
         );
+
+        return self::SUCCESS;
+    }
+
+    private function listMeasuredClasses(): int
+    {
+        $sessions = ClassroomSession::query()
+            ->whereHas('qualitySamples')
+            ->withCount('qualitySamples')
+            ->latest('started_at')
+            ->limit(10)
+            ->get();
+
+        if ($sessions->isEmpty()) {
+            $this->warn('No class has been measured yet.');
+
+            return self::SUCCESS;
+        }
+
+        $this->table(['Session', 'Started (UTC)', 'Samples'], $sessions->map(fn (ClassroomSession $s) => [
+            $s->session_id, $s->started_at?->format('Y-m-d H:i') ?? '-', $s->quality_samples_count,
+        ])->all());
 
         return self::SUCCESS;
     }
