@@ -77,6 +77,7 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
     super.initState();
     _releaseUpdateHold = AppUpdateService.instance.hold();
     widget.controller.addListener(_onClassroomStateChanged);
+    widget.controller.roomService.isRecordingProbe = () => _recorder.isRecording;
     // Enforce clean vertical portrait orientation immediately on entry for mobile apps
     if (!kIsWeb) {
       SystemChrome.setPreferredOrientations([

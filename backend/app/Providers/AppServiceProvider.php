@@ -45,5 +45,12 @@ class AppServiceProvider extends ServiceProvider
 
             return Limit::perMinute(40)->by('chat:' . ($user?->id ?: $request->ip()));
         });
+
+        // Quality samples: one batch every 30 s per participant, plus catch-up after a network cut.
+        RateLimiter::for('live-telemetry', function (Request $request) {
+            $user = $request->user('sanctum') ?? $request->user();
+
+            return Limit::perMinute(12)->by('telemetry:' . ($user?->id ?: $request->ip()));
+        });
     }
 }

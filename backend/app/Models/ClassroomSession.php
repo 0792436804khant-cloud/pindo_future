@@ -210,6 +210,11 @@ class ClassroomSession extends Model
         return $this->hasMany(SessionRecording::class, 'classroom_session_id');
     }
 
+    public function qualitySamples(): HasMany
+    {
+        return $this->hasMany(LiveQualitySample::class);
+    }
+
     /**
      * Associated course curriculum lesson (if session is part of a course).
      */

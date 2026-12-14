@@ -173,6 +173,11 @@ Route::middleware('auth:sanctum')->prefix('sessions/{sessionId}')->group(functio
     Route::post('/attendance/leave', [\App\Http\Controllers\Api\ClassroomInteractionController::class, 'recordLeave'])->name('api.v1.sessions.attendance.leave');
 });
 
+// Connection and encoder measurements sent by the app during a live class (see live:quality-report)
+Route::post('/live/telemetry', [\App\Http\Controllers\Api\LiveTelemetryController::class, 'store'])
+    ->middleware(['auth:sanctum', 'throttle:live-telemetry'])
+    ->name('api.v1.live.telemetry.store');
+
 // Signed Media Streaming Endpoint (Verified via HMAC signature + TTL)
 Route::get('/media/recordings/{recordingCode}/stream', [\App\Http\Controllers\Api\Student\CohortLibraryController::class, 'serveSignedStream'])->name('api.v1.media.recordings.stream');
 Route::get('/media/materials/{materialCode}/view', [\App\Http\Controllers\Api\Student\CohortLibraryController::class, 'serveSignedMaterial'])->name('api.v1.media.materials.view');

@@ -36,6 +36,19 @@ class StreamingPolicy {
   });
 }
 
+/// Whether this participant's connection is measured during the class, as decided by the server.
+class TelemetryPolicy {
+  final bool enabled;
+  final Duration interval;
+  final Duration flushPeriod;
+
+  const TelemetryPolicy({
+    this.enabled = false,
+    this.interval = const Duration(seconds: 5),
+    this.flushPeriod = const Duration(seconds: 30),
+  });
+}
+
 class RoomConnectionDetails {
   final String serverUrl;
   final String token;
@@ -49,6 +62,7 @@ class RoomConnectionDetails {
   final int expiresIn;
   final String? watermarkText;
   final StreamingPolicy streamingPolicy;
+  final TelemetryPolicy telemetry;
 
   const RoomConnectionDetails({
     required this.serverUrl,
@@ -63,6 +77,7 @@ class RoomConnectionDetails {
     required this.expiresIn,
     this.watermarkText,
     this.streamingPolicy = const StreamingPolicy(),
+    this.telemetry = const TelemetryPolicy(),
   });
 
   bool get isPublisher => canPublish;

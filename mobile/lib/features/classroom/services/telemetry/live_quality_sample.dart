@@ -1,0 +1,91 @@
+import 'webrtc_stats_parser.dart';
+
+/// Raw statistics of one track, as read from the room.
+class TrackReading {
+  final String source;
+  final List<RawStat> stats;
+  final bool backup;
+
+  const TrackReading(this.source, this.stats, {this.backup = false});
+}
+
+/// Everything read from the room at one moment.
+class RoomReading {
+  /// Host name only: which media server the class is using.
+  final String? serverHost;
+
+  /// This participant's own LiveKit connection quality.
+  final String quality;
+  final String? preset;
+  final bool recording;
+  final bool screenShare;
+  final bool relayFallback;
+  final bool reconnecting;
+  final List<TrackReading> outgoing;
+  final List<TrackReading> incoming;
+
+  const RoomReading({
+    this.serverHost,
+    this.quality = 'unknown',
+    this.preset,
+    this.recording = false,
+    this.screenShare = false,
+    this.relayFallback = false,
+    this.reconnecting = false,
+    this.outgoing = const [],
+    this.incoming = const [],
+  });
+}
+
+/// One row of the live quality report.
+class LiveQualitySample {
+  final String? networkType;
+  final Map<String, dynamic> metrics;
+
+  const LiveQualitySample({this.networkType, required this.metrics});
+
+  /// The server accepts this many tracks per direction.
+  static const int _maxTracks = 8;
+
+  factory LiveQualitySample.fromReading(RoomReading room, WebRtcStatsParser parser, {required Duration at}) {
+    final send = _pathOf(room.outgoing);
+    final receive = _pathOf(room.incoming);
+    final outgoing = [
+      for (final track in room.outgoing.take(_maxTracks))
+        if (parser.parseOutgoing(track.source, track.stats, at: at, backup: track.backup) case final stats?)
+          stats.toJson(),
+    ];
+    final incoming = [
+      for (final track in room.incoming.take(_maxTracks))
+        if (parser.parseIncoming(track.source, track.stats, at: at) case final stats?) stats.toJson(),
+    ];
+
+    return LiveQualitySample(
+      networkType: send?.networkType ?? receive?.networkType,
+      metrics: {
+        if (room.serverHost case final host? when host.isNotEmpty) 'server_host': host,
+        'quality': room.quality,
+        if (room.preset != null) 'preset': room.preset,
+        'recording': room.recording,
+        'screen_share': room.screenShare,
+        'relay_fallback': room.relayFallback,
+        'reconnecting': room.reconnecting,
+        if (send != null) 'send': send.toJson(),
+        if (receive != null) 'recv': receive.toJson(),
+        if (outgoing.isNotEmpty) 'out': outgoing,
+        if (incoming.isNotEmpty) 'in': incoming,
+      },
+    );
+  }
+
+  /// All tracks of one direction share the same connection: the first one that names it is enough.
+  static ConnectionPath? _pathOf(List<TrackReading> tracks) {
+    ConnectionPath? incomplete;
+    for (final track in tracks) {
+      final path = WebRtcStatsParser.parsePath(track.stats);
+      if (path?.path != null) return path;
+      incomplete ??= path;
+    }
+    return incomplete;
+  }
+}
