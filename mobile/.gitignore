@@ -6,6 +6,8 @@ build/
 .pub-cache/
 .pub/
 *.lock
+# Same package versions on every machine and in the web build: the live classes depend on them.
+!pubspec.lock
 .idea/
 .vscode/
 *.iml
