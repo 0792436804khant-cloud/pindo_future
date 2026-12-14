@@ -49,7 +49,8 @@ services:
     networks:
       - pindo_network
 
-  # 4. LiveKit WebRTC SFU Cluster (Live Classroom Streams)
+  # 4. LiveKit for local development ONLY. Never publish this service: the keys below are public and
+  # it announces 127.0.0.1. Production uses LiveKit Cloud, see docs/live/deploy-livekit.md.
   livekit:
     image: livekit/livekit-server:latest
     container_name: pindo_future_livekit
