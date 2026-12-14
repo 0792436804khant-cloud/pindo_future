@@ -177,6 +177,19 @@ class ControlPanelActionsTest extends TestCase
         $this->assertSame(0.125, app(PlatformSettings::class)->float('commission.live_rate'));
     }
 
+    public function test_settings_page_switches_live_quality_measurement(): void
+    {
+        $this->assertSame(0, app(PlatformSettings::class)->int('live.quality_telemetry'));
+
+        foreach ([true => 1, false => 0] as $state => $stored) {
+            Livewire::test(PlatformSettingsPage::class)
+                ->set('data.live__quality_telemetry', (bool) $state)
+                ->call('save')
+                ->assertHasNoErrors();
+            $this->assertSame($stored, app(PlatformSettings::class)->int('live.quality_telemetry'));
+        }
+    }
+
     public function test_broadcast_page_sends_to_students(): void
     {
         $this->makeUser('student', ['wilaya' => 25]);

@@ -7,6 +7,7 @@ use App\Services\Admin\PlatformSettings;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\Section;
@@ -38,6 +39,7 @@ class PlatformSettingsPage extends Page
         'العمولات' => ['commission.live_rate', 'commission.library_rate', 'commission.course_rate'],
         'المالية' => ['payouts.dual_approval_threshold', 'payments.review_eta_hours'],
         'تنبيهات البث المباشر' => ['live.not_started_grace_minutes', 'live.low_attendance_percent', 'live.low_attendance_after_minutes'],
+        'قياس جودة البث' => ['live.quality_telemetry'],
         'التسجيلات' => ['recordings.retention_months'],
         'الأمان' => ['security.session_idle_minutes'],
     ];
@@ -64,6 +66,10 @@ class PlatformSettingsPage extends Page
         foreach (self::SECTIONS as $title => $keys) {
             $sections[] = Section::make($title)->columns(3)->schema(array_map(function (string $key) {
                 [$default, $label, $type] = PlatformSettings::DEFINITIONS[$key];
+                if ($type === 'switch') {
+                    return Toggle::make(self::field($key))->label($label)
+                        ->helperText('شغّله قبل حصة التجربة وأوقفه بعدها. يسجّل سرعة الاتصال وجودة الصورة فقط، وتُحذف القياسات بعد 30 يومًا.');
+                }
                 $input = TextInput::make(self::field($key))->label($label)->numeric()->required();
 
                 return match ($type) {

@@ -7,6 +7,7 @@ use App\Http\Requests\Session\GenerateTokenRequest;
 use App\Models\ClassroomSession;
 use App\Models\Role;
 use App\Services\Streaming\LiveKitTokenService;
+use App\Services\Streaming\LiveQualityService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -15,7 +16,8 @@ use InvalidArgumentException;
 class SessionTokenController extends Controller
 {
     public function __construct(
-        protected LiveKitTokenService $tokenService
+        protected LiveKitTokenService $tokenService,
+        protected LiveQualityService $quality,
     ) {}
 
     /**
@@ -263,6 +265,7 @@ class SessionTokenController extends Controller
                 'can_subscribe' => $tokenData['can_subscribe'],
                 'expires_in' => $tokenData['expires_in'],
             ],
+            'telemetry' => $this->quality->clientConfig($user),
             'streaming_policy' => [
                 'provider' => config('streaming.provider', 'livekit'),
                 'preferred_codecs' => config('streaming.codec_priority', ['h264', 'vp8', 'vp9', 'av1', 'h265']),

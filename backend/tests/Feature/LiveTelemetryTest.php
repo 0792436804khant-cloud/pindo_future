@@ -7,6 +7,7 @@ use App\Models\CohortMember;
 use App\Models\LiveQualitySample;
 use App\Models\StudyCohort;
 use App\Models\User;
+use App\Services\Admin\PlatformSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
@@ -163,5 +164,31 @@ class LiveTelemetryTest extends TestCase
         Sanctum::actingAs($this->teacher);
         $this->send([$this->sample()])->assertStatus(202)->assertJson(['enabled' => false, 'stored' => 0]);
         $this->assertDatabaseCount('live_quality_samples', 0);
+    }
+
+    /** @return bool what the room token tells the app */
+    private function tokenSaysEnabled(): bool
+    {
+        return $this->postJson("/api/v1/sessions/{$this->session->session_id}/token")
+            ->assertOk()
+            ->assertJsonPath('telemetry.interval_seconds', 5)
+            ->json('telemetry.enabled');
+    }
+
+    public function test_in_production_only_staff_are_measured_until_the_switch_is_on(): void
+    {
+        $admin = User::where('role', 'admin')->firstOrFail();
+        $this->app['env'] = 'production';
+
+        Sanctum::actingAs($admin);
+        $this->assertTrue($this->tokenSaysEnabled());
+
+        Sanctum::actingAs($this->student);
+        $this->assertFalse($this->tokenSaysEnabled());
+        $this->send([$this->sample()])->assertStatus(202)->assertJson(['enabled' => false, 'stored' => 0]);
+
+        app(PlatformSettings::class)->set('live.quality_telemetry', 1);
+        $this->assertTrue($this->tokenSaysEnabled());
+        $this->send([$this->sample()])->assertJson(['enabled' => true, 'stored' => 1]);
     }
 }
