@@ -216,7 +216,7 @@ class ClassroomInteractionController extends Controller
             ->first();
 
         if ($attendance) {
-            $duration = now()->diffInSeconds($attendance->joined_at);
+            $duration = (int) $attendance->joined_at->diffInSeconds(now());
             $attendance->update([
                 'left_at' => now(),
                 'duration_seconds' => $duration,

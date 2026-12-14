@@ -40,9 +40,20 @@ class RoomReading {
 /// One row of the live quality report.
 class LiveQualitySample {
   final String? networkType;
+
+  /// This participant's LiveKit connection quality.
+  final String quality;
+
+  /// What holds the published video back: `cpu`, `bandwidth`, `none`, or null when unknown.
+  final String? videoLimit;
   final Map<String, dynamic> metrics;
 
-  const LiveQualitySample({this.networkType, required this.metrics});
+  const LiveQualitySample({
+    this.networkType,
+    this.quality = 'unknown',
+    this.videoLimit,
+    required this.metrics,
+  });
 
   /// The server accepts this many tracks per direction.
   static const int _maxTracks = 8;
@@ -50,11 +61,12 @@ class LiveQualitySample {
   factory LiveQualitySample.fromReading(RoomReading room, WebRtcStatsParser parser, {required Duration at}) {
     final send = _pathOf(room.outgoing);
     final receive = _pathOf(room.incoming);
-    final outgoing = [
+    final published = [
       for (final track in room.outgoing.take(_maxTracks))
-        if (parser.parseOutgoing(track.source, track.stats, at: at, backup: track.backup) case final stats?)
-          stats.toJson(),
+        if (parser.parseOutgoing(track.source, track.stats, at: at, backup: track.backup) case final stats?) stats,
     ];
+    final outgoing = [for (final stats in published) stats.toJson()];
+    final limits = {for (final stats in published) stats.limit};
     final incoming = [
       for (final track in room.incoming.take(_maxTracks))
         if (parser.parseIncoming(track.source, track.stats, at: at) case final stats?) stats.toJson(),
@@ -62,6 +74,8 @@ class LiveQualitySample {
 
     return LiveQualitySample(
       networkType: send?.networkType ?? receive?.networkType,
+      quality: room.quality,
+      videoLimit: const ['cpu', 'bandwidth', 'none'].where(limits.contains).firstOrNull,
       metrics: {
         if (room.serverHost case final host? when host.isNotEmpty) 'server_host': host,
         'quality': room.quality,

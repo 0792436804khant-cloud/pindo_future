@@ -270,31 +270,18 @@ class SessionTokenController extends Controller
                 'provider' => config('streaming.provider', 'livekit'),
                 'preferred_codecs' => config('streaming.codec_priority', ['h264', 'vp8', 'vp9', 'av1', 'h265']),
                 'hardware_acceleration' => true,
-                'min_upload_mbps_for_4k' => (float) config('streaming.thresholds.min_upload_mbps_for_4k', 15.0),
-                'min_upload_mbps_for_1080' => (float) config('streaming.thresholds.min_upload_mbps_for_1080', 6.0),
-                'abr_layers' => config('streaming.abr_layers', ['2160p', '1080p', '720p', '480p']),
-                'smart_split' => [
-                    'camera' => config('streaming.profiles.smart_4k.camera', [
-                        'width' => 1280,
-                        'height' => 720,
-                        'fps' => 30,
-                        'max_bitrate_kbps' => 1500,
-                    ]),
-                    'screen_share' => config('streaming.profiles.smart_4k.screen_share', [
-                        'width' => 3840,
-                        'height' => 2160,
-                        'fps' => 15,
-                        'max_bitrate_kbps' => 12000,
-                    ]),
-                ],
+                'min_upload_mbps_for_4k' => (float) config('streaming.thresholds.min_upload_mbps_for_4k'),
+                'min_upload_mbps_for_1080' => (float) config('streaming.thresholds.min_upload_mbps_for_1080'),
+                'abr_layers' => config('streaming.abr_layers'),
+                'smart_split' => config('streaming.profiles.high_hd'),
                 'hls_cdn_enabled' => ! empty(config('streaming.hls_cdn.provider')),
             ],
         ]);
     }
 
     /**
-     * Lightweight real-payload upload bandwidth probe so the teacher client can verify
-     * upload throughput (>= 15 Mbps required for 4K) against production before streaming.
+     * Receives a payload and answers at once, so the teacher's app can time its real upload
+     * before the class and start with a quality the line can sustain.
      */
     public function networkProbe(Request $request): JsonResponse
     {
@@ -310,9 +297,9 @@ class SessionTokenController extends Controller
             'status' => 'success',
             'data' => [
                 'bytes_received' => $bytesReceived,
-                'min_upload_mbps_for_4k' => (float) config('streaming.thresholds.min_upload_mbps_for_4k', 15.0),
-                'min_upload_mbps_for_1080' => (float) config('streaming.thresholds.min_upload_mbps_for_1080', 6.0),
-                'recommended_max_preset' => 'smart_4k',
+                'min_upload_mbps_for_4k' => (float) config('streaming.thresholds.min_upload_mbps_for_4k'),
+                'min_upload_mbps_for_1080' => (float) config('streaming.thresholds.min_upload_mbps_for_1080'),
+                'recommended_max_preset' => 'high_hd',
                 'server_time_utc' => now()->toIso8601String(),
             ],
         ]);

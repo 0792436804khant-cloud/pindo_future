@@ -34,12 +34,10 @@ class FakeServer {
 void main() {
   late FakeServer server;
   late Duration clock;
-  late int disabledCalls;
 
   setUp(() {
     server = FakeServer();
     clock = Duration.zero;
-    disabledCalls = 0;
   });
 
   LiveTelemetryUploader uploader({String? token = 'token'}) => LiveTelemetryUploader(
@@ -48,7 +46,6 @@ void main() {
         sessionId: 'SES_1',
         platform: 'web',
         now: () => clock,
-        onDisabled: () => disabledCalls++,
       );
 
   LiveQualitySample sample(int n) => LiveQualitySample(networkType: 'wifi', metrics: {'n': n});
@@ -106,8 +103,9 @@ void main() {
       server.enabled = false;
       final up = uploader()..add(sample(1));
       await up.flush();
-      expect(disabledCalls, 1);
       expect(up.buffered, 0);
+      up.add(sample(2));
+      expect(up.buffered, 0, reason: 'nothing is collected for a server that does not want it');
     });
 
     test('sends nothing for a guest', () async {
@@ -142,7 +140,7 @@ void main() {
 
     test('a sample carries the path, the tracks and the state of the class', () async {
       final up = uploader();
-      final telemetry = LiveQualityTelemetry(readRoom: () async => reading, uploader: up);
+      final telemetry = LiveQualityTelemetry(now: () => clock, readRoom: () async => reading, uploader: up);
       await telemetry.measure();
       await up.flush();
 
@@ -154,15 +152,40 @@ void main() {
       expect(metrics.containsKey('recv'), isFalse);
     });
 
+    test('each sample is handed to the class even when nothing is reported', () async {
+      final samples = <LiveQualitySample>[];
+      final telemetry = LiveQualityTelemetry(
+        now: () => clock,
+        readRoom: () async => const RoomReading(
+          serverHost: 'sfu.test',
+          quality: 'poor',
+          preset: 'highHd',
+          recording: false,
+          outgoing: [
+            TrackReading('camera', [
+              RawStat('O1', 'outbound-rtp', {'rid': 'q', 'qualityLimitationReason': 'none', 'frameHeight': 180}),
+            ]),
+            TrackReading('screen_share', [
+              RawStat('O2', 'outbound-rtp', {'rid': 'f', 'qualityLimitationReason': 'cpu', 'frameHeight': 1080}),
+            ]),
+          ],
+        ),
+        onSample: samples.add,
+      );
+      await telemetry.measure();
+      expect(samples.single.quality, 'poor');
+      expect(samples.single.videoLimit, 'cpu', reason: 'the worst limit of all tracks');
+    });
+
     test('a failing read never reaches the class', () async {
       final up = uploader();
-      final telemetry = LiveQualityTelemetry(readRoom: () async => throw StateError('gone'), uploader: up);
+      final telemetry = LiveQualityTelemetry(now: () => clock, readRoom: () async => throw StateError('gone'), uploader: up);
       await telemetry.measure();
       expect(up.buffered, 0);
     });
 
     test('stop ends the timer and can be called twice', () async {
-      final telemetry = LiveQualityTelemetry(readRoom: () async => reading, uploader: uploader())
+      final telemetry = LiveQualityTelemetry(now: () => clock, readRoom: () async => reading, uploader: uploader())
         ..start(const Duration(seconds: 30));
       expect(telemetry.isRunning, isTrue);
       telemetry

@@ -18,7 +18,7 @@ void main() {
         mimeType: 'video/mp4',
         filename: 'SES_5H.mp4',
         durationSeconds: 18000,
-        qualityLabel: LiveStreamQualityPreset.ultraMax.shortBadge,
+        qualityLabel: LiveStreamQualityPreset.balanced.shortBadge,
         videoBitsPerSecond: 3200000,
       );
 
@@ -35,12 +35,12 @@ void main() {
         mimeType: 'video/mp4',
         filename: 'SES_123.mp4',
         durationSeconds: 320,
-        qualityLabel: LiveStreamQualityPreset.smart4k.shortBadge,
+        qualityLabel: LiveStreamQualityPreset.highHd.shortBadge,
         videoBitsPerSecond: 12000000,
       );
 
       expect(result.sizeBytes, 4);
-      expect(result.qualityLabel, 'Smart 4K');
+      expect(result.qualityLabel, 'HD 720p');
       expect(result.videoBitsPerSecond, 12000000);
       expect(result.durationSeconds, 320);
     });

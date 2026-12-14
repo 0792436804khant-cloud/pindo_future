@@ -9,6 +9,7 @@ use App\Models\LiveEvent;
 use App\Models\User;
 use App\Services\Streaming\LiveKitRoomService;
 use App\Services\Streaming\LiveKitTokenService;
+use App\Services\Streaming\LiveAttendanceService;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
@@ -27,6 +28,7 @@ class LiveOpsService
         private readonly LiveKitRoomService $rooms,
         private readonly AuditLogger $audit,
         private readonly PlatformSettings $settings,
+        private readonly LiveAttendanceService $attendance,
     ) {}
 
     /* ------------------------------------------------------------------ webhooks */
@@ -71,8 +73,8 @@ class LiveOpsService
             ? Carbon::createFromTimestamp((int) $event['createdAt'])
             : now();
 
-        $stored = LiveEvent::create([
-            'event_id' => $eventId,
+        // The same webhook delivered twice at the same moment passes the check above.
+        $stored = LiveEvent::createOrFirst(['event_id' => $eventId], [
             'classroom_session_id' => $session?->id,
             'room' => $roomName !== '' ? $roomName : '-',
             'event' => (string) $event['event'],
@@ -81,9 +83,17 @@ class LiveOpsService
             'payload' => $this->slimPayload($event),
             'occurred_at' => $occurredAt,
         ]);
+        if (! $stored->wasRecentlyCreated) {
+            return null;
+        }
 
         if ($session) {
             $this->applyToSession($session, (string) $event['event'], $event, $occurredAt);
+            match ($event['event']) {
+                'participant_joined', 'participant_left' => $this->attendance->refresh($session, (string) ($participant['identity'] ?? '')),
+                'room_finished' => $this->attendance->closeAll($session),
+                default => null,
+            };
         }
 
         return $stored;
