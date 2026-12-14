@@ -1,106 +1,74 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import '../../../../core/constants/api_constants.dart';
 
 class UploadSpeedTestResult {
+  /// Upload needed for the 720p camera and the 1080p screen together, with room to spare for the
+  /// voice and for a line that slows down during the class.
+  static const double highHdMbps = 4.0;
+
+  /// Same for the 480p camera with the 1080p screen.
+  static const double balancedMbps = 2.2;
+
   final double? measuredUploadMbps;
-  final bool meets4kRequirement;
-  final bool meets1080Requirement;
-  final double min4kThresholdMbps;
-  final double min1080ThresholdMbps;
-  final String recommendedPresetName; // smart4k | ultraMax | highHd | dataSaver
+  final String recommendedPresetName; // highHd | balanced | dataSaver
   final String? warningMessage;
   final bool probeFailed;
 
   const UploadSpeedTestResult({
     required this.measuredUploadMbps,
-    required this.meets4kRequirement,
-    required this.meets1080Requirement,
-    required this.min4kThresholdMbps,
-    required this.min1080ThresholdMbps,
     required this.recommendedPresetName,
     this.warningMessage,
     this.probeFailed = false,
   });
 
-  factory UploadSpeedTestResult.fromMeasuredMbps(
-    double mbps, {
-    double min4kMbps = 15.0,
-    double min1080Mbps = 6.0,
-    double min720Mbps = 2.5,
-  }) {
-    if (mbps >= min4kMbps) {
+  factory UploadSpeedTestResult.fromMeasuredMbps(double mbps) {
+    final speed = mbps.toStringAsFixed(1);
+    if (mbps >= highHdMbps) {
+      return UploadSpeedTestResult(measuredUploadMbps: mbps, recommendedPresetName: 'highHd');
+    }
+    if (mbps >= balancedMbps) {
       return UploadSpeedTestResult(
         measuredUploadMbps: mbps,
-        meets4kRequirement: true,
-        meets1080Requirement: true,
-        min4kThresholdMbps: min4kMbps,
-        min1080ThresholdMbps: min1080Mbps,
-        recommendedPresetName: 'smart4k',
-        warningMessage: null,
+        recommendedPresetName: 'balanced',
+        warningMessage: 'سرعة الرفع لديك ($speed Mbps) لا تكفي لكاميرا 720p. '
+            'ضبطنا الكاميرا على 480p حتى لا تتقطع الحصة، وتبقى شاشة الدرس واضحة.',
       );
     }
-
-    if (mbps >= min1080Mbps) {
-      return UploadSpeedTestResult(
-        measuredUploadMbps: mbps,
-        meets4kRequirement: false,
-        meets1080Requirement: true,
-        min4kThresholdMbps: min4kMbps,
-        min1080ThresholdMbps: min1080Mbps,
-        recommendedPresetName: 'ultraMax',
-        warningMessage:
-            'سرعة الرفع لديك (${mbps.toStringAsFixed(1)} Mbps) أقل من ${min4kMbps.toStringAsFixed(0)} Mbps — تم خفض الجودة تلقائياً إلى 1080p لضمان استقرار الدرس.',
-      );
-    }
-
-    if (mbps >= min720Mbps) {
-      return UploadSpeedTestResult(
-        measuredUploadMbps: mbps,
-        meets4kRequirement: false,
-        meets1080Requirement: false,
-        min4kThresholdMbps: min4kMbps,
-        min1080ThresholdMbps: min1080Mbps,
-        recommendedPresetName: 'highHd',
-        warningMessage:
-            'سرعة الرفع لديك (${mbps.toStringAsFixed(1)} Mbps) محدودة — تم ضبط البث على 720p لمنع تقطع الصوت والصورة.',
-      );
-    }
-
     return UploadSpeedTestResult(
       measuredUploadMbps: mbps,
-      meets4kRequirement: false,
-      meets1080Requirement: false,
-      min4kThresholdMbps: min4kMbps,
-      min1080ThresholdMbps: min1080Mbps,
       recommendedPresetName: 'dataSaver',
-      warningMessage:
-          'سرعة الرفع ضعيفة (${mbps.toStringAsFixed(1)} Mbps) — تم تفعيل الوضع التوفيري (480p) حفاظاً على استمرارية الحصة.',
+      warningMessage: 'سرعة الرفع لديك ضعيفة ($speed Mbps). شغّلنا وضع الإنترنت الضعيف (360p) حتى '
+          'يبقى صوتك واضحاً. اقترب من جهاز الواي فاي أو أوقف التنزيلات الأخرى.',
     );
   }
 
-  factory UploadSpeedTestResult.unavailable({
-    double min4kMbps = 15.0,
-    double min1080Mbps = 6.0,
-  }) {
-    return UploadSpeedTestResult(
-      measuredUploadMbps: null,
-      meets4kRequirement: false,
-      meets1080Requirement: true,
-      min4kThresholdMbps: min4kMbps,
-      min1080ThresholdMbps: min1080Mbps,
-      recommendedPresetName: 'highHd',
-      warningMessage: null,
-      probeFailed: true,
-    );
-  }
+  /// Nothing could be measured: start normally, the quality adapts by itself during the class.
+  const UploadSpeedTestResult.unavailable()
+      : measuredUploadMbps = null,
+        recommendedPresetName = 'highHd',
+        warningMessage = null,
+        probeFailed = true;
 }
 
-/// Measures actual teacher upload throughput against `/api/v1/sessions/network-probe`
-/// using an incompressible ASCII payload before LiveKit Room initialization.
+/// Measures the teacher's real upload against `/api/v1/sessions/network-probe` before the class.
+///
+/// A new connection starts slowly, so one small upload makes every line look slower than it is:
+/// a first request opens the line up, and a bigger one then shows what it can really do.
 class LiveUploadSpeedTestService {
+  static const int _firstBytes = 128 * 1024;
+  static const int _secondBytes = 384 * 1024;
+
+  /// Both together stay under the time the classroom waits for this check.
+  static const Duration _firstTimeout = Duration(milliseconds: 2500);
+  static const Duration _secondTimeout = Duration(milliseconds: 2000);
+
+  /// Below this the line is weak whatever the second upload says.
+  static const double _clearlyWeakMbps = 0.6;
+
   final http.Client? _externalClient;
   final String _baseUrl;
 
@@ -110,69 +78,52 @@ class LiveUploadSpeedTestService {
   })  : _externalClient = client,
         _baseUrl = baseUrl ?? ApiConstants.defaultBaseUrl;
 
-  Future<UploadSpeedTestResult> measureUpload({
-    String? authToken,
-    double min4kMbps = 15.0,
-    double min1080Mbps = 6.0,
-    int payloadBytes = 192 * 1024, // 192 KB JSON-safe ASCII probe (fast even over 3G/4G)
-  }) async {
+  Future<UploadSpeedTestResult> measureUpload({String? authToken}) async {
     final client = _externalClient ?? http.Client();
-    final ownsClient = _externalClient == null;
     try {
-      final uri = Uri.parse('$_baseUrl/sessions/network-probe');
-      // Generate pseudo-varied buffer so TLS/gzip does not compress it to near zero
-      final buffer = StringBuffer();
-      const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyz-_';
-      for (int i = 0; i < payloadBytes; i++) {
-        buffer.write(alphabet[(i * 37 + 13) & 63]);
-      }
-      final encodedBody = jsonEncode({'payload': buffer.toString()});
-      final totalBytes = utf8.encode(encodedBody).length;
+      final first = await _upload(client, authToken, _firstBytes, _firstTimeout);
+      if (first == null) return const UploadSpeedTestResult.unavailable();
+      if (first < _clearlyWeakMbps) return UploadSpeedTestResult.fromMeasuredMbps(first);
 
-      final headers = <String, String>{
-        'Accept': 'application/json',
-        'Content-Type': 'application/json',
-        if (authToken != null && authToken.isNotEmpty) 'Authorization': 'Bearer $authToken',
-      };
-
-      final sw = Stopwatch()..start();
-      final response = await client
-          .post(uri, headers: headers, body: encodedBody)
-          .timeout(const Duration(seconds: 7));
-      sw.stop();
-
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        return UploadSpeedTestResult.unavailable(
-          min4kMbps: min4kMbps,
-          min1080Mbps: min1080Mbps,
-        );
-      }
-
-      final elapsedSeconds = sw.elapsedMicroseconds / 1000000.0;
-      if (elapsedSeconds <= 0) {
-        return UploadSpeedTestResult.fromMeasuredMbps(
-          min4kMbps,
-          min4kMbps: min4kMbps,
-          min1080Mbps: min1080Mbps,
-        );
-      }
-
-      final measuredMbps = (totalBytes * 8.0) / (elapsedSeconds * 1000000.0);
-      return UploadSpeedTestResult.fromMeasuredMbps(
-        measuredMbps,
-        min4kMbps: min4kMbps,
-        min1080Mbps: min1080Mbps,
-      );
+      final second = await _upload(client, authToken, _secondBytes, _secondTimeout);
+      return UploadSpeedTestResult.fromMeasuredMbps(math.max(first, second ?? 0));
     } catch (e) {
       debugPrint('Pre-live upload probe skipped cleanly: $e');
-      return UploadSpeedTestResult.unavailable(
-        min4kMbps: min4kMbps,
-        min1080Mbps: min1080Mbps,
-      );
+      return const UploadSpeedTestResult.unavailable();
     } finally {
-      if (ownsClient) {
-        client.close();
-      }
+      if (_externalClient == null) client.close();
     }
+  }
+
+  /// Mbps reached by one upload, or null when the server refused it. An upload that does not finish
+  /// in time is not a failure but a slow line: the result is the most it can have reached.
+  Future<double?> _upload(http.Client client, String? authToken, int bytes, Duration timeout) async {
+    final body = jsonEncode({'payload': _payload(bytes)});
+    double mbps(Duration time) => body.length * 8 / math.max(time.inMicroseconds, 1);
+
+    final clock = Stopwatch()..start();
+    try {
+      final response = await client.post(
+        Uri.parse('$_baseUrl/sessions/network-probe'),
+        headers: {
+          'Accept': 'application/json',
+          'Content-Type': 'application/json',
+          if (authToken != null && authToken.isNotEmpty) 'Authorization': 'Bearer $authToken',
+        },
+        body: body,
+      ).timeout(timeout);
+      return response.statusCode ~/ 100 == 2 ? mbps(clock.elapsed) : null;
+    } on TimeoutException {
+      return mbps(timeout);
+    }
+  }
+
+  /// Random text, so that no compression on the way makes it smaller.
+  static String _payload(int length) {
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyz-_';
+    final random = math.Random();
+    return String.fromCharCodes(
+      Iterable.generate(length, (_) => alphabet.codeUnitAt(random.nextInt(alphabet.length))),
+    );
   }
 }

@@ -23,21 +23,20 @@ class LiveTelemetryUploader {
   /// A clock that never jumps, unlike the date of the device.
   final Duration Function() now;
 
-  /// Called when the server says measuring is switched off.
-  final void Function()? onDisabled;
-
   LiveTelemetryUploader({
     required this.apiClient,
     required this.authToken,
     required this.sessionId,
     required this.platform,
     required this.now,
-    this.onDisabled,
   });
 
   final List<({Duration at, LiveQualitySample sample})> _buffer = [];
   Timer? _timer;
   Future<void>? _sending;
+
+  /// The server answered that measuring is switched off.
+  bool _switchedOff = false;
 
   int get buffered => _buffer.length;
 
@@ -52,6 +51,7 @@ class LiveTelemetryUploader {
   }
 
   void add(LiveQualitySample sample) {
+    if (_switchedOff) return;
     _buffer.add((at: now(), sample: sample));
     if (_buffer.length > maxBuffered) _buffer.removeRange(0, _buffer.length - maxBuffered);
   }
@@ -107,7 +107,7 @@ class LiveTelemetryUploader {
       if (response is Map && response['enabled'] == false) {
         _timer?.cancel();
         _buffer.clear();
-        onDisabled?.call();
+        _switchedOff = true;
         return false;
       }
       return true;

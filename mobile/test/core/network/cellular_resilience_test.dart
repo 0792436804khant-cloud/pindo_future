@@ -76,14 +76,14 @@ void main() {
       expect(attempt2.timeouts.connection.inSeconds, 30);
     });
 
-    test('UploadSpeedTestResult selects dataSaver on weak 3G/4G and ultraMax on strong 4G+', () {
+    test('UploadSpeedTestResult selects dataSaver on weak 3G/4G and 720p on strong 4G+', () {
       final weak3g = UploadSpeedTestResult.fromMeasuredMbps(0.9);
       expect(weak3g.recommendedPresetName, 'dataSaver');
       expect(weak3g.warningMessage, isNotNull);
 
       final steady4g = UploadSpeedTestResult.fromMeasuredMbps(8.5);
-      expect(steady4g.recommendedPresetName, 'ultraMax');
-      expect(steady4g.meets1080Requirement, isTrue);
+      expect(steady4g.recommendedPresetName, 'highHd');
+      expect(steady4g.warningMessage, isNull);
     });
   });
 }

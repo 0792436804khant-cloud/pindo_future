@@ -10,6 +10,7 @@ import '../domain/entities/room_connection_details.dart';
 import '../domain/entities/whiteboard_stroke_entity.dart';
 import '../../../core/network/api_client.dart';
 import '../../auth/data/datasources/auth_local_datasource.dart';
+import 'adaptive_publishing.dart';
 import 'codec_capability_helper.dart';
 import 'live_upload_speed_test.dart';
 import 'screen_capture_foreground_service.dart';
@@ -30,72 +31,76 @@ enum ClassroomConnectionStatus {
   error,
 }
 
+/// How much video the teacher publishes.
+///
+/// The teacher's upload is the bottleneck of the whole class, and home lines in Algeria often give
+/// 1 to 4 Mbps of it, so the ladder stays well under that: what students receive without
+/// interruption is worth more than a resolution most phones cannot even show.
+///
+/// Upload needed with every layer on (camera alone / camera thumbnail + shared screen):
+///   highHd     about 2.1 / 3.0 Mbps
+///   balanced   about 0.8 / 2.1 Mbps
+///   dataSaver  about 0.5 / 0.8 Mbps
 enum LiveStreamQualityPreset {
+  // Retired: 4K and 1080p cameras needed 5 to 30 Mbps of upload and froze real classes. The names
+  // stay because saved settings and older servers may still send them; they act as [highHd].
   smart4k,
   full4k,
   ultraMax,
   highHd,
+  balanced,
   dataSaver;
 
-  static const VideoDimensions h480_169 = VideoDimensions(854, 480);
-  static const VideoDimensions h2160_169 = VideoDimensionsPresets.h2160_169;
+  /// What the teacher can choose.
+  static const List<LiveStreamQualityPreset> selectable = [highHd, balanced, dataSaver];
 
-  bool get is4kPreset => this == LiveStreamQualityPreset.smart4k || this == LiveStreamQualityPreset.full4k;
-
-  String get arabicLabel => switch (this) {
-        LiveStreamQualityPreset.smart4k => '4K التعليمي الذكي (شاشة 4K@15fps + كاميرا 720p • موصى به)',
-        LiveStreamQualityPreset.full4k => '4K الكامل (3840x2160 @ 30fps • 15Mbps ألياف)',
-        LiveStreamQualityPreset.ultraMax => 'جودة فائقة (1080p Full HD • 30fps)',
-        LiveStreamQualityPreset.highHd => 'جودة عالية سلسة (720p HD)',
-        LiveStreamQualityPreset.dataSaver => 'توفير البيانات للإنترنت الضعيف (480p)',
+  /// The preset really used.
+  LiveStreamQualityPreset get effective => switch (this) {
+        smart4k || full4k || ultraMax => highHd,
+        _ => this,
       };
 
-  String get shortBadge => switch (this) {
-        LiveStreamQualityPreset.smart4k => 'Smart 4K',
-        LiveStreamQualityPreset.full4k => '4K 2160p',
-        LiveStreamQualityPreset.ultraMax => 'FHD 1080p',
-        LiveStreamQualityPreset.highHd => 'HD 720p',
-        LiveStreamQualityPreset.dataSaver => 'ECO 480p',
+  String get arabicLabel => switch (effective) {
+        balanced => 'متوازنة (كاميرا 480p وشاشة 1080p)',
+        dataSaver => 'إنترنت ضعيف (كاميرا 360p وشاشة 720p)',
+        _ => 'عالية (كاميرا 720p وشاشة 1080p)',
       };
 
-  /// Smart Educational Split: keeps teacher's corner camera at crisp 720p@30fps
-  /// when Smart 4K is active, saving ~70% bandwidth and preventing overheating.
-  VideoParameters get cameraParameters => switch (this) {
-        LiveStreamQualityPreset.smart4k => const VideoParameters(
+  String get shortBadge => switch (effective) {
+        balanced => 'SD 480p',
+        dataSaver => 'ECO 360p',
+        _ => 'HD 720p',
+      };
+
+  VideoParameters get cameraParameters => switch (effective) {
+        balanced => const VideoParameters(
+            dimensions: VideoDimensions(854, 480),
+            encoding: VideoEncoding(maxBitrate: 600 * 1000, maxFramerate: 24),
+          ),
+        dataSaver => const VideoParameters(
+            dimensions: VideoDimensionsPresets.h360_169,
+            encoding: VideoEncoding(maxBitrate: 350 * 1000, maxFramerate: 20),
+          ),
+        _ => const VideoParameters(
             dimensions: VideoDimensionsPresets.h720_169,
             encoding: VideoEncoding(maxBitrate: 1500 * 1000, maxFramerate: 30),
           ),
-        LiveStreamQualityPreset.full4k => const VideoParameters(
-            dimensions: h2160_169,
-            encoding: VideoEncoding(maxBitrate: 15000 * 1000, maxFramerate: 30),
-          ),
-        LiveStreamQualityPreset.ultraMax => const VideoParameters(
-            dimensions: VideoDimensionsPresets.h1080_169,
-            encoding: VideoEncoding(maxBitrate: 3200 * 1000, maxFramerate: 30),
-          ),
-        LiveStreamQualityPreset.highHd => const VideoParameters(
-            dimensions: VideoDimensionsPresets.h720_169,
-            encoding: VideoEncoding(maxBitrate: 1500 * 1000, maxFramerate: 30),
-          ),
-        LiveStreamQualityPreset.dataSaver => const VideoParameters(
-            dimensions: h480_169,
-            encoding: VideoEncoding(maxBitrate: 750 * 1000, maxFramerate: 24),
-          ),
       };
 
-  /// Screen share / slide presentation prioritizes 4K 3840x2160 @ 15fps in Smart 4K & Full 4K
-  /// for razor-sharp math formulas and slides while using low framerate to save data.
-  VideoParameters get screenShareParameters => switch (this) {
-        LiveStreamQualityPreset.smart4k || LiveStreamQualityPreset.full4k => const VideoParameters(
-            dimensions: h2160_169,
-            encoding: VideoEncoding(maxBitrate: 12000 * 1000, maxFramerate: 15),
-          ),
-        LiveStreamQualityPreset.ultraMax => const VideoParameters(
+  /// Slides and formulas need sharpness, not motion: 1080p with few frames per second.
+  VideoParameters get screenShareParameters => switch (effective) {
+        balanced => const VideoParameters(
             dimensions: VideoDimensionsPresets.h1080_169,
-            encoding: VideoEncoding(maxBitrate: 3000 * 1000, maxFramerate: 15),
+            encoding: VideoEncoding(maxBitrate: 1200 * 1000, maxFramerate: 10),
           ),
-        LiveStreamQualityPreset.highHd => VideoParametersPresets.screenShareH1080FPS15,
-        LiveStreamQualityPreset.dataSaver => VideoParametersPresets.screenShareH720FPS15,
+        dataSaver => const VideoParameters(
+            dimensions: VideoDimensionsPresets.h720_169,
+            encoding: VideoEncoding(maxBitrate: 500 * 1000, maxFramerate: 5),
+          ),
+        _ => const VideoParameters(
+            dimensions: VideoDimensionsPresets.h1080_169,
+            encoding: VideoEncoding(maxBitrate: 2000 * 1000, maxFramerate: 15),
+          ),
       };
 
   // Lighter copies of the video the SFU can send to students on a weak connection, lowest first.
@@ -107,68 +112,55 @@ enum LiveStreamQualityPreset {
     dimensions: VideoDimensionsPresets.h180_169,
     encoding: VideoEncoding(maxBitrate: 150 * 1000, maxFramerate: 15),
   );
-  static const VideoParameters _camera240 = VideoParameters(
-    dimensions: VideoDimensions(426, 240),
-    encoding: VideoEncoding(maxBitrate: 200 * 1000, maxFramerate: 15),
-  );
   static const VideoParameters _camera360 = VideoParameters(
     dimensions: VideoDimensionsPresets.h360_169,
     encoding: VideoEncoding(maxBitrate: 450 * 1000, maxFramerate: 24),
   );
   static const VideoParameters _screen360 = VideoParameters(
     dimensions: VideoDimensionsPresets.h360_169,
-    encoding: VideoEncoding(maxBitrate: 250 * 1000, maxFramerate: 8),
+    encoding: VideoEncoding(maxBitrate: 200 * 1000, maxFramerate: 5),
+  );
+  static const VideoParameters _screen720 = VideoParameters(
+    dimensions: VideoDimensionsPresets.h720_169,
+    encoding: VideoEncoding(maxBitrate: 600 * 1000, maxFramerate: 8),
   );
 
-  List<VideoParameters> get cameraSimulcastLayers => switch (this) {
-        LiveStreamQualityPreset.full4k => const [_camera360, VideoParametersPresets.h1080_169],
-        LiveStreamQualityPreset.ultraMax => const [_camera360, VideoParametersPresets.h720_169],
-        LiveStreamQualityPreset.smart4k || LiveStreamQualityPreset.highHd => const [_camera180, _camera360],
-        LiveStreamQualityPreset.dataSaver => const [_camera240],
+  List<VideoParameters> get cameraSimulcastLayers => switch (effective) {
+        balanced || dataSaver => const [_camera180],
+        _ => const [_camera180, _camera360],
       };
 
-  List<VideoParameters> get screenShareSimulcastLayers => switch (this) {
-        LiveStreamQualityPreset.smart4k || LiveStreamQualityPreset.full4k => const [
-            VideoParametersPresets.screenShareH720FPS15,
-            VideoParametersPresets.screenShareH1080FPS15,
-          ],
-        LiveStreamQualityPreset.ultraMax || LiveStreamQualityPreset.highHd => const [
-            _screen360,
-            VideoParametersPresets.screenShareH720FPS15,
-          ],
-        LiveStreamQualityPreset.dataSaver => const [_screen360],
+  List<VideoParameters> get screenShareSimulcastLayers => switch (effective) {
+        dataSaver => const [_screen360],
+        _ => const [_screen360, _screen720],
       };
 
-  static LiveStreamQualityPreset fromName(String name) => switch (name) {
-        'smart4k' => LiveStreamQualityPreset.smart4k,
-        'full4k' => LiveStreamQualityPreset.full4k,
-        'ultraMax' => LiveStreamQualityPreset.ultraMax,
-        'dataSaver' => LiveStreamQualityPreset.dataSaver,
-        _ => LiveStreamQualityPreset.highHd,
-      };
+  static LiveStreamQualityPreset fromName(String name) =>
+      (values.asNameMap()[name] ?? LiveStreamQualityPreset.highHd).effective;
 }
 
 enum StudentPlaybackQuality {
   autoAbr,
-  ultra4k,
+  ultra4k, // Retired with the 4K presets: acts as [fhd1080].
   fhd1080,
   hd720,
   eco480;
 
+  /// What the student can choose.
+  static const List<StudentPlaybackQuality> selectable = [autoAbr, fhd1080, hd720, eco480];
+
   String get arabicLabel => switch (this) {
-        StudentPlaybackQuality.autoAbr => 'تلقائي حسب سرعة الإنترنت (ABR • موصى به)',
-        StudentPlaybackQuality.ultra4k => '4K فائق الوضوح (2160p • يحتاج FTTH)',
-        StudentPlaybackQuality.fhd1080 => 'عالي جداً (1080p Full HD)',
-        StudentPlaybackQuality.hd720 => 'متوازن (720p HD)',
-        StudentPlaybackQuality.eco480 => 'توفير الباقة لـ 4G/ADSL (480p)',
+        autoAbr => 'تلقائي حسب سرعة الإنترنت (موصى به)',
+        ultra4k || fhd1080 => 'الأعلى (شاشة الدرس 1080p)',
+        hd720 => 'متوازن (720p)',
+        eco480 => 'توفير الباقة (360p)',
       };
 
   String get shortBadge => switch (this) {
-        StudentPlaybackQuality.autoAbr => 'ABR',
-        StudentPlaybackQuality.ultra4k => '4K',
-        StudentPlaybackQuality.fhd1080 => '1080p',
-        StudentPlaybackQuality.hd720 => '720p',
-        StudentPlaybackQuality.eco480 => '480p',
+        autoAbr => 'AUTO',
+        ultra4k || fhd1080 => '1080p',
+        hd720 => '720p',
+        eco480 => '360p',
       };
 }
 
@@ -440,20 +432,14 @@ class LiveKitRoomService extends ChangeNotifier {
     );
   }
 
-  /// Run teacher pre-live upload probe (>= 15 Mbps needed for 4K; auto-falls back below 15 Mbps).
+  /// Measures the teacher's upload before the class and starts with a preset it can sustain.
   Future<UploadSpeedTestResult> runPreLiveUploadCheck({
     String? authToken,
     LiveUploadSpeedTestService? probeService,
-    StreamingPolicy? policy,
     bool applyRecommendation = true,
   }) async {
-    final effectivePolicy = policy ?? _connectionDetails?.streamingPolicy ?? const StreamingPolicy();
     final service = probeService ?? LiveUploadSpeedTestService();
-    final result = await service.measureUpload(
-      authToken: authToken,
-      min4kMbps: effectivePolicy.minUploadMbpsFor4k,
-      min1080Mbps: effectivePolicy.minUploadMbpsFor1080,
-    );
+    final result = await service.measureUpload(authToken: authToken);
     _uploadTestResult = result;
     if (applyRecommendation) {
       _qualityPreset = LiveStreamQualityPreset.fromName(result.recommendedPresetName);
@@ -497,7 +483,13 @@ class LiveKitRoomService extends ChangeNotifier {
         fastPublish: true,
         defaultAudioCaptureOptions: _buildAudioOptions(),
         defaultAudioPublishOptions: const AudioPublishOptions(
-          encoding: AudioEncoding.presetMusic,
+          // Speech encoding: half the bitrate of the music one with no audible difference for a
+          // voice, sent before video when the upload is short. The voice matters most.
+          encoding: AudioEncoding(
+            maxBitrate: 24 * 1000, // AudioEncoding.presetSpeech
+            bitratePriority: Priority.high,
+            networkPriority: Priority.high,
+          ),
           dtx: false, // Prevents choppy gating noise bursts on Safari/iOS WebRTC
           red: true,
         ),
@@ -556,13 +548,9 @@ class LiveKitRoomService extends ChangeNotifier {
         }
       }
 
-      // Ensure any already-published remote video tracks (if teacher started before student joined)
-      // are immediately enabled and stage mode reflects active screen sharing.
+      // The teacher may already be sharing the screen when the student joins.
       for (final remote in remoteParticipants) {
         for (final pub in remote.videoTrackPublications) {
-          try {
-            await pub.enable();
-          } catch (_) {}
           if (pub.source == TrackSource.screenShareVideo && pub.track != null) {
             _currentStageMode = ClassroomStageMode.screenShare;
           }
@@ -633,32 +621,35 @@ class LiveKitRoomService extends ChangeNotifier {
   /// each quality sample says whether it was running.
   bool Function()? isRecordingProbe;
 
-  /// Measures the connection for `live:quality-report`. Always on in debug builds, otherwise only
-  /// when the server asks for it.
+  /// Measures the connection during the class: always for the teacher, whose video adapts to it.
+  /// Samples are sent for `live:quality-report` only in debug builds or when the server asks.
   void _startTelemetry(RoomConnectionDetails details) {
     _telemetry?.stop();
     _telemetry = null;
-    if (!(kDebugMode || details.telemetry.enabled) || details.sessionId.isEmpty) return;
+    final report = (kDebugMode || details.telemetry.enabled) && details.sessionId.isNotEmpty;
+    if (!report && !details.canPublish) return;
 
-    final clock = Stopwatch()..start();
-    final uploader = LiveTelemetryUploader(
-      apiClient: ApiClient(),
-      authToken: AuthLocalDataSourceImpl().getToken,
-      sessionId: details.sessionId,
-      platform: kIsWeb
-          ? 'web'
-          : switch (defaultTargetPlatform) {
-              TargetPlatform.android => 'android',
-              TargetPlatform.iOS => 'ios',
-              _ => 'other',
-            },
-      now: () => clock.elapsed,
-      onDisabled: () => _telemetry?.pause(),
-    );
+    _governor.reset(_monitorClock.elapsed);
     _telemetry = LiveQualityTelemetry(
       readRoom: () => _readRoomQuality(details),
-      uploader: uploader,
+      onSample: _onQualityMeasured,
+      now: () => _monitorClock.elapsed,
       interval: details.telemetry.interval,
+      uploader: report
+          ? LiveTelemetryUploader(
+              apiClient: ApiClient(),
+              authToken: AuthLocalDataSourceImpl().getToken,
+              sessionId: details.sessionId,
+              platform: kIsWeb
+                  ? 'web'
+                  : switch (defaultTargetPlatform) {
+                      TargetPlatform.android => 'android',
+                      TargetPlatform.iOS => 'ios',
+                      _ => 'other',
+                    },
+              now: () => _monitorClock.elapsed,
+            )
+          : null,
     )..start(details.telemetry.flushPeriod);
   }
 
@@ -727,6 +718,7 @@ class LiveKitRoomService extends ChangeNotifier {
         } else if (event.publication.source == TrackSource.microphone) {
           _isMicrophoneEnabled = true;
         }
+        unawaited(_applyVideoLimits());
         notifyListeners();
       })
       ..on<LocalTrackUnpublishedEvent>((event) {
@@ -742,6 +734,7 @@ class LiveKitRoomService extends ChangeNotifier {
         } else if (event.publication.source == TrackSource.microphone) {
           _isMicrophoneEnabled = false;
         }
+        unawaited(_applyVideoLimits());
         notifyListeners();
       })
       ..on<TrackPublishedEvent>((event) {
@@ -771,7 +764,7 @@ class LiveKitRoomService extends ChangeNotifier {
         notifyListeners();
       })
       ..on<TrackSubscribedEvent>((event) {
-        if (event.publication.source == TrackSource.screenShareVideo) {
+        if (event.publication.source == TrackSource.screenShareVideo && !_returningFromBackground) {
           _currentStageMode = ClassroomStageMode.screenShare;
         }
         if (event.track is VideoTrack) {
@@ -780,7 +773,7 @@ class LiveKitRoomService extends ChangeNotifier {
         notifyListeners();
       })
       ..on<TrackUnsubscribedEvent>((event) {
-        if (event.publication.source == TrackSource.screenShareVideo) {
+        if (event.publication.source == TrackSource.screenShareVideo && !_isVideoPaused) {
           if (_currentStageMode == ClassroomStageMode.screenShare) {
             _currentStageMode = ClassroomStageMode.camera;
           }
@@ -895,18 +888,15 @@ class LiveKitRoomService extends ChangeNotifier {
     }
   }
 
-  /// Switch streaming quality preset live (Smart 4K / Full 4K / FHD / HD / Eco).
-  /// Updates Room default publish options AND republishes active camera track so new
-  /// resolution, bitrate, and simulcast layers actually take effect on the RTP stream.
+  /// Switches the quality preset during the class. The camera is republished, because its size is
+  /// fixed when it is captured; the shared screen only gets new limits, so it never blinks.
   Future<void> setQualityPreset(LiveStreamQualityPreset preset) async {
-    _qualityPreset = preset;
+    _qualityPreset = preset.effective;
+    _governor.reset(_monitorClock.elapsed);
     notifyListeners();
 
-    final room = _room;
-    if (room == null || !canPublish) return;
-    final publishOpts = _buildVideoPublishOptions(preset);
-    final local = room.localParticipant;
-    if (local == null) return;
+    final local = _room?.localParticipant;
+    if (local == null || !canPublish) return;
 
     if (_isCameraEnabled) {
       try {
@@ -914,31 +904,120 @@ class LiveKitRoomService extends ChangeNotifier {
         if (camPub != null) {
           await local.removePublishedTrack(camPub.sid);
         }
-        final freshCam = await LocalVideoTrack.createCameraTrack(_buildCameraOptions(preset));
-        await local.publishVideoTrack(freshCam, publishOptions: publishOpts);
+        final freshCam = await LocalVideoTrack.createCameraTrack(_buildCameraOptions());
+        await local.publishVideoTrack(freshCam, publishOptions: _buildVideoPublishOptions());
       } catch (e) {
         debugPrint('Quality preset camera republish warning: $e');
       }
     }
+    await _applyVideoLimits();
+  }
 
-    if (_isScreenShareEnabled) {
-      try {
-        final sharePub = local.getTrackPublicationBySource(TrackSource.screenShareVideo);
-        final track = sharePub?.track;
-        final targetEnc = preset.screenShareParameters.encoding;
-        if (track is LocalVideoTrack && track.sender != null && targetEnc != null) {
-          final params = track.sender!.parameters;
-          final encodings = params.encodings;
-          if (encodings != null && encodings.isNotEmpty) {
-            encodings.first.maxBitrate = targetEnc.maxBitrate;
-            encodings.first.maxFramerate = targetEnc.maxFramerate;
-            await track.sender!.setParameters(params);
+  final LiveQualityGovernor _governor = LiveQualityGovernor();
+  final Stopwatch _monitorClock = Stopwatch()..start();
+
+  /// Layers switched off here, by sender and layer name. Dynacast switches layers off too, and
+  /// those must not be turned back on.
+  final Set<String> _layersHeldBack = {};
+
+  /// True while the video is lighter than the chosen preset because of the network or the device.
+  bool get isQualityReduced => canPublish && _governor.level > 0;
+
+  void _onQualityMeasured(LiveQualitySample sample) {
+    if (!canPublish) return;
+    final changed = _governor.update(
+      at: _monitorClock.elapsed,
+      quality: sample.quality,
+      limit: sample.videoLimit,
+      reconnecting: isReconnecting,
+    );
+    // Also on every other measurement: dynacast may have switched a held layer on again.
+    unawaited(_applyVideoLimits());
+    if (changed) notifyListeners();
+  }
+
+  /// Applies the current level to the published video without republishing it: no black flash and
+  /// no renegotiation.
+  Future<void> _applyVideoLimits() async {
+    final local = _room?.localParticipant;
+    if (local == null || !canPublish) return;
+    final sharing = local.getTrackPublicationBySource(TrackSource.screenShareVideo) != null;
+    for (final pub in local.videoTrackPublications.toList()) {
+      final track = pub.track;
+      if (track == null) continue;
+      final isScreen = pub.source == TrackSource.screenShareVideo;
+      if (!isScreen && pub.source != TrackSource.camera) continue;
+
+      for (final sender in [track.sender, ...track.simulcastCodecs.values.map((c) => c.sender)]) {
+        if (sender == null) continue;
+        try {
+          final params = sender.parameters;
+          // Smallest layer first, as in the plans.
+          final encodings = [...?params.encodings]
+            ..sort((a, b) => (b.scaleResolutionDownBy ?? 1).compareTo(a.scaleResolutionDownBy ?? 1));
+          final plans = isScreen
+              ? planScreenLayers(
+                  main: _qualityPreset.screenShareParameters,
+                  layers: _qualityPreset.screenShareSimulcastLayers,
+                  count: encodings.length,
+                  level: _governor.level,
+                )
+              : planCameraLayers(
+                  main: _qualityPreset.cameraParameters,
+                  layers: _qualityPreset.cameraSimulcastLayers,
+                  count: encodings.length,
+                  level: _governor.level,
+                  screenShared: sharing,
+                );
+          if (plans.length != encodings.length) continue;
+
+          var changed = false;
+          for (final (index, encoding) in encodings.indexed) {
+            final plan = plans[index];
+            final key = '${sender.senderId}/${encoding.rid ?? index}';
+            if (!plan.active && encoding.active) {
+              encoding.active = false;
+              _layersHeldBack.add(key);
+              changed = true;
+            } else if (plan.active && _layersHeldBack.remove(key) && !encoding.active) {
+              encoding.active = true;
+              changed = true;
+            }
+            if (encoding.maxBitrate != plan.maxBitrate || encoding.maxFramerate != plan.maxFramerate) {
+              encoding.maxBitrate = plan.maxBitrate;
+              encoding.maxFramerate = plan.maxFramerate;
+              changed = true;
+            }
           }
+          if (changed) await sender.setParameters(params);
+        } catch (e) {
+          debugPrint('Video limits not applied: $e');
         }
-      } catch (e) {
-        debugPrint('Quality preset screenShare encoding update warning: $e');
       }
     }
+  }
+
+  bool _isVideoPaused = false;
+  bool _returningFromBackground = false;
+
+  /// Stops receiving video while the student's app is in the background and takes it back on
+  /// return; the teacher's voice goes on. Saves the student's data and battery.
+  Future<void> setVideoPaused(bool paused) async {
+    if (canPublish || _room == null || paused == _isVideoPaused) return;
+    _isVideoPaused = paused;
+    _returningFromBackground = !paused;
+    for (final participant in remoteParticipants) {
+      for (final pub in participant.videoTrackPublications.toList()) {
+        try {
+          paused ? await pub.unsubscribe() : await pub.subscribe();
+        } catch (e) {
+          debugPrint('Background video change failed: $e');
+        }
+      }
+    }
+    if (paused) return;
+    // The tracks come back a moment later: until then they must not change the teacher's view.
+    Timer(const Duration(seconds: 5), () => _returningFromBackground = false);
   }
 
   /// Set student-side ABR or manual quality layer preference across subscribed remote video tracks.
@@ -958,26 +1037,23 @@ class LiveKitRoomService extends ChangeNotifier {
     StudentPlaybackQuality quality,
   ) async {
     try {
-      await pub.enable();
+      // Never pub.enable(): it overrides adaptive stream, so a video the student does not see (a
+      // camera behind the whiteboard) would keep being downloaded at its best quality.
       switch (quality) {
         case StudentPlaybackQuality.autoAbr:
+          // No limit of its own: the size of the view decides.
+          await pub.setVideoQuality(VideoQuality.HIGH);
           break;
         case StudentPlaybackQuality.ultra4k:
-          await pub.setVideoDimensions(LiveStreamQualityPreset.h2160_169);
-          await pub.setVideoFPS(pub.source == TrackSource.screenShareVideo ? 15 : 30);
-          break;
         case StudentPlaybackQuality.fhd1080:
           await pub.setVideoDimensions(VideoDimensionsPresets.h1080_169);
-          await pub.setVideoFPS(pub.source == TrackSource.screenShareVideo ? 15 : 30);
           break;
         case StudentPlaybackQuality.hd720:
           await pub.setVideoDimensions(VideoDimensionsPresets.h720_169);
-          await pub.setVideoFPS(pub.source == TrackSource.screenShareVideo ? 15 : 30);
           break;
         case StudentPlaybackQuality.eco480:
-          // The middle layer (about 360-480p); the lowest one is kept for very weak connections.
+          // The middle layer (about 360p); the lowest one is kept for very weak connections.
           await pub.setVideoQuality(VideoQuality.MEDIUM);
-          await pub.setVideoFPS(15);
           break;
       }
     } catch (e) {
@@ -1128,7 +1204,7 @@ class LiveKitRoomService extends ChangeNotifier {
 
     final attempts = <(ScreenShareCaptureOptions, bool)>[
       if (_isAndroidApp)
-        (_buildScreenShareOptions(LiveStreamQualityPreset.highHd).copyWith(captureScreenAudio: false), false)
+        (_buildScreenShareOptions().copyWith(captureScreenAudio: false), false)
       else ...[
         (_buildScreenShareOptions(), kIsWeb),
         (_safeScreenShareOptions(), false),
@@ -1414,6 +1490,9 @@ class LiveKitRoomService extends ChangeNotifier {
     } finally {
       _room = null;
       _listener = null;
+      _layersHeldBack.clear();
+      _isVideoPaused = false;
+      _returningFromBackground = false;
       _status = ClassroomConnectionStatus.disconnected;
       _connectionDetails = null;
       _isCameraEnabled = false;

@@ -69,6 +69,7 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
   );
   Timer? _recTicker;
   Timer? _chromeHideTimer;
+  AppLifecycleListener? _lifecycle;
   // A new app version waits until the class ends instead of reloading mid-class.
   VoidCallback? _releaseUpdateHold;
 
@@ -78,6 +79,13 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
     _releaseUpdateHold = AppUpdateService.instance.hold();
     widget.controller.addListener(_onClassroomStateChanged);
     widget.controller.roomService.isRecordingProbe = () => _recorder.isRecording;
+    if (!kIsWeb) {
+      // A phone in the pocket keeps the voice and stops paying for video nobody sees.
+      _lifecycle = AppLifecycleListener(
+        onPause: () => unawaited(widget.controller.setVideoPaused(true)),
+        onResume: () => unawaited(widget.controller.setVideoPaused(false)),
+      );
+    }
     // Enforce clean vertical portrait orientation immediately on entry for mobile apps
     if (!kIsWeb) {
       SystemChrome.setPreferredOrientations([
@@ -89,25 +97,12 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
       if (joined && mounted) {
         _joinedAtForRec = DateTime.now();
         final warn = widget.controller.uploadWarningMessage;
-        final upMbps = widget.controller.measuredUploadMbps;
         if (warn != null && widget.controller.canPublish) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text('⚠️ $warn'),
               backgroundColor: const Color(0xFFF59E0B),
               duration: const Duration(seconds: 6),
-            ),
-          );
-        } else if (upMbps != null &&
-            widget.controller.canPublish &&
-            widget.controller.qualityPreset.is4kPreset) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                '🚀 تم تفعيل ${widget.controller.qualityPreset.shortBadge} بترميز ${widget.controller.activeCodecLabel} (سرعة الرفع: ${upMbps.toStringAsFixed(1)} Mbps)',
-              ),
-              backgroundColor: const Color(0xFF0D9488),
-              duration: const Duration(seconds: 4),
             ),
           );
         }
@@ -293,6 +288,7 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
   void dispose() {
     _bannerMessenger?.hideCurrentMaterialBanner();
     _releaseUpdateHold?.call();
+    _lifecycle?.dispose();
     widget.controller.removeListener(_onClassroomStateChanged);
     _autoRecordRetryTimer?.cancel();
     _recTicker?.cancel();
@@ -1324,27 +1320,43 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
               ),
             ),
             const SizedBox(width: 6),
-            // Quality Preset Selector (Teacher Only: Smart 4K, Full 4K, 1080p, 720p, 480p)
+            if (controller.isQualityReduced) ...[
+              Tooltip(
+                message: 'الإنترنت أو الجهاز تحت ضغط: خفّضنا جودة الصورة مؤقتاً حتى لا يتقطع الصوت، '
+                    'وسترتفع تلقائياً عندما يتحسن الاتصال.',
+                triggerMode: TooltipTriggerMode.tap,
+                child: Container(
+                  key: const ValueKey('quality_reduced_badge'),
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF59E0B).withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(7),
+                    border: Border.all(color: const Color(0xFFF59E0B).withValues(alpha: 0.6)),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.trending_down_rounded, color: Color(0xFFFBBF24), size: 14),
+                      if (isWideHeader) ...[
+                        const SizedBox(width: 3),
+                        const Text(
+                          'جودة مخفّضة مؤقتاً',
+                          style: TextStyle(color: Color(0xFFFBBF24), fontSize: 9.5, fontWeight: FontWeight.bold),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+            ],
+            // Teacher's quality preset
             PopupMenuButton<LiveStreamQualityPreset>(
               tooltip: controller.measuredUploadMbps != null
                   ? 'جودة البث (${controller.activeCodecLabel} • رفع ${controller.measuredUploadMbps!.toStringAsFixed(1)} Mbps)'
                   : 'جودة البث وسرعة الاتصال (${controller.activeCodecLabel})',
               color: const Color(0xFF0F172A),
-              onSelected: (preset) {
-                controller.setQualityPreset(preset);
-                final up = controller.measuredUploadMbps;
-                if (preset.is4kPreset && up != null && up < 15.0) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        '⚠️ سرعة الرفع المقاسة (${up.toStringAsFixed(1)} Mbps) أقل من 15 Mbps المطلوبة لـ 4K؛ يُنصح بـ 1080p لاستقرار الدرس.',
-                      ),
-                      backgroundColor: const Color(0xFFF59E0B),
-                      duration: const Duration(seconds: 5),
-                    ),
-                  );
-                }
-              },
+              onSelected: controller.setQualityPreset,
               itemBuilder: (_) => [
                 PopupMenuItem<LiveStreamQualityPreset>(
                   enabled: false,
@@ -1354,7 +1366,7 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
                     style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 10.5, fontWeight: FontWeight.w600),
                   ),
                 ),
-                ...LiveStreamQualityPreset.values.map(
+                ...LiveStreamQualityPreset.selectable.map(
                   (preset) => PopupMenuItem<LiveStreamQualityPreset>(
                     value: preset,
                     child: Row(
@@ -1381,22 +1393,16 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                 decoration: BoxDecoration(
-                  color: controller.qualityPreset.is4kPreset
-                      ? const Color(0xFF7C4DFF).withValues(alpha: 0.22)
-                      : const Color(0xFF00E5FF).withValues(alpha: 0.14),
+                  color: const Color(0xFF00E5FF).withValues(alpha: 0.14),
                   borderRadius: BorderRadius.circular(7),
-                  border: Border.all(
-                    color: controller.qualityPreset.is4kPreset
-                        ? const Color(0xFF7C4DFF)
-                        : const Color(0xFF00E5FF).withValues(alpha: 0.5),
-                  ),
+                  border: Border.all(color: const Color(0xFF00E5FF).withValues(alpha: 0.5)),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(
-                      controller.qualityPreset.is4kPreset ? Icons.four_k_rounded : Icons.hd_rounded,
-                      color: const Color(0xFF00E5FF),
+                    const Icon(
+                      Icons.hd_rounded,
+                      color: Color(0xFF00E5FF),
                       size: 13,
                     ),
                     const SizedBox(width: 3),
@@ -1430,23 +1436,10 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
           ] else ...[
             // Student ABR / Manual Quality Override Selector
             PopupMenuButton<StudentPlaybackQuality>(
-              tooltip: 'دقة المشاهدة (تلقائي ABR أو يدوي حتى 4K)',
+              tooltip: 'دقة المشاهدة (تلقائي أو يدوي)',
               color: const Color(0xFF0F172A),
-              onSelected: (q) {
-                controller.setStudentPlaybackQuality(q);
-                if (q == StudentPlaybackQuality.ultra4k) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text(
-                        '📺 تم اختيار مشاهدة 4K يدوياً — يُنصح باتصال ألياف بصرية (FTTH) لتجنب التقطع واستهلاك الباقة.',
-                      ),
-                      backgroundColor: Color(0xFF311B92),
-                      duration: Duration(seconds: 4),
-                    ),
-                  );
-                }
-              },
-              itemBuilder: (_) => StudentPlaybackQuality.values
+              onSelected: controller.setStudentPlaybackQuality,
+              itemBuilder: (_) => StudentPlaybackQuality.selectable
                   .map(
                     (q) => PopupMenuItem<StudentPlaybackQuality>(
                       value: q,
@@ -1481,11 +1474,9 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(
-                      controller.studentPlaybackQuality == StudentPlaybackQuality.ultra4k
-                          ? Icons.four_k_rounded
-                          : Icons.tune_rounded,
-                      color: const Color(0xFF00E5FF),
+                    const Icon(
+                      Icons.tune_rounded,
+                      color: Color(0xFF00E5FF),
                       size: 13,
                     ),
                     const SizedBox(width: 3),

@@ -77,6 +77,7 @@ class ClassroomController extends ChangeNotifier {
   CameraPosition get cameraPosition => roomService.cameraPosition;
   ConnectionQuality get connectionQuality => roomService.connectionQuality;
   LiveStreamQualityPreset get qualityPreset => roomService.qualityPreset;
+  bool get isQualityReduced => roomService.isQualityReduced;
   StudentPlaybackQuality get studentPlaybackQuality => roomService.studentPlaybackQuality;
   double? get measuredUploadMbps => roomService.measuredUploadMbps;
   String? get uploadWarningMessage => roomService.uploadWarningMessage;
@@ -138,15 +139,14 @@ class ClassroomController extends ChangeNotifier {
       );
       _connectionDetails = details;
 
-      // 1.5 For hosts (teachers), measure real upload bandwidth before Room connect
-      // to auto-activate Smart 4K (>= 15 Mbps) or safely downscale to 1080p/720p.
+      // 1.5 For hosts (teachers), measure the real upload before connecting and start with a
+      // quality it can sustain.
       if (details.canPublish) {
         try {
           final authToken = await AuthLocalDataSourceImpl().getToken();
           await roomService
               .runPreLiveUploadCheck(
                 authToken: authToken,
-                policy: details.streamingPolicy,
                 applyRecommendation: true,
               )
               .timeout(const Duration(seconds: 5));
@@ -194,6 +194,7 @@ class ClassroomController extends ChangeNotifier {
       await roomService.toggleScreenAnnotation(enabled: enabled);
   Future<void> setQualityPreset(LiveStreamQualityPreset preset) async =>
       await roomService.setQualityPreset(preset);
+  Future<void> setVideoPaused(bool paused) async => await roomService.setVideoPaused(paused);
   Future<void> setStudentPlaybackQuality(StudentPlaybackQuality quality) async =>
       await roomService.setStudentPlaybackQuality(quality);
   Future<UploadSpeedTestResult> runPreLiveUploadCheck({
@@ -203,7 +204,6 @@ class ClassroomController extends ChangeNotifier {
     return roomService.runPreLiveUploadCheck(
       authToken: authToken,
       probeService: probeService,
-      policy: _connectionDetails?.streamingPolicy,
     );
   }
   Future<void> setStageMode(ClassroomStageMode mode) async => await roomService.setStageMode(mode);

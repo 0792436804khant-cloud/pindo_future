@@ -220,22 +220,30 @@ void main() {
       expect(find.byKey(const ValueKey('player_progress')), findsOneWidget);
     });
 
-    test('Smart 4K split configures 720p camera + 2160p@15fps screen share and ABR simulcast layers', () {
-      const smart = LiveStreamQualityPreset.smart4k;
-      expect(smart.cameraParameters.dimensions.width, 1280);
-      expect(smart.cameraParameters.dimensions.height, 720);
-      expect(smart.cameraParameters.encoding?.maxFramerate, 30);
-      expect(smart.screenShareParameters.dimensions.width, 3840);
-      expect(smart.screenShareParameters.dimensions.height, 2160);
-      expect(smart.screenShareParameters.encoding?.maxFramerate, 15);
-      expect(smart.screenShareParameters.encoding?.maxBitrate, 12000 * 1000);
-      expect(smart.screenShareSimulcastLayers.length, 2);
+    test('no preset asks for more than a home upload can give', () {
+      expect(LiveStreamQualityPreset.selectable, hasLength(3));
+      for (final preset in LiveStreamQualityPreset.values) {
+        final camera = preset.cameraParameters;
+        final screen = preset.screenShareParameters;
+        expect(camera.dimensions.height, lessThanOrEqualTo(720), reason: preset.name);
+        expect(camera.encoding!.maxBitrate, lessThanOrEqualTo(1700 * 1000), reason: preset.name);
+        expect(screen.dimensions.height, lessThanOrEqualTo(1080), reason: preset.name);
+        expect(screen.encoding!.maxBitrate, lessThanOrEqualTo(2500 * 1000), reason: preset.name);
+        expect(screen.encoding!.maxFramerate, lessThanOrEqualTo(15), reason: preset.name);
+      }
+      const high = LiveStreamQualityPreset.highHd;
+      expect(high.cameraParameters.dimensions, VideoDimensionsPresets.h720_169);
+      expect(high.screenShareParameters.dimensions, VideoDimensionsPresets.h1080_169);
+      expect(LiveStreamQualityPreset.dataSaver.cameraParameters.dimensions, VideoDimensionsPresets.h360_169);
+    });
 
-      const full = LiveStreamQualityPreset.full4k;
-      expect(full.cameraParameters.dimensions.width, 3840);
-      expect(full.cameraParameters.dimensions.height, 2160);
-      expect(full.cameraParameters.encoding?.maxBitrate, 15000 * 1000);
-      expect(full.cameraSimulcastLayers.length, 2);
+    test('retired 4K and 1080p camera presets act as the best current one', () {
+      for (final name in ['smart4k', 'full4k', 'ultraMax', 'unknown_to_this_version']) {
+        expect(LiveStreamQualityPreset.fromName(name), LiveStreamQualityPreset.highHd, reason: name);
+      }
+      expect(LiveStreamQualityPreset.fromName('balanced'), LiveStreamQualityPreset.balanced);
+      expect(LiveStreamQualityPreset.selectable, isNot(contains(LiveStreamQualityPreset.smart4k)));
+      expect(StudentPlaybackQuality.selectable, isNot(contains(StudentPlaybackQuality.ultra4k)));
 
       final codec = resolveOptimalVideoCodecs(preferredOrder: const ['h265', 'av1', 'vp9', 'h264']);
       expect(codec.primaryCodec, 'h265');
@@ -271,22 +279,19 @@ void main() {
       }
     });
 
-    test('UploadSpeedTestResult auto-falls back from 4K when upload < 15 Mbps and probes endpoint', () async {
-      final fiber = UploadSpeedTestResult.fromMeasuredMbps(28.5);
-      expect(fiber.meets4kRequirement, isTrue);
-      expect(fiber.recommendedPresetName, 'smart4k');
-      expect(fiber.warningMessage, isNull);
-
-      final vdsl = UploadSpeedTestResult.fromMeasuredMbps(10.2);
-      expect(vdsl.meets4kRequirement, isFalse);
-      expect(vdsl.recommendedPresetName, 'ultraMax');
-      expect(vdsl.warningMessage, contains('1080p'));
-
-      final weak4g = UploadSpeedTestResult.fromMeasuredMbps(3.5);
-      expect(weak4g.recommendedPresetName, 'highHd');
-
-      final critical = UploadSpeedTestResult.fromMeasuredMbps(1.4);
-      expect(critical.recommendedPresetName, 'dataSaver');
+    test('the pre-live check recommends a preset the measured upload can carry', () async {
+      for (final (mbps, preset, warns) in [
+        (28.5, 'highHd', false),
+        (4.0, 'highHd', false),
+        (3.5, 'balanced', true),
+        (2.2, 'balanced', true),
+        (1.4, 'dataSaver', true),
+        (0.3, 'dataSaver', true),
+      ]) {
+        final result = UploadSpeedTestResult.fromMeasuredMbps(mbps);
+        expect(result.recommendedPresetName, preset, reason: '$mbps Mbps');
+        expect(result.warningMessage, warns ? contains('Mbps') : isNull, reason: '$mbps Mbps');
+      }
 
       final mockClient = MockClient((req) async {
         expect(req.url.path, endsWith('/sessions/network-probe'));
