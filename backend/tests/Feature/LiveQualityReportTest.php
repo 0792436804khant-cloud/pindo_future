@@ -94,6 +94,19 @@ class LiveQualityReportTest extends TestCase
         $this->assertEquals(2.5, $student['freeze_seconds']);
     }
 
+    public function test_backup_codec_is_a_track_of_its_own(): void
+    {
+        $this->add($this->teacher, 'teacher', 0, ['out' => [
+            ['source' => 'camera', 'kbps' => 900, 'height' => 720],
+            ['source' => 'camera', 'backup' => true, 'kbps' => 300, 'height' => 360],
+        ]]);
+
+        $report = app(LiveQualityReport::class)->build($this->session);
+
+        $this->assertSame(['camera', 'camera (backup codec)'], array_column($report['teacher_tracks'], 'source'));
+        $this->assertSame(0, $report['participants'][0]['resolution_drops']);
+    }
+
     public function test_percentile_uses_the_nearest_rank(): void
     {
         $this->assertNull(LiveQualityReport::percentile([], 50));

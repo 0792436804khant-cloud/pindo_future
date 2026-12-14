@@ -141,7 +141,8 @@ class LiveQualityReport
 
     private function addTeacherTrack(array &$tracks, array &$limits, array &$person, array $track, bool $recording): void
     {
-        $source = $track['source'];
+        // The backup codec is a second encoding of the same picture: counted apart.
+        $source = $track['source'] . (empty($track['backup']) ? '' : ' (backup codec)');
         foreach (['kbps', 'fps'] as $metric) {
             if (isset($track[$metric])) {
                 $tracks[$source][$metric][] = (float) $track[$metric];

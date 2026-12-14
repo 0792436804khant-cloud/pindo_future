@@ -50,6 +50,7 @@ class StoreLiveTelemetryRequest extends FormRequest
 
             'samples.*.metrics.out' => ['nullable', 'array', 'max:' . self::MAX_TRACKS],
             'samples.*.metrics.out.*.source' => $source,
+            'samples.*.metrics.out.*.backup' => ['nullable', 'boolean'],
             'samples.*.metrics.out.*.codec' => $codec,
             'samples.*.metrics.out.*.encoder' => $engine,
             'samples.*.metrics.out.*.kbps' => $kbps,
