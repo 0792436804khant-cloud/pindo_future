@@ -95,6 +95,8 @@ done) &
     php artisan pindo:backup-database --if-due || true
     # Recording retention set in the control center (teachers are warned 7 days before; 0 = keep forever).
     php artisan pindo:expire-old-recordings || true
+    # Live class measurements are kept 30 days.
+    php artisan live:prune-quality-samples >/dev/null || true
     sleep 3000
 done) &
 
