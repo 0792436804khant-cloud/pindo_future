@@ -26,41 +26,35 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Smart 4K Educational Streaming & ABR Policy
+    | Educational Streaming Policy
     |--------------------------------------------------------------------------
     */
     // Prioritize H.264 / VP8 first so every browser & mobile device decodes remote
     // teacher video reliably (avoids H.265/AV1 black-screen decode gaps across mixed Web/iOS clients).
     'codec_priority' => ['h264', 'vp8', 'vp9', 'av1', 'h265'],
 
+    // Only read by app versions up to 1.0.11, which switched a 4K or 1080p camera on by themselves
+    // above these speeds and froze the class. Out of reach on purpose: they now start at 720p.
     'thresholds' => [
-        'min_upload_mbps_for_4k' => (float) env('STREAM_MIN_UPLOAD_4K_MBPS', 15.0),
-        'min_upload_mbps_for_1080' => (float) env('STREAM_MIN_UPLOAD_1080_MBPS', 6.0),
-        'min_upload_mbps_for_720' => (float) env('STREAM_MIN_UPLOAD_720_MBPS', 2.5),
+        'min_upload_mbps_for_4k' => 1000.0,
+        'min_upload_mbps_for_1080' => 1000.0,
     ],
 
-    'abr_layers' => ['2160p', '1080p', '720p', '480p'],
+    'abr_layers' => ['1080p', '720p', '360p'],
 
+    // Same values as LiveStreamQualityPreset in the app.
     'profiles' => [
-        'smart_4k' => [
-            'camera' => ['width' => 1280, 'height' => 720, 'fps' => 30, 'max_bitrate_kbps' => 1500],
-            'screen_share' => ['width' => 3840, 'height' => 2160, 'fps' => 15, 'max_bitrate_kbps' => 12000],
-        ],
-        'full_4k' => [
-            'camera' => ['width' => 3840, 'height' => 2160, 'fps' => 30, 'max_bitrate_kbps' => 15000, 'min_bitrate_kbps' => 12000, 'ceiling_kbps' => 18000],
-            'screen_share' => ['width' => 3840, 'height' => 2160, 'fps' => 15, 'max_bitrate_kbps' => 12000],
-        ],
-        'ultra_max' => [
-            'camera' => ['width' => 1920, 'height' => 1080, 'fps' => 30, 'max_bitrate_kbps' => 3200],
-            'screen_share' => ['width' => 1920, 'height' => 1080, 'fps' => 15, 'max_bitrate_kbps' => 3000],
-        ],
         'high_hd' => [
             'camera' => ['width' => 1280, 'height' => 720, 'fps' => 30, 'max_bitrate_kbps' => 1500],
-            'screen_share' => ['width' => 1920, 'height' => 1080, 'fps' => 15, 'max_bitrate_kbps' => 2500],
+            'screen_share' => ['width' => 1920, 'height' => 1080, 'fps' => 15, 'max_bitrate_kbps' => 2000],
+        ],
+        'balanced' => [
+            'camera' => ['width' => 854, 'height' => 480, 'fps' => 24, 'max_bitrate_kbps' => 600],
+            'screen_share' => ['width' => 1920, 'height' => 1080, 'fps' => 10, 'max_bitrate_kbps' => 1200],
         ],
         'data_saver' => [
-            'camera' => ['width' => 854, 'height' => 480, 'fps' => 24, 'max_bitrate_kbps' => 750],
-            'screen_share' => ['width' => 1280, 'height' => 720, 'fps' => 15, 'max_bitrate_kbps' => 1200],
+            'camera' => ['width' => 640, 'height' => 360, 'fps' => 20, 'max_bitrate_kbps' => 350],
+            'screen_share' => ['width' => 1280, 'height' => 720, 'fps' => 5, 'max_bitrate_kbps' => 500],
         ],
     ],
 
