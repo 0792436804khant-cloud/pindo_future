@@ -522,6 +522,10 @@ class ClassRecorder(private val plugin: FlutterWebRTCPlugin) {
         var enabled = true
         private var startNs = 0L
 
+        @Volatile
+        private var lastArrivalNs = 0L
+        private val leveler = SpeechLeveler(SAMPLE_RATE)
+
         /** Samples handed over since the start, silence included. */
         private var written = 0L
         val queue = ArrayDeque<ShortArray>()
@@ -543,6 +547,7 @@ class ClassRecorder(private val plugin: FlutterWebRTCPlugin) {
         ) {
             if (!enabled || bitsPerSample != 16 || channels < 1 || sampleRate <= 0) return
             val arrival = System.nanoTime()
+            lastArrivalNs = arrival
             val shorts = data.duplicate().order(ByteOrder.nativeOrder()).asShortBuffer()
             val count = shorts.remaining() / channels
             val mono = ShortArray(count)
@@ -559,11 +564,13 @@ class ClassRecorder(private val plugin: FlutterWebRTCPlugin) {
             // Far behind after a long pause (keepUp is filling it), or the microphone clock runs fast.
             if (gap > 2L * SAMPLE_RATE || gap < -SAMPLE_RATE / 4) return
             if (gap > SAMPLE_RATE / 7) silence(gap)
-            push(chunk)
+            push(leveler.process(chunk))
         }
 
         /** Nothing from the microphone (muted, or taken by a phone call): keep the time going. */
         fun keepUp(now: Long) {
+            // Sound did arrive and is still waiting its turn on this thread: do not put silence over it.
+            if (now - lastArrivalNs < 400_000_000L) return
             val late = samplesAt(now) - written
             if (late > SAMPLE_RATE / 2) silence(min(late - SAMPLE_RATE / 10, 2L * SAMPLE_RATE))
         }
