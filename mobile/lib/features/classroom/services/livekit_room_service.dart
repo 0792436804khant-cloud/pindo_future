@@ -8,10 +8,16 @@ import '../domain/entities/classroom_stage_mode.dart';
 import '../domain/entities/hand_raise_request.dart';
 import '../domain/entities/room_connection_details.dart';
 import '../domain/entities/whiteboard_stroke_entity.dart';
+import '../../../core/network/api_client.dart';
+import '../../auth/data/datasources/auth_local_datasource.dart';
 import 'codec_capability_helper.dart';
 import 'live_upload_speed_test.dart';
 import 'screen_capture_foreground_service.dart';
 import 'screen_capture_support.dart';
+import 'telemetry/live_quality_sample.dart';
+import 'telemetry/live_quality_telemetry.dart';
+import 'telemetry/live_telemetry_uploader.dart';
+import 'telemetry/livekit_room_reader.dart';
 import 'whiteboard_session.dart';
 
 enum ScreenShareErrorKind { cancelled, systemBlocked, unsupported, network, unknown }
@@ -605,6 +611,7 @@ class LiveKitRoomService extends ChangeNotifier {
         }
       }
 
+      _startTelemetry(details);
       _status = ClassroomConnectionStatus.connected;
       notifyListeners();
       return true;
@@ -618,6 +625,57 @@ class LiveKitRoomService extends ChangeNotifier {
       await disconnect();
       return false;
     }
+  }
+
+  LiveQualityTelemetry? _telemetry;
+
+  /// Set by the classroom screen: recording makes the teacher's device encode a second video, so
+  /// each quality sample says whether it was running.
+  bool Function()? isRecordingProbe;
+
+  /// Measures the connection for `live:quality-report`. Always on in debug builds, otherwise only
+  /// when the server asks for it.
+  void _startTelemetry(RoomConnectionDetails details) {
+    _telemetry?.stop();
+    _telemetry = null;
+    if (!(kDebugMode || details.telemetry.enabled) || details.sessionId.isEmpty) return;
+
+    final clock = Stopwatch()..start();
+    final uploader = LiveTelemetryUploader(
+      apiClient: ApiClient(),
+      authToken: AuthLocalDataSourceImpl().getToken,
+      sessionId: details.sessionId,
+      platform: kIsWeb
+          ? 'web'
+          : switch (defaultTargetPlatform) {
+              TargetPlatform.android => 'android',
+              TargetPlatform.iOS => 'ios',
+              _ => 'other',
+            },
+      now: () => clock.elapsed,
+      onDisabled: () => _telemetry?.pause(),
+    );
+    _telemetry = LiveQualityTelemetry(
+      readRoom: () => _readRoomQuality(details),
+      uploader: uploader,
+      interval: details.telemetry.interval,
+    )..start(details.telemetry.flushPeriod);
+  }
+
+  Future<RoomReading?> _readRoomQuality(RoomConnectionDetails details) async {
+    final room = _room;
+    if (room == null) return null;
+    return RoomReading(
+      serverHost: Uri.tryParse(details.serverUrl)?.host,
+      quality: connectionQuality.name,
+      preset: details.canPublish ? _qualityPreset.name : null,
+      recording: isRecordingProbe?.call() ?? false,
+      screenShare: activeScreenSharePublication != null,
+      relayFallback: _usedRelayFallback,
+      reconnecting: isReconnecting,
+      outgoing: await LiveKitRoomReader.outgoing(room),
+      incoming: await LiveKitRoomReader.incoming(room),
+    );
   }
 
   /// Request runtime camera & microphone permissions
@@ -1345,6 +1403,8 @@ class LiveKitRoomService extends ChangeNotifier {
   /// Disconnect and release room resources
   Future<void> disconnect({bool notify = true}) async {
     if (_isScreenShareEnabled) unawaited(ScreenCaptureForegroundService.stop());
+    _telemetry?.stop();
+    _telemetry = null;
     try {
       await _listener?.dispose();
       await _room?.disconnect();

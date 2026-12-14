@@ -14,6 +14,7 @@ class RoomConnectionDetailsModel extends RoomConnectionDetails {
     required super.expiresIn,
     super.watermarkText,
     super.streamingPolicy = const StreamingPolicy(),
+    super.telemetry = const TelemetryPolicy(),
   });
 
   factory RoomConnectionDetailsModel.fromJson(Map<String, dynamic> json) {
@@ -22,6 +23,7 @@ class RoomConnectionDetailsModel extends RoomConnectionDetails {
     final policyRaw = json['streaming_policy'] as Map<String, dynamic>? ?? const {};
     final splitRaw = policyRaw['smart_split'] as Map<String, dynamic>? ?? const {};
     final camRaw = splitRaw['camera'] as Map<String, dynamic>? ?? const {};
+    final telemetryRaw = json['telemetry'] as Map<String, dynamic>? ?? const {};
     final scrRaw = splitRaw['screen_share'] as Map<String, dynamic>? ?? const {};
 
     final policy = StreamingPolicy(
@@ -61,8 +63,16 @@ class RoomConnectionDetailsModel extends RoomConnectionDetails {
       expiresIn: participant['expires_in'] as int? ?? 21600,
       watermarkText: participant['watermark_text'] as String?,
       streamingPolicy: policy,
+      telemetry: TelemetryPolicy(
+        enabled: telemetryRaw['enabled'] == true,
+        interval: _seconds(telemetryRaw['interval_seconds'], 5),
+        flushPeriod: _seconds(telemetryRaw['flush_seconds'], 30),
+      ),
     );
   }
+
+  static Duration _seconds(Object? raw, int fallback) =>
+      Duration(seconds: raw is num && raw >= 1 ? raw.toInt() : fallback);
 
   Map<String, dynamic> toJson() {
     return {
