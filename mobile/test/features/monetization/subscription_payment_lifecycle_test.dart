@@ -7,7 +7,6 @@ import 'package:pindo_future_mobile/features/student/data/models/student_dashboa
 import 'package:pindo_future_mobile/features/student/presentation/widgets/modals/algerian_payment_sheet_modal.dart';
 import 'package:pindo_future_mobile/features/student/presentation/widgets/tabs/student_subscriptions_tab.dart';
 import 'package:pindo_future_mobile/features/teachers/data/models/teacher_dashboard_model.dart';
-import 'package:pindo_future_mobile/features/teachers/presentation/widgets/modals/verify_payment_receipt_modal.dart';
 import 'package:pindo_future_mobile/features/teachers/presentation/widgets/tabs/teacher_finance_tab.dart';
 
 void main() {
@@ -80,55 +79,6 @@ void main() {
       final updated = service.allReceipts.firstWhere((r) => r.id == receipt.id);
       expect(updated.isRejected, isTrue);
       expect(updated.rejectionReason, equals('صورة الوصل غير واضحة ومبتورة.'));
-    });
-
-    testWidgets('VerifyPaymentReceiptModal displays receipt details and approves successfully', (tester) async {
-      tester.view.physicalSize = const Size(1200, 1800);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(() => tester.view.resetPhysicalSize());
-
-      final receipt = service.pendingReceipts.first;
-      bool statusChanged = false;
-
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Builder(
-              builder: (ctx) => ElevatedButton(
-                onPressed: () {
-                  VerifyPaymentReceiptModal.show(
-                    ctx,
-                    receipt: receipt,
-                    onStatusChanged: () {
-                      statusChanged = true;
-                    },
-                  );
-                },
-                child: const Text('Open Modal'),
-              ),
-            ),
-          ),
-        ),
-      );
-
-      // Open Modal
-      await tester.tap(find.text('Open Modal'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
-
-      expect(find.textContaining('فحص وتأكيد وصل الدفع'), findsOneWidget);
-      expect(find.textContaining(receipt.studentName), findsWidgets);
-      expect(find.textContaining('${receipt.priceDzd} دج'), findsWidgets);
-      expect(find.textContaining(receipt.referenceNumber), findsWidgets);
-      expect(find.textContaining('تأكيد الدفع وتفعيل الاشتراك فوراً'), findsOneWidget);
-
-      // Tap Approve Button
-      await tester.tap(find.textContaining('تأكيد الدفع وتفعيل الاشتراك فوراً'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
-
-      expect(statusChanged, isTrue);
-      expect(service.allReceipts.firstWhere((r) => r.id == receipt.id).isApproved, isTrue);
     });
 
     testWidgets('TeacherFinanceTab shows central Admin verification notice without teacher receipt approval buttons', (tester) async {
@@ -207,41 +157,6 @@ void main() {
       expect(liveAndLibrary.platformCommissionDzd, equals(505));
       expect(liveAndLibrary.teacherPayoutDzd, equals(3295));
       expect(liveAndLibrary.isLibraryIncluded, isTrue);
-    });
-
-    testWidgets('VerifyPaymentReceiptModal shows net teacher earnings and conceals platform commission', (tester) async {
-      tester.view.physicalSize = const Size(1200, 1800);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(() => tester.view.resetPhysicalSize());
-
-      final receipt = service.pendingReceipts.first;
-
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Builder(
-              builder: (ctx) => ElevatedButton(
-                onPressed: () => VerifyPaymentReceiptModal.show(ctx, receipt: receipt),
-                child: const Text('Open Verify Modal'),
-              ),
-            ),
-          ),
-        ),
-      );
-
-      await tester.tap(find.text('Open Verify Modal'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
-
-      // Shows package price and teacher's net earnings
-      expect(find.textContaining('سعر الباقة'), findsOneWidget);
-      expect(find.textContaining('${receipt.priceDzd} دج'), findsWidgets);
-      expect(find.textContaining('مستحقاتك المحتسبة'), findsOneWidget);
-      expect(find.textContaining('+${receipt.teacherPayoutDzd} دج'), findsWidgets);
-
-      // CRITICAL: Must NEVER show platform commission or deduction to teacher
-      expect(find.textContaining('عمولة المنصة'), findsNothing);
-      expect(find.textContaining('اقتطاع'), findsNothing);
     });
 
     testWidgets('AlgerianPaymentSheetModal displays official RIP and platform account holder name', (tester) async {

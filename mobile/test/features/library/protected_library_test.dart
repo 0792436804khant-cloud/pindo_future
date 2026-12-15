@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:pindo_future_mobile/features/classroom/presentation/widgets/floating_student_watermark.dart';
 import 'package:pindo_future_mobile/features/library/data/models/cohort_material_model.dart';
 import 'package:pindo_future_mobile/features/library/data/models/session_recording_model.dart';
 import 'package:pindo_future_mobile/features/library/domain/entities/cohort_material_entity.dart';
@@ -35,36 +34,6 @@ class FakeLibraryRepository implements LibraryRepository {
 }
 
 void main() {
-  group('FloatingStudentWatermark Widget Tests', () {
-    testWidgets('Renders watermark text with student identity', (tester) async {
-      await tester.pumpWidget(
-        const MaterialApp(
-          home: Scaffold(
-            body: FloatingStudentWatermark(
-              watermarkText: 'Mohamed Salah • PINDO-STU-9921',
-            ),
-          ),
-        ),
-      );
-
-      expect(find.text('Mohamed Salah • PINDO-STU-9921'), findsWidgets);
-    });
-
-    testWidgets('Renders SizedBox.shrink when watermark text is empty', (tester) async {
-      await tester.pumpWidget(
-        const MaterialApp(
-          home: Scaffold(
-            body: FloatingStudentWatermark(
-              watermarkText: '',
-            ),
-          ),
-        ),
-      );
-
-      expect(find.byType(SizedBox), findsWidgets);
-    });
-  });
-
   group('Library Entities & Models Tests', () {
     test('SessionRecordingEntity formats duration correctly', () {
       const rec1 = SessionRecordingEntity(
