@@ -5,7 +5,6 @@ namespace App\Http\Controllers\Api\Teacher;
 use App\Http\Controllers\Api\Student\CohortLibraryController;
 use App\Http\Controllers\Controller;
 use App\Jobs\ProcessVideoRecordingJob;
-use App\Models\AppNotification;
 use App\Models\ClassroomSession;
 use App\Models\CohortMaterial;
 use App\Models\CohortMember;
@@ -13,6 +12,7 @@ use App\Models\SessionRecording;
 use App\Models\StudyCohort;
 use App\Models\User;
 use App\Services\CacheManagerService;
+use App\Services\RecordingAnnouncer;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -542,30 +542,7 @@ class LibraryController extends Controller
      */
     protected function notifyEnrolledLibraryStudents(SessionRecording $recording, CacheManagerService $cache): void
     {
-        if (! $recording->is_published || ! $recording->cohort_id) {
-            return;
-        }
-
-        $studentIds = CohortMember::where('cohort_id', $recording->cohort_id)
-            ->where('status', 'active')
-            ->where('library_access', true)
-            ->pluck('student_id')
-            ->unique();
-
-        foreach ($studentIds as $studentId) {
-            $cache->invalidateStudent((int) $studentId);
-            AppNotification::create([
-                'user_id' => $studentId,
-                'type' => AppNotification::TYPE_RECORDING_READY,
-                'title' => 'تسجيل حصة جديد متاح في المكتبة 🎬',
-                'body' => "تمت إضافة تسجيل \"{$recording->title}\" إلى مكتبة الفوج.",
-                'data' => [
-                    'recording_id' => $recording->id,
-                    'recording_code' => $recording->recording_code,
-                    'cohort_id' => $recording->cohort_id,
-                ],
-            ]);
-        }
+        (new RecordingAnnouncer($cache))->announce($recording);
     }
 
     /**
