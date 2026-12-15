@@ -27,6 +27,9 @@ class RoomConnectionDetails {
   final String sessionId;
   final int? cohortId;
   final bool recordingEnabled;
+
+  /// LiveKit records this class on its servers: the teacher's device does not record it.
+  final bool serverRecording;
   final String role;
   final String identity;
   final bool canPublish;
@@ -42,6 +45,7 @@ class RoomConnectionDetails {
     required this.sessionId,
     this.cohortId,
     this.recordingEnabled = false,
+    this.serverRecording = false,
     required this.role,
     required this.identity,
     required this.canPublish,

@@ -24,6 +24,9 @@ class SessionRecording extends Model
         'save_mode',
         'mime_type',
         'processing_status',
+        'egress_id',
+        'egress_status',
+        'egress_error',
         'duration_seconds',
         'file_size_bytes',
         'is_published',
@@ -86,5 +89,12 @@ class SessionRecording extends Model
     public function scopePublished(Builder $query): Builder
     {
         return $query->where('is_published', true);
+    }
+
+    /** Hides recordings LiveKit is still making, or failed to make: there is nothing to play yet. */
+    public function scopeShownInLibrary(Builder $query): Builder
+    {
+        return $query->where(fn (Builder $q) => $q->whereNull('egress_id')
+            ->orWhereIn('processing_status', ['processing', 'ready']));
     }
 }

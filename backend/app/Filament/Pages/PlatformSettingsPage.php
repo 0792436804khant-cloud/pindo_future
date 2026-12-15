@@ -40,7 +40,7 @@ class PlatformSettingsPage extends Page
         'المالية' => ['payouts.dual_approval_threshold', 'payments.review_eta_hours'],
         'تنبيهات البث المباشر' => ['live.not_started_grace_minutes', 'live.low_attendance_percent', 'live.low_attendance_after_minutes'],
         'قياس جودة البث' => ['live.quality_telemetry'],
-        'التسجيلات' => ['recordings.retention_months'],
+        'التسجيلات' => ['recordings.retention_months', 'live.device_recording'],
         'الأمان' => ['security.session_idle_minutes'],
     ];
 

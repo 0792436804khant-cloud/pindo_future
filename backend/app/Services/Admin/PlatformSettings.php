@@ -27,6 +27,7 @@ class PlatformSettings
         'live.low_attendance_percent' => [40, 'تنبيه «حضور ضعيف» تحت نسبة (%)', 'percent'],
         'live.low_attendance_after_minutes' => [10, 'فحص الحضور بعد بداية الحصة بـ (دقائق)', 'minutes'],
         'live.quality_telemetry' => [0, 'قياس جودة البث عند جميع المشاركين', 'switch'],
+        'live.device_recording' => [0, 'تسجيل الحصص على جهاز الأستاذ بدل خادم البث (احتياطي)', 'switch'],
         'security.session_idle_minutes' => [30, 'الخروج التلقائي من لوحة التحكم بعد (دقائق)', 'minutes'],
     ];
 

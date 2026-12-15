@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Jobs\StopServerRecordingJob;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -243,6 +244,15 @@ class ClassroomSession extends Model
             'status' => self::STATUS_ENDED,
             'ended_at' => now(),
         ]);
+
+        // A class recorded on LiveKit's servers stops recording with the class.
+        $recordingOnServer = $this->recordings()
+            ->where('processing_status', 'recording')
+            ->whereNotNull('egress_id')
+            ->exists();
+        if ($recordingOnServer) {
+            StopServerRecordingJob::dispatch($this->id);
+        }
     }
 
     public function isActive(): bool

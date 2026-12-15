@@ -1067,7 +1067,8 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
                           onToggleScreenAnnotation: controller.canPublish
                               ? () => controller.toggleScreenAnnotation()
                               : null,
-                          onOpenRecordingSheet: controller.canPublish
+                          onOpenRecordingSheet: controller.canPublish &&
+                                  controller.connectionDetails?.serverRecording != true
                               ? () => _openRecordingModal(controller)
                               : null,
                           onToggleFullScreen: _toggleFullScreen,
@@ -1257,6 +1258,28 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
                   child: Text(
                     'REC ${_recorder.elapsedSeconds ~/ 60}:${(_recorder.elapsedSeconds % 60).toString().padLeft(2, '0')}',
                     style: const TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+            ] else if (controller.connectionDetails?.serverRecording == true) ...[
+              Tooltip(
+                message: 'تُسجَّل الحصة على خادم البث وتُضاف إلى المكتبة بعد انتهائها',
+                child: Container(
+                  key: const ValueKey('server_recording_badge'),
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFEF4444).withValues(alpha: 0.25),
+                    borderRadius: BorderRadius.circular(7),
+                    border: Border.all(color: const Color(0xFFEF4444)),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.cloud_done_rounded, color: Colors.white, size: 11),
+                      SizedBox(width: 3),
+                      Text('REC', style: TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.bold)),
+                    ],
                   ),
                 ),
               ),

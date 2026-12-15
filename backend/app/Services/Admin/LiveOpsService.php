@@ -2,6 +2,7 @@
 
 namespace App\Services\Admin;
 
+use App\Jobs\StartServerRecordingJob;
 use App\Models\ClassroomSession;
 use App\Models\CohortMember;
 use App\Models\LiveAlert;
@@ -10,6 +11,7 @@ use App\Models\User;
 use App\Services\Streaming\LiveKitRoomService;
 use App\Services\Streaming\LiveKitTokenService;
 use App\Services\Streaming\LiveAttendanceService;
+use App\Services\Streaming\ServerRecordingService;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
@@ -29,6 +31,7 @@ class LiveOpsService
         private readonly AuditLogger $audit,
         private readonly PlatformSettings $settings,
         private readonly LiveAttendanceService $attendance,
+        private readonly ServerRecordingService $recordings,
     ) {}
 
     /* ------------------------------------------------------------------ webhooks */
@@ -92,6 +95,7 @@ class LiveOpsService
             match ($event['event']) {
                 'participant_joined', 'participant_left' => $this->attendance->refresh($session, (string) ($participant['identity'] ?? '')),
                 'room_finished' => $this->attendance->closeAll($session),
+                'egress_started', 'egress_updated', 'egress_ended' => $this->recordings->handleEgressEvent((string) $event['event'], (array) ($event['egressInfo'] ?? [])),
                 default => null,
             };
         }
@@ -121,6 +125,9 @@ class LiveOpsService
                 ] + ($isTeacher ? ['teacher_connected_at' => $at, 'teacher_disconnected_at' => null] : []))->save();
                 if ($isTeacher) {
                     $this->resolveAlerts($session, [LiveAlert::TEACHER_DROPPED, LiveAlert::NOT_STARTED]);
+                    if (($session->settings['recording_enabled'] ?? false) && ! $session->isEnded()) {
+                        StartServerRecordingJob::dispatch($session->id);
+                    }
                 }
                 break;
 
