@@ -42,6 +42,8 @@ class LiveKitEgressService
             'file_outputs' => [[
                 'file_type' => 'MP4',
                 'filepath' => $filepath,
+                // Otherwise LiveKit leaves a JSON manifest next to every recording in the bucket.
+                'disable_manifest' => true,
                 's3' => [
                     'access_key' => (string) $storage['key'],
                     'secret' => (string) $storage['secret'],

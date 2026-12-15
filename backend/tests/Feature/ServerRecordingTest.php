@@ -103,6 +103,7 @@ class ServerRecordingTest extends TestCase
                 && $request['room_name'] === 'SES_REC'
                 && str_starts_with($request['custom_base_url'], 'https://pindo.test/app/?recorder=1&rtoken=')
                 && $output['file_type'] === 'MP4'
+                && $output['disable_manifest'] === true
                 && $output['s3']['bucket'] === 'pindo-test'
                 && $output['s3']['endpoint'] === 'https://nbg1.example-storage.test'
                 && $output['s3']['force_path_style'] === false
