@@ -51,7 +51,8 @@ return [
             'bucket' => env('AWS_BUCKET'),
             'url' => env('AWS_URL'),
             'endpoint' => env('AWS_ENDPOINT'),
-            'use_path_style_endpoint' => env('AWS_USE_PATH_STYLE_ENDPOINT', false),
+            // The AWS SDK refuses anything but a real bool (a pasted "\tfalse" broke the whole disk).
+            'use_path_style_endpoint' => filter_var(trim((string) env('AWS_USE_PATH_STYLE_ENDPOINT', 'false')), FILTER_VALIDATE_BOOLEAN),
             // S3-compatible providers (Hetzner Object Storage, R2, B2) reject the extra checksums the
             // AWS SDK adds by default; send them only when an operation requires them.
             'request_checksum_calculation' => 'when_required',
