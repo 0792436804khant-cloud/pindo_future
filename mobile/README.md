@@ -1,17 +1,9 @@
-# pindo_future_mobile
+# تطبيق Pindo Future
 
-A new Flutter project.
+تطبيق Flutter واحد لـ Android وiOS والويب. الكود في `lib/features/<الميزة>/` (data وdomain وpresentation)، والأجزاء المشتركة في `lib/core/`. الاختبارات في `test/` بنفس الترتيب.
 
-## Getting Started
+- التشغيل: `flutter pub get`، ثم `flutter run`
+- الفحص: `flutter analyze`، ثم `flutter test`
+- نسخة الويب: `scripts/build-web.sh` من جذر المستودع
 
-This project is a starting point for a Flutter application.
-
-A few resources to get you started if this is your first Flutter project:
-
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+وصف المشروع كاملاً في [README](../README.md) في الجذر.

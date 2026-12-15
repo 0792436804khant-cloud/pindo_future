@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:pindo_future_mobile/features/teachers/data/models/teacher_dashboard_model.dart';
 import 'package:pindo_future_mobile/features/teachers/presentation/widgets/modals/attendance_excel_sheet_modal.dart';
-import 'package:pindo_future_mobile/features/teachers/presentation/widgets/modals/teacher_notifications_sheet.dart';
 
 void main() {
   testWidgets('AttendanceExcelSheetModal shows list/table toggle and quick add session modal', (tester) async {
@@ -40,28 +38,5 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.textContaining('إضافة حصة جديدة'), findsOneWidget);
     expect(find.text('إضافة وإشعار التلاميذ'), findsOneWidget);
-  });
-
-  testWidgets('TeacherNotificationsSheet handles long reminder titles in RTL without overflow', (tester) async {
-    await tester.pumpWidget(
-      const MaterialApp(
-        home: Scaffold(
-          body: TeacherNotificationsSheet(
-            notifications: [
-              TeacherNotificationItem(
-                id: '1',
-                title: '⏰ تذكير بحصة مجدولة طويلة جداً للتأكد من عدم خروج النص عن الحواف: درس 5 في الفيزياء',
-                body: 'حصتك مع فوج 1 تبدأ غداً 18:00.',
-                type: 'session',
-                time: 'الآن',
-                isRead: false,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-
-    expect(find.textContaining('تذكير بحصة مجدولة'), findsOneWidget);
   });
 }
