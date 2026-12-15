@@ -20,10 +20,6 @@ class ApiConstants {
   /// Shareable teacher showcase deep link (served by GET /teacher/{teacherId}).
   static String teacherShowcaseUrl(String teacherId) => '$webOrigin/teacher/$teacherId';
 
-  // Diagnostic endpoints
-  static const String healthEndpoint = '/health';
-  static const String pingEndpoint = '/ping';
-
   // Authentication endpoints
   static const String registerEndpoint = '/auth/register';
   static const String loginEndpoint = '/auth/login';
