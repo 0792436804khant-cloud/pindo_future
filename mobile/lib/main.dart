@@ -21,6 +21,7 @@ import 'features/auth/presentation/screens/dashboards/student_dashboard_screen.d
 import 'features/auth/presentation/screens/dashboards/teacher_dashboard_screen.dart';
 import 'features/auth/presentation/screens/login_screen.dart';
 import 'features/auth/presentation/widgets/impersonation_banner.dart';
+import 'features/classroom/presentation/screens/class_recorder_screen.dart';
 import 'features/monetization/web_handoff/browser_address.dart';
 import 'features/monetization/web_handoff/join_on_web_flow.dart';
 import 'features/monetization/web_handoff/pending_subscription_launcher.dart';
@@ -30,6 +31,14 @@ import 'features/splash/presentation/screens/splash_screen.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // LiveKit's server recorder opens `/app/?recorder=1…`: show only the class, signed in as nobody,
+  // and never reload into a new build in the middle of a recording.
+  final recorder = ClassRecorderApp.fromAddress(Uri.base);
+  if (recorder != null) {
+    runApp(recorder);
+    return;
+  }
 
   // Instantiate Clean Architecture Auth Dependencies
   final apiClient = ApiClient();

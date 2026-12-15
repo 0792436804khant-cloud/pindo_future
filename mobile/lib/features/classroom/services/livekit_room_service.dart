@@ -830,10 +830,15 @@ class LiveKitRoomService extends ChangeNotifier {
             // Synchronize active classroom spotlight view mode
             final modeStr = data['mode'] as String?;
             _currentStageMode = ClassroomStageModeExtension.fromString(modeStr);
+            _hasClassState = true;
             notifyListeners();
           } else if (type == 'screen_annotation') {
             _isScreenAnnotationEnabled = data['enabled'] == true;
             notifyListeners();
+          } else if (type == recorderSyncRequest && canPublish) {
+            // LiveKit's recorder is hidden, so its arrival is never announced: it asks instead.
+            final identity = data['identity'] as String? ?? '';
+            if (identity.startsWith('recorder_')) unawaited(_broadcastCurrentStateToAttendee(identity));
           }
         } catch (e) {
           debugPrint('Error parsing WebRTC data payload: $e');
@@ -1366,6 +1371,29 @@ class LiveKitRoomService extends ChangeNotifier {
   Future<void> clearWhiteboard({int? page}) => whiteboard.clearPage(page: page);
   Future<void> setWhiteboardStrokes(List<WhiteboardStrokeEntity> strokes) => whiteboard.replaceAll(strokes);
 
+  /// Asked by LiveKit's recorder page to receive the state of the class (stage, board, pen).
+  static const String recorderSyncRequest = 'recorder_sync_request';
+
+  bool _hasClassState = false;
+
+  /// True once the teacher has sent the stage mode (the recorder waits for it).
+  bool get hasClassState => _hasClassState;
+
+  /// Recorder page only: asks the teacher's app for the current stage, whiteboard and pen.
+  Future<void> requestClassState() async {
+    final local = _room?.localParticipant;
+    if (local == null) return;
+    try {
+      await local.publishData(
+        utf8.encode(jsonEncode({'type': recorderSyncRequest, 'identity': local.identity})),
+        reliable: true,
+        topic: 'stage_mode',
+      );
+    } catch (e) {
+      debugPrint('Recorder: state request failed: $e');
+    }
+  }
+
   /// Sends the stage mode, the whole whiteboard and the annotation state to a student who just joined.
   Future<void> _broadcastCurrentStateToAttendee(String identity) async {
     final local = _room?.localParticipant;
@@ -1499,6 +1527,7 @@ class LiveKitRoomService extends ChangeNotifier {
       _isMicrophoneEnabled = false;
       _isScreenShareEnabled = false;
       _isScreenAnnotationEnabled = false;
+      _hasClassState = false;
       _currentStageMode = ClassroomStageMode.camera;
       whiteboard.reset();
       _messages.clear();
