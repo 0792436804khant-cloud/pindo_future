@@ -8,6 +8,7 @@ use App\Models\ClassroomSession;
 use App\Models\Role;
 use App\Services\Streaming\LiveKitTokenService;
 use App\Services\Streaming\LiveQualityService;
+use App\Services\Streaming\ServerRecordingService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -18,6 +19,7 @@ class SessionTokenController extends Controller
     public function __construct(
         protected LiveKitTokenService $tokenService,
         protected LiveQualityService $quality,
+        protected ServerRecordingService $serverRecording,
     ) {}
 
     /**
@@ -245,6 +247,8 @@ class SessionTokenController extends Controller
             );
         }
 
+        $recordsOnServer = $this->serverRecording->recordsOnServer($session);
+
         return response()->json([
             'status' => 'success',
             'server_url' => $tokenData['server_url'],
@@ -255,7 +259,9 @@ class SessionTokenController extends Controller
                 'title' => $session->title,
                 'status' => $session->status,
                 'max_participants' => $session->max_participants,
-                'recording_enabled' => (bool) ($session->settings['recording_enabled'] ?? false),
+                // Device recording. Off when LiveKit records the class, so no app records it twice.
+                'recording_enabled' => (bool) ($session->settings['recording_enabled'] ?? false) && ! $recordsOnServer,
+                'server_recording' => $recordsOnServer,
             ],
             'participant' => [
                 'identity' => $tokenData['identity'],

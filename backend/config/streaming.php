@@ -26,6 +26,27 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Server-side recording (LiveKit Egress)
+    |--------------------------------------------------------------------------
+    | LiveKit records the class in a hidden browser that opens our web app's recorder page
+    | (camera, shared screen and whiteboard, like a student sees it) and uploads one MP4 to the
+    | object storage (disk "s3"). Without the storage keys, classes are recorded on the
+    | teacher's device as before.
+    */
+    'recording' => [
+        'server' => (bool) env('LIVEKIT_SERVER_RECORDING', true),
+        // LiveKit adds `url`, `token` and `layout` to this address.
+        'template_url' => env('LIVEKIT_RECORDING_TEMPLATE_URL', rtrim((string) env('APP_URL', 'http://localhost:8000'), '/') . '/app/?recorder=1'),
+        'width' => 1280,
+        'height' => 720,
+        'framerate' => 30,
+        'video_kbps' => 2000,
+        'audio_kbps' => 96,
+        'folder' => 'recordings/live',
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Educational Streaming Policy
     |--------------------------------------------------------------------------
     */

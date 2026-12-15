@@ -128,6 +128,7 @@ class LibraryController extends Controller
         $cohortFilter = $request->query('cohort_id');
 
         $recordingsQuery = SessionRecording::where('teacher_id', $teacher->id)
+            ->shownInLibrary()
             ->with(['cohort:id,name,subject', 'session:id,session_id,title,scheduled_at'])
             ->orderByDesc('created_at');
 
@@ -579,6 +580,7 @@ class LibraryController extends Controller
         }
 
         $recordings = SessionRecording::where('cohort_id', $cohort->id)
+            ->shownInLibrary()
             ->with('session:id,session_id,title,scheduled_at,started_at,ended_at')
             ->orderByDesc('created_at')
             ->get();

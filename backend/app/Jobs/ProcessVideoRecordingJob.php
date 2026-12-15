@@ -50,6 +50,12 @@ class ProcessVideoRecordingJob implements ShouldQueue
             $disk = $recording->storage_disk ?: 'public';
             if (Storage::disk($disk)->exists($recording->video_storage_path)) {
                 $recording->file_size_bytes = Storage::disk($disk)->size($recording->video_storage_path);
+            } elseif ($recording->egress_id) {
+                // LiveKit said it uploaded the file but the storage does not have it.
+                $recording->forceFill(['processing_status' => 'failed', 'is_published' => false])->save();
+                Log::error("ProcessVideoRecordingJob: server recording #{$this->recordingId} is missing from disk {$disk}.");
+
+                return;
             }
         }
 

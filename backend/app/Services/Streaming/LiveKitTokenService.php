@@ -165,6 +165,28 @@ class LiveKitTokenService
     }
 
     /**
+     * Token for LiveKit's recorder page: hidden from the class, watches everything, publishes no
+     * media, and may only ask the teacher's app for the state of the class (stage, board).
+     */
+    public function createRecorderToken(ClassroomSession $session, string $identity): string
+    {
+        return $this->generateJwt(
+            identity: $identity,
+            name: 'تسجيل الحصة',
+            grants: [
+                'room' => $session->session_id,
+                'roomJoin' => true,
+                'canPublish' => false,
+                'canSubscribe' => true,
+                'canPublishData' => true,
+                'hidden' => true,
+                'recorder' => true,
+            ],
+            metadata: ['role' => 'recorder', 'session_id' => $session->session_id],
+        );
+    }
+
+    /**
      * Generate an RFC 7519 compliant HMAC-SHA256 JWT specifically formatted for LiveKit SFU.
      */
     public function generateJwt(
