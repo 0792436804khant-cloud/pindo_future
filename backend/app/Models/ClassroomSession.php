@@ -265,6 +265,12 @@ class ClassroomSession extends Model
         if ($recordingOnServer) {
             StopServerRecordingJob::dispatch($this->id);
         }
+
+        // Speaking mode: every microphone the teacher opened closes with the class.
+        $this->speakingGrants()->active()->update([
+            'revoked_at' => now(),
+            'reason' => SessionSpeakingGrant::REASON_SESSION_ENDED,
+        ]);
     }
 
     public function isActive(): bool
