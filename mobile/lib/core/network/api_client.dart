@@ -166,6 +166,39 @@ class ApiClient {
     }
   }
 
+  Future<dynamic> patch(
+    String endpoint, {
+    Map<String, dynamic>? body,
+    String? token,
+  }) async {
+    final uri = Uri.parse('$baseUrl$endpoint');
+
+    try {
+      final response = await client
+          .patch(
+            uri,
+            headers: _headers(token),
+            body: body != null ? jsonEncode(body) : null,
+          )
+          .timeout(ApiConstants.receiveTimeout);
+
+      return _handleResponse(response, uri);
+    } on SocketException catch (e) {
+      throw NetworkException(
+        message: 'Could not connect to $uri. Ensure backend is running ($e)',
+      );
+    } on TimeoutException {
+      throw const NetworkException(
+        message: 'Connection timed out while reaching Pindo Future API.',
+      );
+    } catch (e) {
+      if (e is ServerException || e is NetworkException) rethrow;
+      throw NetworkException(
+        message: 'Network error connecting to $uri ($e)',
+      );
+    }
+  }
+
   Future<dynamic> delete(
     String endpoint, {
     String? token,

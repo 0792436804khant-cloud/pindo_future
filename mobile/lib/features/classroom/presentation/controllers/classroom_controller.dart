@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:livekit_client/livekit_client.dart';
 import '../../../../core/errors/failures.dart';
+import '../../../../core/network/api_client.dart';
+import '../../data/datasources/speaking_mode_remote_datasource.dart';
 import '../../domain/entities/classroom_chat_message.dart';
 import '../../domain/entities/classroom_stage_mode.dart';
 import '../../domain/entities/hand_raise_request.dart';
@@ -14,6 +18,7 @@ import '../../services/live_upload_speed_test.dart';
 import '../../services/livekit_room_service.dart';
 import '../../services/whiteboard_session.dart';
 import '../../../auth/data/datasources/auth_local_datasource.dart';
+import 'speaking_mode_controller.dart';
 
 enum ClassroomUiState {
   initial,
@@ -30,6 +35,9 @@ class ClassroomController extends ChangeNotifier {
   final SaveWhiteboardSnapshotUseCase? saveWhiteboardSnapshotUseCase;
   final GetWhiteboardSnapshotsUseCase? getWhiteboardSnapshotsUseCase;
 
+  /// Teacher endpoints for students' microphones. Defaults to the real API.
+  final SpeakingModeRemoteDataSource? speakingDataSource;
+
   ClassroomUiState _state = ClassroomUiState.initial;
   RoomConnectionDetails? _connectionDetails;
   String? _errorMessage;
@@ -39,12 +47,61 @@ class ClassroomController extends ChangeNotifier {
     required this.roomService,
     this.saveWhiteboardSnapshotUseCase,
     this.getWhiteboardSnapshotsUseCase,
+    this.speakingDataSource,
   }) {
     roomService.addListener(_onRoomServiceUpdated);
   }
 
   void _onRoomServiceUpdated() {
     notifyListeners();
+  }
+
+  SpeakingModeController? _speaking;
+
+  /// Speaking mode for the session's teacher (null for students and before joining).
+  SpeakingModeController? get speaking => _speaking;
+
+  /// Students in the room as the microphones panel lists them: raised hands first, then open mics.
+  List<SpeakingStudentRow> get speakingStudents {
+    final hands = {for (final h in raisedHands) h.participantIdentity};
+    final rows = remoteParticipants
+        .where((p) => p.identity.startsWith('student_'))
+        .map((p) => SpeakingStudentRow(
+              identity: p.identity,
+              name: p.name.isNotEmpty ? p.name : 'تلميذ',
+              isSpeaking: p.isSpeaking,
+              isMicOn: p.isMicrophoneEnabled(),
+              handRaised: hands.contains(p.identity),
+            ))
+        .toList();
+    int rank(SpeakingStudentRow r) => r.handRaised ? 0 : (_speaking?.isGranted(r.identity) ?? false) ? 1 : 2;
+    rows.sort((a, b) {
+      final byRank = rank(a).compareTo(rank(b));
+      return byRank != 0 ? byRank : a.name.compareTo(b.name);
+    });
+    return rows;
+  }
+
+  void _startSpeakingMode(RoomConnectionDetails details) {
+    _stopSpeakingMode();
+    if (!details.isTeacher) return;
+    final speaking = SpeakingModeController(
+      dataSource: speakingDataSource ??
+          SpeakingModeRemoteDataSourceImpl(
+            apiClient: ApiClient(),
+            tokenProvider: () => AuthLocalDataSourceImpl().getToken(),
+          ),
+      sessionId: details.sessionId,
+      initialSettings: details.speaking,
+    )..addListener(_onRoomServiceUpdated);
+    _speaking = speaking;
+    unawaited(speaking.refresh());
+  }
+
+  void _stopSpeakingMode() {
+    _speaking?.removeListener(_onRoomServiceUpdated);
+    _speaking?.dispose();
+    _speaking = null;
   }
 
   ClassroomUiState get state => _state;
@@ -162,6 +219,7 @@ class ClassroomController extends ChangeNotifier {
       final success = await roomService.connect(details);
       if (success) {
         _state = ClassroomUiState.connected;
+        _startSpeakingMode(details);
         notifyListeners();
         return true;
       } else {
@@ -273,6 +331,7 @@ class ClassroomController extends ChangeNotifier {
 
     await roomService.disconnect();
 
+    _stopSpeakingMode();
     _connectionDetails = null;
     _state = ClassroomUiState.initial;
     notifyListeners();
@@ -280,6 +339,7 @@ class ClassroomController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _stopSpeakingMode();
     roomService.removeListener(_onRoomServiceUpdated);
     roomService.dispose();
     super.dispose();

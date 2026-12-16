@@ -1,4 +1,5 @@
 import '../../domain/entities/room_connection_details.dart';
+import '../../domain/entities/speaking_mode_state.dart';
 
 class RoomConnectionDetailsModel extends RoomConnectionDetails {
   const RoomConnectionDetailsModel({
@@ -16,6 +17,7 @@ class RoomConnectionDetailsModel extends RoomConnectionDetails {
     super.watermarkText,
     super.streamingPolicy = const StreamingPolicy(),
     super.telemetry = const TelemetryPolicy(),
+    super.speaking = const SpeakingSettings(),
   });
 
   factory RoomConnectionDetailsModel.fromJson(Map<String, dynamic> json) {
@@ -50,6 +52,9 @@ class RoomConnectionDetailsModel extends RoomConnectionDetails {
         enabled: telemetryRaw['enabled'] == true,
         interval: _seconds(telemetryRaw['interval_seconds'], 5),
         flushPeriod: _seconds(telemetryRaw['flush_seconds'], 30),
+      ),
+      speaking: SpeakingSettings.fromJson(
+        session['speaking'] is Map<String, dynamic> ? session['speaking'] as Map<String, dynamic> : null,
       ),
     );
   }
