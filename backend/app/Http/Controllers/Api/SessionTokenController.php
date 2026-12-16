@@ -9,6 +9,7 @@ use App\Models\Role;
 use App\Services\Streaming\LiveKitTokenService;
 use App\Services\Streaming\LiveQualityService;
 use App\Services\Streaming\ServerRecordingService;
+use App\Services\Streaming\SpeakingModeService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -20,6 +21,7 @@ class SessionTokenController extends Controller
         protected LiveKitTokenService $tokenService,
         protected LiveQualityService $quality,
         protected ServerRecordingService $serverRecording,
+        protected SpeakingModeService $speaking,
     ) {}
 
     /**
@@ -262,6 +264,8 @@ class SessionTokenController extends Controller
                 // Device recording. Off when LiveKit records the class, so no app records it twice.
                 'recording_enabled' => (bool) ($session->settings['recording_enabled'] ?? false) && ! $recordsOnServer,
                 'server_recording' => $recordsOnServer,
+                // Speaking mode: the teacher can open students' microphones (students still join listen-only).
+                'speaking' => $this->speaking->settingsFor($session),
             ],
             'participant' => [
                 'identity' => $tokenData['identity'],

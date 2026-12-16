@@ -52,5 +52,17 @@ class AppServiceProvider extends ServiceProvider
 
             return Limit::perMinute(12)->by('telemetry:' . ($user?->id ?: $request->ip()));
         });
+
+        // Speaking mode: a teacher clicking through students' mics, and students re-syncing after reconnects.
+        RateLimiter::for('speaking-control', function (Request $request) {
+            $user = $request->user('sanctum') ?? $request->user();
+
+            return Limit::perMinute(120)->by('speaking-control:' . ($user?->id ?: $request->ip()));
+        });
+        RateLimiter::for('speaking-sync', function (Request $request) {
+            $user = $request->user('sanctum') ?? $request->user();
+
+            return Limit::perMinute(10)->by('speaking-sync:' . ($user?->id ?: $request->ip()));
+        });
     }
 }
