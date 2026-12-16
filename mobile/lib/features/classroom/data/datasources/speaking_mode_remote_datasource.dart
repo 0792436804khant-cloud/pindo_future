@@ -18,6 +18,10 @@ abstract class SpeakingModeRemoteDataSource {
   Future<SpeakingModeState> revoke(String sessionId, int studentId);
   Future<OpenAllResult> openAll(String sessionId);
   Future<SpeakingModeState> closeAll(String sessionId);
+
+  /// Student: after (re)connecting, asks the server to re-apply a microphone the teacher opened.
+  /// Returns whether one was open.
+  Future<bool> sync(String sessionId);
 }
 
 class SpeakingModeRemoteDataSourceImpl implements SpeakingModeRemoteDataSource {
@@ -79,5 +83,14 @@ class SpeakingModeRemoteDataSourceImpl implements SpeakingModeRemoteDataSource {
   Future<SpeakingModeState> closeAll(String sessionId) async {
     final res = await apiClient.post('${_path(sessionId)}/close-all', token: await tokenProvider());
     return SpeakingModeState.fromJson(_speaking(res));
+  }
+
+  @override
+  Future<bool> sync(String sessionId) async {
+    final res = await apiClient.post(
+      '/sessions/${Uri.encodeComponent(sessionId)}/speaking/sync',
+      token: await tokenProvider(),
+    );
+    return _speaking(res)['granted'] == true;
   }
 }

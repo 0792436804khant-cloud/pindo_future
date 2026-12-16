@@ -8,6 +8,7 @@ import '../domain/entities/classroom_stage_mode.dart';
 import '../domain/entities/hand_raise_request.dart';
 import '../domain/entities/room_connection_details.dart';
 import '../domain/entities/whiteboard_stroke_entity.dart';
+import '../domain/participant_roles.dart';
 import '../../../core/network/api_client.dart';
 import '../../auth/data/datasources/auth_local_datasource.dart';
 import 'adaptive_publishing.dart';
@@ -226,6 +227,17 @@ class LiveKitRoomService extends ChangeNotifier {
   bool _isCameraEnabled = false;
   bool _isMicrophoneEnabled = false;
   bool _isScreenShareEnabled = false;
+
+  // Speaking mode (students): the teacher opened this student's microphone on the server.
+  bool _speakingGranted = false;
+  final StreamController<bool> _speakingGrantChanges = StreamController<bool>.broadcast();
+
+  // The teacher's device is recording the class (announced to everyone over the data channel).
+  bool _deviceRecordingAnnounced = false;
+  bool _announcingDeviceRecording = false;
+
+  /// Called after LiveKit reconnects on its own (network change), so the app can re-sync.
+  void Function()? onReconnected;
   bool _isScreenAnnotationEnabled = false;
   bool _isNoiseFilterStrict = true;
   bool _isAutoGainEnabled = false;
@@ -292,6 +304,18 @@ class LiveKitRoomService extends ChangeNotifier {
         _ => 'H.264 HW',
       };
   bool get canPublish => _connectionDetails?.canPublish ?? false;
+
+  /// Speaking mode: the teacher let this student speak (their token stays listen-only).
+  bool get isSpeakingGranted => _speakingGranted;
+
+  /// Emits true when the teacher opens this student's microphone, false when they close it.
+  Stream<bool> get speakingGrantChanges => _speakingGrantChanges.stream;
+
+  /// Whether this participant may turn their microphone on: the teacher, or a student given the word.
+  bool get canUseMicrophone => canPublish || _speakingGranted;
+
+  /// The class is being recorded, on LiveKit's servers or on the teacher's device.
+  bool get isClassRecorded => (_room?.isRecording ?? false) || _deviceRecordingAnnounced || _announcingDeviceRecording;
 
   ClassroomStageMode get currentStageMode => _currentStageMode;
   List<WhiteboardStrokeEntity> get whiteboardStrokes => whiteboard.strokes;
@@ -600,6 +624,9 @@ class LiveKitRoomService extends ChangeNotifier {
       }
 
       _startTelemetry(details);
+      // A grant re-applied by the server before we listened would otherwise be missed.
+      final local = _room!.localParticipant;
+      if (local != null) applyLocalPermissions(local.permissions);
       _status = ClassroomConnectionStatus.connected;
       notifyListeners();
       return true;
@@ -690,6 +717,13 @@ class LiveKitRoomService extends ChangeNotifier {
       })
       ..on<RoomReconnectedEvent>((_) {
         _status = ClassroomConnectionStatus.connected;
+        notifyListeners();
+        onReconnected?.call();
+      })
+      ..on<ParticipantPermissionsUpdatedEvent>((event) {
+        if (event.participant is LocalParticipant) applyLocalPermissions(event.permissions);
+      })
+      ..on<RoomRecordingStatusChanged>((_) {
         notifyListeners();
       })
       ..on<RoomDisconnectedEvent>((event) {
@@ -800,11 +834,16 @@ class LiveKitRoomService extends ChangeNotifier {
           final data = jsonDecode(jsonString) as Map<String, dynamic>;
           final type = data['type'] as String?;
 
-          // Board, stage and annotation commands are only accepted from a publisher (teacher).
+          // Board, stage, annotation and recording commands are only accepted from the host. A student
+          // whose microphone is open may publish too, so publishing rights alone do not count.
           final isControl = type == 'stage_mode' ||
               type == 'screen_annotation' ||
+              type == recordingStateMessage ||
               (type?.startsWith('whiteboard') ?? false);
-          if (isControl && event.participant != null && !event.participant!.permissions.canPublish) {
+          final sender = event.participant;
+          if (isControl &&
+              sender != null &&
+              !isHostParticipant(sender.identity, canPublish: sender.permissions.canPublish)) {
             return;
           }
           if (whiteboard.handleMessage(data)) return;
@@ -834,6 +873,9 @@ class LiveKitRoomService extends ChangeNotifier {
             notifyListeners();
           } else if (type == 'screen_annotation') {
             _isScreenAnnotationEnabled = data['enabled'] == true;
+            notifyListeners();
+          } else if (type == recordingStateMessage) {
+            _deviceRecordingAnnounced = data['active'] == true;
             notifyListeners();
           } else if (type == recorderSyncRequest && canPublish) {
             // LiveKit's recorder is hidden, so its arrival is never announced: it asks instead.
@@ -1068,7 +1110,7 @@ class LiveKitRoomService extends ChangeNotifier {
 
   /// Toggle local microphone track with clean noise-suppression options
   Future<void> toggleMicrophone() async {
-    if (_room == null || !canPublish) return;
+    if (_room == null || !canUseMicrophone) return;
 
     final nextState = !_isMicrophoneEnabled;
     try {
@@ -1394,6 +1436,77 @@ class LiveKitRoomService extends ChangeNotifier {
     }
   }
 
+  /// Data message: the teacher's device started or stopped recording the class.
+  static const String recordingStateMessage = 'recording_state';
+
+  /// Speaking mode: applies the permissions the server set for this participant.
+  @visibleForTesting
+  void applyLocalPermissions(ParticipantPermissions permissions) {
+    if (canPublish) return; // The teacher's rights come from the token.
+    final allowed = microphoneAllowedBy(
+      canPublish: permissions.canPublish,
+      sources: permissions.canPublishSources.map((s) => s.value),
+    );
+    if (allowed == _speakingGranted) return;
+    _speakingGranted = allowed;
+    if (!allowed && _isMicrophoneEnabled) {
+      // LiveKit already stopped forwarding it; also release the device's microphone.
+      _isMicrophoneEnabled = false;
+      unawaited(_room?.localParticipant?.setMicrophoneEnabled(false).catchError((Object e) {
+        debugPrint('Speaking: closing the microphone failed: $e');
+        return null;
+      }));
+    }
+    if (!_speakingGrantChanges.isClosed) _speakingGrantChanges.add(allowed);
+    notifyListeners();
+  }
+
+  /// A student turns their own microphone on or off while the teacher lets them speak.
+  /// Returns a message for the student when it fails.
+  Future<String?> setStudentMicrophone(bool enabled) async {
+    final local = _room?.localParticipant;
+    if (local == null) return 'لست متصلاً بالحصة.';
+    if (enabled && !_speakingGranted) return 'لم يسمح لك الأستاذ بالكلام بعد.';
+    if (enabled && !kIsWeb) {
+      // Phones ask once; browsers ask by themselves when the microphone opens.
+      try {
+        final status = await Permission.microphone.request();
+        if (!status.isGranted) {
+          return 'اسمح للتطبيق باستعمال المايكروفون من إعدادات الهاتف ثم أعد المحاولة.';
+        }
+      } catch (e) {
+        debugPrint('Speaking: microphone permission request failed: $e');
+      }
+    }
+    try {
+      await local.setMicrophoneEnabled(enabled, audioCaptureOptions: _buildAudioOptions());
+      _isMicrophoneEnabled = enabled;
+      notifyListeners();
+      return null;
+    } catch (e) {
+      debugPrint('Speaking: microphone change failed: $e');
+      return enabled
+          ? 'تعذّر تشغيل المايك. اسمح للتطبيق باستعمال المايكروفون من إعدادات الجهاز أو المتصفح.'
+          : null;
+    }
+  }
+
+  /// Teacher: tells everyone in the room that this device records the class (or stopped).
+  Future<void> announceDeviceRecording(bool active) async {
+    if (!canPublish) return;
+    _announcingDeviceRecording = active;
+    notifyListeners();
+    try {
+      await _room?.localParticipant?.publishData(
+        utf8.encode(jsonEncode({'type': recordingStateMessage, 'active': active})),
+        reliable: true,
+        topic: 'stage_mode',
+      );
+    } catch (e) {
+      debugPrint('Recording announcement failed: $e');
+    }
+  }
+
   /// Sends the stage mode, the whole whiteboard and the annotation state to a student who just joined.
   Future<void> _broadcastCurrentStateToAttendee(String identity) async {
     final local = _room?.localParticipant;
@@ -1407,6 +1520,14 @@ class LiveKitRoomService extends ChangeNotifier {
         destinationIdentities: to,
       );
       await whiteboard.broadcastFullState(to: to);
+      if (_announcingDeviceRecording) {
+        await local.publishData(
+          utf8.encode(jsonEncode({'type': recordingStateMessage, 'active': true})),
+          reliable: true,
+          topic: 'stage_mode',
+          destinationIdentities: to,
+        );
+      }
       if (_isScreenAnnotationEnabled) {
         await local.publishData(
           utf8.encode(jsonEncode({'type': 'screen_annotation', 'enabled': true})),
@@ -1527,6 +1648,9 @@ class LiveKitRoomService extends ChangeNotifier {
       _isMicrophoneEnabled = false;
       _isScreenShareEnabled = false;
       _isScreenAnnotationEnabled = false;
+      _speakingGranted = false;
+      _deviceRecordingAnnounced = false;
+      _announcingDeviceRecording = false;
       _hasClassState = false;
       _currentStageMode = ClassroomStageMode.camera;
       whiteboard.reset();
@@ -1543,6 +1667,7 @@ class LiveKitRoomService extends ChangeNotifier {
   void dispose() {
     _isDisposed = true;
     disconnect(notify: false);
+    unawaited(_speakingGrantChanges.close());
     whiteboard.dispose();
     super.dispose();
   }

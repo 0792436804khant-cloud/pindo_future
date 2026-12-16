@@ -3,6 +3,9 @@ import '../../../../core/widgets/glassmorphism.dart';
 
 class ClassroomControlsBar extends StatelessWidget {
   final bool canPublish;
+
+  /// Speaking mode: the teacher opened this student's microphone, so they get a mic button.
+  final bool canSpeak;
   final bool isMicEnabled;
   final bool isCameraEnabled;
   final bool isScreenShareEnabled;
@@ -40,6 +43,7 @@ class ClassroomControlsBar extends StatelessWidget {
   const ClassroomControlsBar({
     super.key,
     required this.canPublish,
+    this.canSpeak = false,
     required this.isMicEnabled,
     required this.isCameraEnabled,
     this.isScreenShareEnabled = false,
@@ -228,6 +232,17 @@ class ClassroomControlsBar extends StatelessWidget {
               ],
 
               // ================= STUDENT TOOLS ONLY =================
+              if (!canPublish && canSpeak) ...[
+                _buildCircularButton(
+                  icon: isMicEnabled ? Icons.mic : Icons.mic_off,
+                  isActive: isMicEnabled,
+                  activeColor: const Color(0xFF10B981),
+                  inactiveColor: const Color(0xFF334155),
+                  tooltip: isMicEnabled ? 'كتم مايكي' : 'تشغيل مايكي',
+                  onPressed: onToggleMic,
+                ),
+                const SizedBox(width: 8),
+              ],
               if (!canPublish && onRaiseHand != null) ...[
                 _buildCircularButton(
                   icon: Icons.front_hand,

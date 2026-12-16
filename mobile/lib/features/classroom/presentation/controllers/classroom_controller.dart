@@ -9,6 +9,7 @@ import '../../domain/entities/classroom_chat_message.dart';
 import '../../domain/entities/classroom_stage_mode.dart';
 import '../../domain/entities/hand_raise_request.dart';
 import '../../domain/entities/room_connection_details.dart';
+import '../../domain/participant_roles.dart';
 import '../../domain/entities/whiteboard_snapshot_entity.dart';
 import '../../domain/entities/whiteboard_stroke_entity.dart';
 import '../../domain/usecases/get_room_token_usecase.dart';
@@ -65,7 +66,7 @@ class ClassroomController extends ChangeNotifier {
   List<SpeakingStudentRow> get speakingStudents {
     final hands = {for (final h in raisedHands) h.participantIdentity};
     final rows = remoteParticipants
-        .where((p) => p.identity.startsWith('student_'))
+        .where((p) => isStudentIdentity(p.identity))
         .map((p) => SpeakingStudentRow(
               identity: p.identity,
               name: p.name.isNotEmpty ? p.name : 'تلميذ',
@@ -82,15 +83,54 @@ class ClassroomController extends ChangeNotifier {
     return rows;
   }
 
+  SpeakingModeRemoteDataSource get _speakingApi =>
+      speakingDataSource ??
+      SpeakingModeRemoteDataSourceImpl(
+        apiClient: ApiClient(),
+        tokenProvider: () => AuthLocalDataSourceImpl().getToken(),
+      );
+
+  /// Speaking mode (student): whether the teacher let this student speak right now.
+  bool get isSpeakingGranted => roomService.isSpeakingGranted;
+  Stream<bool> get speakingGrantChanges => roomService.speakingGrantChanges;
+  Future<String?> setStudentMicrophone(bool enabled) => roomService.setStudentMicrophone(enabled);
+
+  /// The class is recorded (server or teacher's device): everyone sees «هذه الحصة مسجلة».
+  bool get isClassRecorded => roomService.isClassRecorded;
+  Future<void> announceDeviceRecording(bool active) => roomService.announceDeviceRecording(active);
+
+  /// Names of the students speaking right now (this device's student included).
+  List<String> get studentsSpeakingNow {
+    final names = <String>[
+      for (final p in remoteParticipants)
+        if (isStudentIdentity(p.identity) && p.isSpeaking) p.name.isNotEmpty ? p.name : 'تلميذ',
+    ];
+    final local = localParticipant;
+    if (local != null && !canPublish && isMicrophoneEnabled && local.isSpeaking) names.insert(0, 'أنت');
+    return names;
+  }
+
+  /// A student's app asks the server to re-apply their open microphone after (re)connecting. The
+  /// server's webhook does it too; this covers a late or lost webhook.
+  Future<void> syncSpeaking() async {
+    final details = _connectionDetails;
+    if (details == null || details.canPublish || !details.speaking.enabled) return;
+    try {
+      await _speakingApi.sync(details.sessionId);
+    } catch (e) {
+      debugPrint('Speaking sync failed: $e');
+    }
+  }
+
   void _startSpeakingMode(RoomConnectionDetails details) {
     _stopSpeakingMode();
-    if (!details.isTeacher) return;
+    if (!details.isTeacher) {
+      roomService.onReconnected = () => unawaited(syncSpeaking());
+      unawaited(syncSpeaking());
+      return;
+    }
     final speaking = SpeakingModeController(
-      dataSource: speakingDataSource ??
-          SpeakingModeRemoteDataSourceImpl(
-            apiClient: ApiClient(),
-            tokenProvider: () => AuthLocalDataSourceImpl().getToken(),
-          ),
+      dataSource: _speakingApi,
       sessionId: details.sessionId,
       initialSettings: details.speaking,
     )..addListener(_onRoomServiceUpdated);
@@ -99,6 +139,7 @@ class ClassroomController extends ChangeNotifier {
   }
 
   void _stopSpeakingMode() {
+    roomService.onReconnected = null;
     _speaking?.removeListener(_onRoomServiceUpdated);
     _speaking?.dispose();
     _speaking = null;

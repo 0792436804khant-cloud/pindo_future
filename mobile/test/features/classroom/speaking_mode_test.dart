@@ -100,6 +100,12 @@ class FakeSpeakingDataSource implements SpeakingModeRemoteDataSource {
     grants.clear();
     return _state;
   }
+
+  @override
+  Future<bool> sync(String sessionId) async {
+    calls.add('sync');
+    return false;
+  }
 }
 
 List<SpeakingStudentRow> _rows(int count, {Set<int> hands = const {}, Set<int> speaking = const {}}) => [
