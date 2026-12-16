@@ -1,5 +1,6 @@
 import '../../../../core/network/api_client.dart';
 import '../../domain/entities/speaking_mode_state.dart';
+import '../../domain/entities/speaking_report.dart';
 
 /// Result of "open all": who got a microphone and who did not fit under the limit.
 class OpenAllResult {
@@ -22,6 +23,12 @@ abstract class SpeakingModeRemoteDataSource {
   /// Student: after (re)connecting, asks the server to re-apply a microphone the teacher opened.
   /// Returns whether one was open.
   Future<bool> sync(String sessionId);
+
+  /// Teacher: seconds each student was heard since the last batch (student id → seconds).
+  Future<void> recordActivity(String sessionId, Map<int, int> secondsByStudent);
+
+  Future<SpeakingReport> fetchSessionReport(String sessionId);
+  Future<SpeakingReport> fetchCohortReport(int cohortId);
 }
 
 class SpeakingModeRemoteDataSourceImpl implements SpeakingModeRemoteDataSource {
@@ -92,5 +99,36 @@ class SpeakingModeRemoteDataSourceImpl implements SpeakingModeRemoteDataSource {
       token: await tokenProvider(),
     );
     return _speaking(res)['granted'] == true;
+  }
+
+  @override
+  Future<void> recordActivity(String sessionId, Map<int, int> secondsByStudent) async {
+    if (secondsByStudent.isEmpty) return;
+    await apiClient.post(
+      '${_path(sessionId)}/activity',
+      body: {
+        'items': [
+          for (final e in secondsByStudent.entries) {'student_id': e.key, 'seconds': e.value},
+        ],
+      },
+      token: await tokenProvider(),
+    );
+  }
+
+  static Map<String, dynamic> _report(dynamic response) {
+    final map = response is Map<String, dynamic> ? response : const <String, dynamic>{};
+    return map['report'] is Map<String, dynamic> ? map['report'] as Map<String, dynamic> : const {};
+  }
+
+  @override
+  Future<SpeakingReport> fetchSessionReport(String sessionId) async {
+    final res = await apiClient.get('${_path(sessionId)}/report', token: await tokenProvider());
+    return SpeakingReport.fromJson(_report(res));
+  }
+
+  @override
+  Future<SpeakingReport> fetchCohortReport(int cohortId) async {
+    final res = await apiClient.get('/teacher/cohorts/$cohortId/speaking-report', token: await tokenProvider());
+    return SpeakingReport.fromJson(_report(res));
   }
 }
