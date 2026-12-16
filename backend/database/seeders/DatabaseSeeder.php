@@ -33,6 +33,10 @@ class DatabaseSeeder extends Seeder
                 'label' => 'Parent / Guardian',
                 'description' => 'Can monitor student learning progress, attendance, and handle tuition.',
             ],
+            Role::INSTITUTION => [
+                'label' => 'Language school / Academy',
+                'description' => 'Owns a language school or academy: manages its teachers, cohorts and earnings.',
+            ],
         ];
 
         $roleModels = [];

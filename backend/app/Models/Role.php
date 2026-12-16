@@ -33,6 +33,7 @@ class Role extends Model
         self::TEACHER,
         self::STUDENT,
         self::PARENT,
+        self::INSTITUTION,
     ];
 
     protected $fillable = [

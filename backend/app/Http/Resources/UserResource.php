@@ -40,6 +40,9 @@ class UserResource extends JsonResource
             'headline' => $platform?->headline,
             'bio' => $platform?->bio,
             'student_achievements' => $settings['student_achievements'] ?? [],
+            'institution' => $this->role === \App\Models\Role::INSTITUTION
+                ? app(\App\Services\Institutions\InstitutionService::class)->brief($this->ownedInstitution)
+                : null,
             'roles' => $this->roles->pluck('name'),
             'permissions' => $this->allPermissions()->pluck('name'),
             'created_at' => $this->created_at?->toIso8601String(),
