@@ -137,6 +137,7 @@ class RecordingScene {
     this.micTrack,
     this.screenAudioTrack,
     this.micEnabled = false,
+    this.studentAudioTracks = const [],
   });
 
   final RecordingStage stage;
@@ -152,6 +153,9 @@ class RecordingScene {
   /// False while the teacher is muted: the recording must be silent too.
   final bool micEnabled;
 
+  /// Speaking mode: microphones of the students the teacher let speak (they are recorded too).
+  final List<dynamic> studentAudioTracks;
+
   /// Chooses the layers for the current state of the class.
   static RecordingScene resolve({
     required Size canvas,
@@ -163,6 +167,7 @@ class RecordingScene {
     dynamic micTrack,
     dynamic screenAudioTrack,
     bool micEnabled = false,
+    List<dynamic> studentAudioTracks = const [],
   }) {
     // "Screen" is selected a moment before the share starts (or after it ended): stay on the camera.
     final effective = stage == RecordingStage.screen && screenTrack == null ? RecordingStage.camera : stage;
@@ -192,6 +197,7 @@ class RecordingScene {
       micTrack: micTrack,
       screenAudioTrack: effective == RecordingStage.screen ? screenAudioTrack : null,
       micEnabled: micEnabled,
+      studentAudioTracks: studentAudioTracks,
     );
   }
 
@@ -215,6 +221,7 @@ class RecordingScene {
         trackId(micTrack),
         trackId(screenAudioTrack),
         micEnabled,
+        studentAudioTracks.map(trackId).join(','),
         layout.overlay,
         layout.pip,
         layout.penAspect,

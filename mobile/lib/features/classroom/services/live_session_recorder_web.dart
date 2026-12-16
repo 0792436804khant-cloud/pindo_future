@@ -40,6 +40,8 @@ class LiveSessionRecorder {
   web.MediaStreamAudioDestinationNode? _audioOut;
   final _AudioInput _mic = _AudioInput();
   final _AudioInput _screenAudio = _AudioInput();
+  // Speaking mode: one input per student microphone, keyed by device track id.
+  final Map<String, _AudioInput> _students = {};
   JSFunction? _resumeAudio;
 
   /// Set when the teacher chose to film a whole window/screen instead of the class stage.
@@ -186,6 +188,23 @@ class LiveSessionRecorder {
       _mic.connect(context, out, _jsTrack(scene.micTrack), scene.micEnabled ? 1 : 0);
       final displayAudio = _displayStream?.getAudioTracks().toDart.firstOrNull;
       _screenAudio.connect(context, out, displayAudio ?? _jsTrack(scene.screenAudioTrack), 1);
+      _connectStudents(context, out, scene.studentAudioTracks);
+    }
+  }
+
+  void _connectStudents(web.AudioContext context, web.AudioNode out, List<dynamic> tracks) {
+    final wanted = <String, web.MediaStreamTrack>{};
+    for (final track in tracks) {
+      final js = _jsTrack(track);
+      if (js != null) wanted[js.id] = js;
+    }
+    _students.removeWhere((id, input) {
+      if (wanted.containsKey(id)) return false;
+      input.release();
+      return true;
+    });
+    for (final entry in wanted.entries) {
+      _students.putIfAbsent(entry.key, _AudioInput.new).connect(context, out, entry.value, 1);
     }
   }
 
@@ -415,6 +434,10 @@ class LiveSessionRecorder {
     }
     _mic.release();
     _screenAudio.release();
+    for (final input in _students.values) {
+      input.release();
+    }
+    _students.clear();
     final context = _audioContext;
     if (context != null && context.state != 'closed') context.close().toDart.ignore();
     _audioContext = null;
