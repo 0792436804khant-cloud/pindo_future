@@ -119,7 +119,12 @@ Route::middleware(['auth:sanctum', 'teacher'])->prefix('teacher')->group(functio
             ->name('api.v1.teacher.sessions.speaking.revoke');
         Route::post('/open-all', [\App\Http\Controllers\Api\SpeakingModeController::class, 'openAll'])->name('api.v1.teacher.sessions.speaking.open_all');
         Route::post('/close-all', [\App\Http\Controllers\Api\SpeakingModeController::class, 'closeAll'])->name('api.v1.teacher.sessions.speaking.close_all');
+        Route::post('/activity', [\App\Http\Controllers\Api\SpeakingReportController::class, 'activity'])->name('api.v1.teacher.sessions.speaking.activity');
+        Route::get('/report', [\App\Http\Controllers\Api\SpeakingReportController::class, 'session'])->name('api.v1.teacher.sessions.speaking.report');
     });
+    Route::get('/cohorts/{cohortId}/speaking-report', [\App\Http\Controllers\Api\SpeakingReportController::class, 'cohort'])
+        ->whereNumber('cohortId')
+        ->name('api.v1.teacher.cohorts.speaking_report');
 
     // Phase 1: Study Cohorts & Groups Engine (Independent Teacher Space)
     Route::get('/cohorts', [CohortController::class, 'index'])->name('api.v1.teacher.cohorts.index');
