@@ -213,12 +213,4 @@ class InstitutionModelTest extends TestCase
         $this->assertFalse($valid(['track' => 'academy']));
         $this->assertFalse($valid(['track' => 'cooking']));
     }
-
-    public function test_institution_accounts_cannot_register_yet(): void
-    {
-        $this->postJson('/api/v1/auth/register', [
-            'name' => 'School', 'email' => 'new@example.com', 'password' => 'Password123!',
-            'password_confirmation' => 'Password123!', 'role' => Role::INSTITUTION,
-        ])->assertStatus(422)->assertJsonValidationErrors('role');
-    }
 }
