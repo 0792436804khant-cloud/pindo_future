@@ -4,12 +4,16 @@ namespace App\Policies;
 
 use App\Models\StudyCohort;
 use App\Models\User;
+use App\Support\InstitutionAccess;
 
 class StudyCohortPolicy
 {
-    /** Speaking mode: the cohort's teacher sees how much each student speaks across its sessions. */
+    /**
+     * Speaking mode: how much each student speaks across the cohort's sessions. The cohort's
+     * teacher, and for an institution's cohort its owner and managers.
+     */
     public function viewSpeakingReport(User $user, StudyCohort $cohort): bool
     {
-        return $user->id === $cohort->teacher_id;
+        return InstitutionAccess::canManageCohort($user, $cohort);
     }
 }

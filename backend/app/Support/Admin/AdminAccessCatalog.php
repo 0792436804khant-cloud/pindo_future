@@ -27,6 +27,10 @@ final class AdminAccessCatalog
         'teachers.suspend' => ['teachers', 'تعليق الأساتذة مؤقتاً'],
         'teachers.visits' => ['teachers', 'تسجيل الزيارات الميدانية للأساتذة'],
 
+        'institutions.view' => ['institutions', 'عرض مدارس اللغات والأكاديميات'],
+        'institutions.approve' => ['institutions', 'قبول ورفض المدارس والأكاديميات (بطاقة هوية المالك)'],
+        'institutions.suspend' => ['institutions', 'تعليق مدرسة أو أكاديمية'],
+
         'students.view' => ['students', 'عرض التلاميذ والأولياء'],
         'students.manage' => ['students', 'تمديد الاشتراكات وربط الأولياء'],
 
@@ -70,6 +74,7 @@ final class AdminAccessCatalog
         'dashboard' => 'النظرة العامة',
         'users' => 'المستخدمون',
         'teachers' => 'الأساتذة',
+        'institutions' => 'المدارس والأكاديميات',
         'students' => 'التلاميذ والأولياء',
         'cohorts' => 'الأفواج والدروس',
         'live' => 'البث المباشر',
@@ -96,6 +101,7 @@ final class AdminAccessCatalog
             'permissions' => [
                 'dashboard.view', 'users.view', 'users.suspend', 'users.notes', 'users.reset_password',
                 'teachers.view', 'teachers.approve', 'teachers.suspend', 'teachers.visits',
+                'institutions.view', 'institutions.approve', 'institutions.suspend',
                 'students.view', 'students.manage', 'cohorts.view', 'cohorts.manage',
                 'live.view', 'live.monitor', 'live.kick', 'live.terminate',
                 'library.view', 'library.manage', 'exams.view', 'exams.manage',
@@ -108,7 +114,10 @@ final class AdminAccessCatalog
             'label' => 'مراجع الأساتذة',
             'description' => 'قبول ورفض ملفات الأساتذة (الهوية والشهادة). يمكن حصره في ولايات.',
             'requires_scope' => false,
-            'permissions' => ['dashboard.view', 'teachers.view', 'teachers.approve', 'live.view'],
+            'permissions' => [
+                'dashboard.view', 'teachers.view', 'teachers.approve', 'live.view',
+                'institutions.view', 'institutions.approve',
+            ],
         ],
         'finance' => [
             'label' => 'المالية',
