@@ -208,6 +208,26 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
         return $this->hasMany(StudyCohort::class, 'teacher_id');
     }
 
+    /** The language school or academy this institution account owns. */
+    public function ownedInstitution(): \Illuminate\Database\Eloquent\Relations\HasOne
+    {
+        return $this->hasOne(Institution::class, 'owner_id');
+    }
+
+    /** This teacher's memberships in institutions (every status). */
+    public function institutionMemberships(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(InstitutionMember::class);
+    }
+
+    /** Institutions this teacher currently works with. */
+    public function institutions(): \Illuminate\Database\Eloquent\Relations\BelongsToMany
+    {
+        return $this->belongsToMany(Institution::class, 'institution_members')
+            ->withPivot(['role', 'status', 'joined_at'])
+            ->wherePivot('status', InstitutionMember::STATUS_ACTIVE);
+    }
+
     /**
      * Enrollments for this user (student).
      */

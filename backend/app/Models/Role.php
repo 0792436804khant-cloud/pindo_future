@@ -19,6 +19,9 @@ class Role extends Model
     /** Account type of administrative staff; their powers come from staff roles (is_staff). */
     public const STAFF = 'staff';
 
+    /** Owner account of a language school or academy (Languages & Academies branch). */
+    public const INSTITUTION = 'institution';
+
     public const ALL_ROLES = [
         self::ADMIN,
         self::TEACHER,

@@ -34,6 +34,12 @@ class Course extends Model
         'price',
         'thumbnail_url',
         'status',
+        'track',
+        'institution_id',
+        'language',
+        'cefr_level',
+        'field',
+        'level_label',
     ];
 
     protected function casts(): array
@@ -67,6 +73,12 @@ class Course extends Model
     /**
      * Teacher / Instructor who owns the course.
      */
+    /** The language school or academy this course belongs to; null for a teacher's own course. */
+    public function institution(): BelongsTo
+    {
+        return $this->belongsTo(Institution::class);
+    }
+
     public function teacher(): BelongsTo
     {
         return $this->belongsTo(User::class, 'teacher_id');
