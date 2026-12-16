@@ -183,7 +183,8 @@ class ReceiptReviewService
         TeacherEarning::firstOrCreate(
             ['order_id' => $order->id],
             [
-                'teacher_id' => $cohort->teacher_id,
+                'teacher_id' => $cohort->earningRecipientId(),
+                'institution_id' => $cohort->institution_id,
                 'cohort_id' => $cohort->id,
                 'package_type' => $pricing['package_type'],
                 'live_gross_amount' => $pricing['live_gross_amount'],
@@ -198,10 +199,23 @@ class ReceiptReviewService
         );
 
         if ($cohort->teacher_id) {
+            // In an institution's cohort the money is the institution's: the teacher hears about
+            // the new student, the owner about the amount.
+            $amount = $cohort->belongsToInstitution() ? '' : " (+{$pricing['teacher_net_amount']} دج)";
             AppNotification::create([
                 'user_id' => $cohort->teacher_id,
                 'type' => 'new_enrollment',
                 'title' => 'اشتراك مؤكد جديد في فوجك 🎓',
+                'body' => "اعتمدت الإدارة اشتراك {$order->user?->name} في {$cohort->name}{$amount}.",
+                'data' => ['cohort_id' => $cohort->id, 'order_id' => $order->id],
+            ]);
+        }
+        $recipientId = $cohort->earningRecipientId();
+        if ($cohort->belongsToInstitution() && $recipientId && $recipientId !== $cohort->teacher_id) {
+            AppNotification::create([
+                'user_id' => $recipientId,
+                'type' => 'new_enrollment',
+                'title' => 'اشتراك مؤكد جديد في أحد أفواجكم 🎓',
                 'body' => "اعتمدت الإدارة اشتراك {$order->user?->name} في {$cohort->name} (+{$pricing['teacher_net_amount']} دج).",
                 'data' => ['cohort_id' => $cohort->id, 'order_id' => $order->id],
             ]);
@@ -217,7 +231,7 @@ class ReceiptReviewService
             ['status' => Enrollment::STATUS_ACTIVE, 'enrolled_at' => now(), 'ends_at' => $endsAt]
         );
 
-        $teacherId = $order->course?->teacher_id;
+        $teacherId = $order->course?->earningRecipientId();
         if ($teacherId) {
             $gross = (float) $order->amount;
             $fee = round($gross * $this->settings->float('commission.course_rate'), 2);
@@ -225,6 +239,7 @@ class ReceiptReviewService
                 ['order_id' => $order->id],
                 [
                     'teacher_id' => $teacherId,
+                    'institution_id' => $order->course?->institution_id,
                     'course_id' => $order->course_id,
                     'gross_amount' => $gross,
                     'platform_fee' => $fee,

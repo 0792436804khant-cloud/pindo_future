@@ -125,6 +125,19 @@ class StudyCohort extends Model
         return $this->institution_id !== null;
     }
 
+    /** The account that receives this cohort's money: the institution owner, or the teacher. */
+    public function earningRecipientId(): ?int
+    {
+        if ($this->institution_id !== null) {
+            $ownerId = $this->institution?->owner_id;
+            if ($ownerId !== null) {
+                return $ownerId;
+            }
+        }
+
+        return $this->teacher_id;
+    }
+
     public function sessions(): HasMany
     {
         return $this->hasMany(ClassroomSession::class, 'cohort_id');

@@ -8,6 +8,7 @@ use App\Models\ClassroomSession;
 use App\Models\CohortMember;
 use App\Models\Order;
 use App\Models\StudyCohort;
+use App\Support\TeachingTracks;
 use App\Models\TeacherEarning;
 use App\Services\BilingualTaxonomyService;
 use App\Services\CacheManagerService;
@@ -24,11 +25,46 @@ class CohortEnrollmentController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
+        $request->validate([
+            'track' => ['nullable', 'string', 'in:all,' . implode(',', TeachingTracks::ALL)],
+            'language' => ['nullable', 'string', 'max:10'],
+            'cefr_level' => ['nullable', 'string', 'in:' . implode(',', TeachingTracks::CEFR_LEVELS)],
+            'field' => ['nullable', 'string', 'max:40'],
+            'institution_id' => ['nullable', 'integer', 'min:1'],
+        ]);
+
         $query = StudyCohort::where('is_active', true)
             ->with([
                 'teacher:id,name,teacher_id,is_verified,verification_status,wilaya,teaching_levels,teaching_years,teaching_subjects',
                 'teacher.teacherPlatform:id,user_id,headline,bio,settings',
+                'institution:id,name,slug,type,status',
             ]);
+
+        // Branches: school support is what the existing apps list; languages and academies are
+        // asked for explicitly. A teacher's or an institution's page shows all their cohorts.
+        $track = $request->query('track');
+        if ($track === null && ! $request->filled('teacher_id') && ! $request->filled('institution_id')) {
+            $track = TeachingTracks::SCHOOL;
+        }
+        if ($track !== null && $track !== 'all') {
+            $query->where('track', $track);
+        }
+        // An institution's cohorts are listed only while the institution is approved.
+        $query->where(fn ($q) => $q->whereNull('institution_id')
+            ->orWhereHas('institution', fn ($i) => $i->where('status', \App\Models\Institution::STATUS_APPROVED)));
+
+        if ($request->filled('language')) {
+            $query->where('language', $request->query('language'));
+        }
+        if ($request->filled('cefr_level')) {
+            $query->where('cefr_level', $request->query('cefr_level'));
+        }
+        if ($request->filled('field')) {
+            $query->where('field', $request->query('field'));
+        }
+        if ($request->filled('institution_id')) {
+            $query->where('institution_id', (int) $request->query('institution_id'));
+        }
 
         if ($request->filled('academic_level')) {
             $lvl = mb_strtolower(trim((string) $request->query('academic_level')));
@@ -136,6 +172,12 @@ class CohortEnrollmentController extends Controller
         }
 
         $cohort = StudyCohort::where('is_active', true)->findOrFail($id);
+        if ($cohort->belongsToInstitution() && ! $cohort->institution?->isApproved()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'المؤسسة صاحبة هذا الفوج غير متاحة حالياً.',
+            ], 422);
+        }
 
         if ($cohort->isFull()) {
             return response()->json([
@@ -349,6 +391,12 @@ class CohortEnrollmentController extends Controller
         }
 
         $cohort = StudyCohort::where('is_active', true)->findOrFail($id);
+        if ($cohort->belongsToInstitution() && ! $cohort->institution?->isApproved()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'المؤسسة صاحبة هذا الفوج غير متاحة حالياً.',
+            ], 422);
+        }
 
         $validated = $request->validate([
             'receipt' => ['required', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:8192'],

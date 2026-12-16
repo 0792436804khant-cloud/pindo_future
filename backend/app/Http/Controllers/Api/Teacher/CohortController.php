@@ -9,6 +9,8 @@ use App\Models\CohortMember;
 use App\Models\StudyCohort;
 use App\Models\User;
 use App\Services\CacheManagerService;
+use App\Services\Cohorts\CohortCreationService;
+use App\Support\TeachingTracks;
 use App\Services\CohortSessionSyncService;
 use App\Services\NotificationService;
 use Carbon\Carbon;
@@ -40,72 +42,11 @@ class CohortController extends Controller
     /**
      * Create a new study cohort (فوج تعليمي).
      */
-    public function store(Request $request): JsonResponse
+    public function store(Request $request, CohortCreationService $cohorts): JsonResponse
     {
-        $validated = $request->validate([
-            'name' => ['required', 'string', 'max:255'],
-            'subject' => ['required', 'string', 'max:180'],
-            'academic_level' => ['required', 'string', 'max:100'],
-            'stream' => ['nullable', 'string', 'max:180'],
-            'max_students' => ['nullable', 'integer', 'min:1', 'max:5000'],
-            'monthly_price' => ['nullable', 'numeric', 'min:0'],
-            'live_sessions_price' => ['nullable', 'numeric', 'min:0'],
-            'library_price' => ['nullable', 'numeric', 'min:0'],
-            'bundle_price' => ['nullable', 'numeric', 'min:0'],
-            'include_library' => ['nullable', 'boolean'],
-            'included_sessions_count' => ['nullable', 'integer', 'min:1', 'max:100'],
-            'extra_sessions_count' => ['nullable', 'integer', 'min:0', 'max:50'],
-            'extra_sessions_is_paid' => ['nullable', 'boolean'],
-            'extra_session_price_dzd' => ['nullable', 'numeric', 'min:0'],
-            'is_active' => ['nullable', 'boolean'],
-            'schedule' => ['nullable', 'array'],
-            'description' => ['nullable', 'string'],
-        ]);
+        $validated = $request->validate(CohortCreationService::rules());
 
-        $teacher = $request->user();
-
-        $includeLibrary = (bool) ($validated['include_library'] ?? true);
-        $includedSessionsCount = (int) ($validated['included_sessions_count'] ?? 8);
-        $extraSessionsCount = (int) ($validated['extra_sessions_count'] ?? 0);
-        $extraSessionsIsPaid = (bool) ($validated['extra_sessions_is_paid'] ?? false);
-        $extraSessionPrice = $extraSessionsIsPaid
-            ? (float) ($validated['extra_session_price_dzd'] ?? 0.00)
-            : 0.00;
-        $livePrice = isset($validated['live_sessions_price'])
-            ? (float) $validated['live_sessions_price']
-            : (float) ($validated['monthly_price'] ?? 0.00);
-        $libraryPrice = $includeLibrary
-            ? (float) ($validated['library_price'] ?? 0.00)
-            : 0.00;
-        $bundlePrice = isset($validated['bundle_price'])
-            ? (float) $validated['bundle_price']
-            : ($livePrice + $libraryPrice > 0 ? $livePrice + $libraryPrice : (float) ($validated['monthly_price'] ?? 0.00));
-        $primaryMonthlyPrice = isset($validated['monthly_price'])
-            ? (float) $validated['monthly_price']
-            : ($bundlePrice > 0 ? $bundlePrice : $livePrice);
-
-        $cohort = $teacher->cohorts()->create([
-            'name' => $validated['name'],
-            'subject' => $validated['subject'],
-            'academic_level' => $validated['academic_level'],
-            'stream' => $validated['stream'] ?? null,
-            'max_students' => $validated['max_students'] ?? 100,
-            'enrolled_count' => 0,
-            'monthly_price' => $primaryMonthlyPrice,
-            'live_sessions_price' => $livePrice,
-            'library_price' => $libraryPrice,
-            'bundle_price' => $bundlePrice,
-            'include_library' => $includeLibrary,
-            'included_sessions_count' => $includedSessionsCount,
-            'extra_sessions_count' => $extraSessionsCount,
-            'extra_sessions_is_paid' => $extraSessionsIsPaid,
-            'extra_session_price_dzd' => $extraSessionPrice,
-            'schedule' => $validated['schedule'] ?? [],
-            'description' => $validated['description'] ?? null,
-            'is_active' => $validated['is_active'] ?? true,
-        ]);
-
-        app(CacheManagerService::class)->invalidateTeacher($teacher->id);
+        $cohort = $cohorts->create($request->user(), $validated);
 
         return response()->json([
             'status' => 'success',
@@ -157,7 +98,23 @@ class CohortController extends Controller
             'schedule' => ['nullable', 'array'],
             'is_active' => ['sometimes', 'boolean'],
             'description' => ['nullable', 'string'],
-        ]);
+        ] + array_map(
+            fn (array $rules) => array_map(fn ($r) => $r === 'nullable' ? 'sometimes' : $r, $rules),
+            TeachingTracks::rules()
+        ));
+
+        // An institution's cohort: its prices, size and track are managed by the institution.
+        if ($cohort->belongsToInstitution()) {
+            $blocked = array_intersect(array_keys($validated), CohortCreationService::INSTITUTION_MANAGED_FIELDS);
+            if ($blocked !== []) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'أسعار هذا الفوج وحجمه ومستواه تديرها المؤسسة التابع لها.',
+                ], 403);
+            }
+        } elseif (array_key_exists('track', $validated)) {
+            $validated = array_merge($validated, CohortCreationService::trackColumns($validated + $cohort->only(['language', 'cefr_level', 'field', 'level_label'])));
+        }
 
         $cohort->update($validated);
         app(CacheManagerService::class)->invalidateTeacher($teacher->id);
@@ -176,6 +133,13 @@ class CohortController extends Controller
     {
         $teacher = $request->user();
         $cohort = $teacher->cohorts()->findOrFail($id);
+
+        if ($cohort->belongsToInstitution()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'هذا الفوج تابع لمؤسسة، وحذفه من صلاحيات المؤسسة.',
+            ], 403);
+        }
 
         $cohort->delete();
         app(CacheManagerService::class)->invalidateTeacher($teacher->id);

@@ -79,6 +79,16 @@ class Course extends Model
         return $this->belongsTo(Institution::class);
     }
 
+    /** The account that receives this course's money: the institution owner, or the teacher. */
+    public function earningRecipientId(): ?int
+    {
+        if ($this->institution_id !== null && $this->institution?->owner_id !== null) {
+            return $this->institution->owner_id;
+        }
+
+        return $this->teacher_id;
+    }
+
     public function teacher(): BelongsTo
     {
         return $this->belongsTo(User::class, 'teacher_id');
