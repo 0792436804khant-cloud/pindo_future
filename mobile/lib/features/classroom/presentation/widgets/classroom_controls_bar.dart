@@ -32,6 +32,11 @@ class ClassroomControlsBar extends StatelessWidget {
   final VoidCallback? onOpenRaisedHandsQueue;
   final int participantsCount;
 
+  /// Speaking mode (teacher): opens the students' microphones panel.
+  final VoidCallback? onOpenSpeakingPanel;
+  final int openMicsCount;
+  final int maxOpenMics;
+
   const ClassroomControlsBar({
     super.key,
     required this.canPublish,
@@ -63,6 +68,9 @@ class ClassroomControlsBar extends StatelessWidget {
     this.raisedHandsCount = 0,
     this.onOpenRaisedHandsQueue,
     this.participantsCount = 1,
+    this.onOpenSpeakingPanel,
+    this.openMicsCount = 0,
+    this.maxOpenMics = 6,
   });
 
   @override
@@ -194,6 +202,23 @@ class ClassroomControlsBar extends StatelessWidget {
                       inactiveColor: const Color(0xFF334155),
                       tooltip: 'طلبات رفع اليد ($raisedHandsCount)',
                       onPressed: onOpenRaisedHandsQueue!,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                if (onOpenSpeakingPanel != null) ...[
+                  Badge(
+                    key: const Key('controls-speaking-badge'),
+                    isLabelVisible: openMicsCount > 0,
+                    label: Text('$openMicsCount/$maxOpenMics', textDirection: TextDirection.ltr),
+                    backgroundColor: const Color(0xFF10B981),
+                    child: _buildCircularButton(
+                      icon: Icons.record_voice_over_rounded,
+                      isActive: openMicsCount > 0,
+                      activeColor: const Color(0xFF10B981),
+                      inactiveColor: const Color(0xFF334155),
+                      tooltip: 'مايكات التلاميذ ($openMicsCount/$maxOpenMics)',
+                      onPressed: onOpenSpeakingPanel!,
                     ),
                   ),
                   const SizedBox(width: 8),

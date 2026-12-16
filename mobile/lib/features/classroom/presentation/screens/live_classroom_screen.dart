@@ -20,6 +20,7 @@ import '../widgets/classroom_stage_switcher.dart';
 import '../widgets/enhanced_dynamic_watermark.dart';
 import '../widgets/interactive_whiteboard_canvas.dart';
 import '../widgets/raised_hands_dialog.dart';
+import '../widgets/speaking_panel.dart';
 import '../widgets/recording_save_methods_modal.dart';
 import '../widgets/video_track_card.dart';
 import '../widgets/whiteboard/recording_overlay_painter.dart';
@@ -1098,10 +1099,31 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
                               ? () {
                                   showDialog(
                                     context: context,
-                                    builder: (_) => RaisedHandsDialog(controller: controller),
+                                    builder: (_) => RaisedHandsDialog(
+                                      listenable: controller,
+                                      raisedHands: () => controller.raisedHands,
+                                      onLowerHand: controller.lowerHand,
+                                      speaking: controller.speaking,
+                                    ),
                                   );
                                 }
                               : null,
+                          onOpenSpeakingPanel: controller.speaking?.isAvailable == true
+                              ? () {
+                                  final speaking = controller.speaking!;
+                                  unawaited(speaking.refresh());
+                                  showDialog(
+                                    context: context,
+                                    builder: (_) => SpeakingPanel(
+                                      speaking: speaking,
+                                      room: controller,
+                                      students: () => controller.speakingStudents,
+                                    ),
+                                  );
+                                }
+                              : null,
+                          openMicsCount: controller.speaking?.openCount ?? 0,
+                          maxOpenMics: controller.speaking?.maxOpenMics ?? 6,
                         ),
                       ),
                     ),
