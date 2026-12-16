@@ -188,6 +188,18 @@ class ClassroomSession extends Model
         return $this->belongsTo(User::class, 'user_id');
     }
 
+    /** Students the teacher let speak in this session (speaking mode). */
+    public function speakingGrants(): HasMany
+    {
+        return $this->hasMany(SessionSpeakingGrant::class, 'classroom_session_id');
+    }
+
+    /** Speaking mode is on unless the teacher turned it off for this session. */
+    public function speakingModeEnabled(): bool
+    {
+        return (bool) ($this->settings['speaking_mode_enabled'] ?? true);
+    }
+
     /**
      * Study cohort relationship.
      */
