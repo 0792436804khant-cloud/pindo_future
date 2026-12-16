@@ -109,6 +109,18 @@ Route::middleware(['auth:sanctum', 'teacher'])->prefix('teacher')->group(functio
     Route::post('/sessions/{sessionId}/start', [SessionController::class, 'start'])->name('api.v1.teacher.sessions.start');
     Route::post('/sessions/{sessionId}/end', [SessionController::class, 'end'])->name('api.v1.teacher.sessions.end');
 
+    // Speaking mode: open and close students' microphones (ClassroomSessionPolicy::manageSpeaking)
+    Route::prefix('/sessions/{sessionId}/speaking')->middleware('throttle:speaking-control')->group(function () {
+        Route::get('/', [\App\Http\Controllers\Api\SpeakingModeController::class, 'show'])->name('api.v1.teacher.sessions.speaking.show');
+        Route::patch('/', [\App\Http\Controllers\Api\SpeakingModeController::class, 'update'])->name('api.v1.teacher.sessions.speaking.update');
+        Route::post('/grants', [\App\Http\Controllers\Api\SpeakingModeController::class, 'grant'])->name('api.v1.teacher.sessions.speaking.grant');
+        Route::delete('/grants/{studentId}', [\App\Http\Controllers\Api\SpeakingModeController::class, 'revoke'])
+            ->whereNumber('studentId')
+            ->name('api.v1.teacher.sessions.speaking.revoke');
+        Route::post('/open-all', [\App\Http\Controllers\Api\SpeakingModeController::class, 'openAll'])->name('api.v1.teacher.sessions.speaking.open_all');
+        Route::post('/close-all', [\App\Http\Controllers\Api\SpeakingModeController::class, 'closeAll'])->name('api.v1.teacher.sessions.speaking.close_all');
+    });
+
     // Phase 1: Study Cohorts & Groups Engine (Independent Teacher Space)
     Route::get('/cohorts', [CohortController::class, 'index'])->name('api.v1.teacher.cohorts.index');
     Route::post('/cohorts', [CohortController::class, 'store'])->name('api.v1.teacher.cohorts.store');
@@ -171,6 +183,10 @@ Route::middleware('auth:sanctum')->prefix('sessions/{sessionId}')->group(functio
         ->name('api.v1.sessions.messages.store');
     Route::post('/attendance/join', [\App\Http\Controllers\Api\ClassroomInteractionController::class, 'recordJoin'])->name('api.v1.sessions.attendance.join');
     Route::post('/attendance/leave', [\App\Http\Controllers\Api\ClassroomInteractionController::class, 'recordLeave'])->name('api.v1.sessions.attendance.leave');
+    // After (re)connecting, a student gets back the microphone the teacher already opened for them.
+    Route::post('/speaking/sync', [\App\Http\Controllers\Api\SpeakingModeController::class, 'sync'])
+        ->middleware('throttle:speaking-sync')
+        ->name('api.v1.sessions.speaking.sync');
 });
 
 // Connection and encoder measurements sent by the app during a live class (see live:quality-report)

@@ -12,6 +12,7 @@ use App\Services\Streaming\LiveKitRoomService;
 use App\Services\Streaming\LiveKitTokenService;
 use App\Services\Streaming\LiveAttendanceService;
 use App\Services\Streaming\ServerRecordingService;
+use App\Services\Streaming\SpeakingModeService;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
@@ -32,6 +33,7 @@ class LiveOpsService
         private readonly PlatformSettings $settings,
         private readonly LiveAttendanceService $attendance,
         private readonly ServerRecordingService $recordings,
+        private readonly SpeakingModeService $speaking,
     ) {}
 
     /* ------------------------------------------------------------------ webhooks */
@@ -115,6 +117,7 @@ class LiveOpsService
 
             case 'room_finished':
                 $session->forceFill(['live_participants_count' => 0])->save();
+                $this->speaking->closeForEndedSession($session);
                 break;
 
             case 'participant_joined':
@@ -123,6 +126,11 @@ class LiveOpsService
                     'live_participants_count' => $count,
                     'peak_participants_count' => max($count, (int) $session->peak_participants_count),
                 ] + ($isTeacher ? ['teacher_connected_at' => $at, 'teacher_disconnected_at' => null] : []))->save();
+                // Speaking mode: a reconnecting student gets back the microphone the teacher opened
+                // (their token is always listen-only).
+                if (! $isTeacher) {
+                    $this->speaking->reapply($session, $identity);
+                }
                 if ($isTeacher) {
                     $this->resolveAlerts($session, [LiveAlert::TEACHER_DROPPED, LiveAlert::NOT_STARTED]);
                     if (($session->settings['recording_enabled'] ?? false) && ! $session->isEnded()) {

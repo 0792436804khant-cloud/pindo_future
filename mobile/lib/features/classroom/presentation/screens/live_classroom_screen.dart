@@ -13,6 +13,7 @@ import '../../services/live_session_recorder.dart';
 import '../../services/livekit_room_service.dart';
 import '../../services/recording_director.dart';
 import '../../services/recording_scene.dart';
+import '../../domain/participant_roles.dart';
 import '../controllers/classroom_controller.dart';
 import '../widgets/classroom_chat_panel.dart';
 import '../widgets/classroom_controls_bar.dart';
@@ -20,6 +21,8 @@ import '../widgets/classroom_stage_switcher.dart';
 import '../widgets/enhanced_dynamic_watermark.dart';
 import '../widgets/interactive_whiteboard_canvas.dart';
 import '../widgets/raised_hands_dialog.dart';
+import '../widgets/speaking_panel.dart';
+import '../widgets/student_speaking_widgets.dart';
 import '../widgets/recording_save_methods_modal.dart';
 import '../widgets/video_track_card.dart';
 import '../widgets/whiteboard/recording_overlay_painter.dart';
@@ -69,6 +72,13 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
   );
   Timer? _recTicker;
   Timer? _chromeHideTimer;
+
+  // Speaking mode (student side).
+  StreamSubscription<bool>? _speakingGrantSub;
+  bool _grantBannerDismissed = false;
+  bool _studentMicBusy = false;
+  // Speaking mode (teacher side): what this device last told the room about its own recording.
+  bool _announcedRecording = false;
   AppLifecycleListener? _lifecycle;
   // A new app version waits until the class ends instead of reloading mid-class.
   VoidCallback? _releaseUpdateHold;
@@ -79,6 +89,7 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
     _releaseUpdateHold = AppUpdateService.instance.hold();
     widget.controller.addListener(_onClassroomStateChanged);
     widget.controller.roomService.isRecordingProbe = () => _recorder.isRecording;
+    _speakingGrantSub = widget.controller.speakingGrantChanges.listen(_onSpeakingGrantChanged);
     if (!kIsWeb) {
       // A phone in the pocket keeps the voice and stops paying for video nobody sees.
       _lifecycle = AppLifecycleListener(
@@ -218,6 +229,13 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
       micTrack: mic,
       screenAudioTrack: soundOf(TrackSource.screenShareAudio),
       micEnabled: mic != null && !mic.muted && controller.isMicrophoneEnabled,
+      // Speaking mode: students given the word are part of the class, and of its recording.
+      studentAudioTracks: [
+        for (final p in controller.remoteParticipants)
+          if (isStudentIdentity(p.identity))
+            for (final pub in p.audioTrackPublications)
+              if (pub.source == TrackSource.microphone && !pub.muted && pub.track != null) pub.track,
+      ],
     );
   }
 
@@ -290,6 +308,7 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
     _releaseUpdateHold?.call();
     _lifecycle?.dispose();
     widget.controller.removeListener(_onClassroomStateChanged);
+    unawaited(_speakingGrantSub?.cancel());
     _autoRecordRetryTimer?.cancel();
     _recTicker?.cancel();
     _chromeHideTimer?.cancel();
@@ -311,7 +330,38 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
     super.dispose();
   }
 
+  /// Speaking mode: the teacher opened or closed this student's microphone.
+  void _onSpeakingGrantChanged(bool granted) {
+    if (!mounted) return;
+    setState(() => _grantBannerDismissed = false);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(granted ? 'سمح لك الأستاذ بالكلام. شغّل مايكك حين تكون جاهزاً.' : 'أغلق الأستاذ مايكك.'),
+        backgroundColor: granted ? const Color(0xFF10B981) : const Color(0xFF334155),
+        duration: const Duration(seconds: 3),
+      ));
+  }
+
+  Future<void> _setStudentMicrophone(bool enabled) async {
+    if (_studentMicBusy) return;
+    setState(() => _studentMicBusy = true);
+    final messenger = ScaffoldMessenger.of(context);
+    final error = await widget.controller.setStudentMicrophone(enabled);
+    if (!mounted) return;
+    setState(() => _studentMicBusy = false);
+    if (error != null) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(error), backgroundColor: const Color(0xFFEF4444)));
+    }
+  }
+
   void _syncRecTicker() {
+    if (_announcedRecording != _recorder.isRecording && widget.controller.canPublish) {
+      _announcedRecording = _recorder.isRecording;
+      unawaited(widget.controller.announceDeviceRecording(_announcedRecording));
+    }
     _recTicker?.cancel();
     if (_recorder.isRecording) {
       _recTicker = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -1032,6 +1082,45 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
                       ),
                     ),
 
+                  // 2.4 Speaking mode: the student's "you may speak" prompt, who is speaking, and the
+                  // recorded-class notice (everyone hears and records the students who speak).
+                  if (controller.isConnectedOrReconnecting)
+                    Positioned(
+                      bottom: (_isFullScreen ? 14 : 12) + (showChrome ? 74 : 0),
+                      left: 12,
+                      right: 12,
+                      child: IgnorePointer(
+                        ignoring: !(controller.isSpeakingGranted && !controller.canPublish),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (!controller.canPublish &&
+                                controller.isSpeakingGranted &&
+                                !controller.isMicrophoneEnabled &&
+                                !_grantBannerDismissed) ...[
+                              SpeakingGrantBanner(
+                                recorded: controller.isClassRecorded,
+                                busy: _studentMicBusy,
+                                onTurnOn: () => _setStudentMicrophone(true),
+                                onDismiss: () => setState(() => _grantBannerDismissed = true),
+                              ),
+                              const SizedBox(height: 8),
+                            ],
+                            Wrap(
+                              alignment: WrapAlignment.center,
+                              spacing: 8,
+                              runSpacing: 6,
+                              children: [
+                                if (!controller.canPublish && controller.isClassRecorded)
+                                  const RecordedClassBadge(),
+                                SpeakersNowChip(names: controller.studentsSpeakingNow),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+
                   // 3. Floating Bottom Controls Bar (Role-separated!)
                   if (controller.isConnectedOrReconnecting && showChrome)
                     Positioned(
@@ -1041,6 +1130,7 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
                       child: Center(
                         child: ClassroomControlsBar(
                           canPublish: controller.canPublish,
+                          canSpeak: controller.isSpeakingGranted,
                           isMicEnabled: controller.isMicrophoneEnabled,
                           isCameraEnabled: controller.isCameraEnabled,
                           isScreenShareEnabled: controller.isScreenShareEnabled,
@@ -1050,7 +1140,9 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
                           isFullScreen: _isFullScreen,
                           isVideoFillCover: _isVideoFillCover,
                           needsAudioUnlock: kIsWeb && !controller.canPlaybackAudio,
-                          onToggleMic: controller.toggleMicrophone,
+                          onToggleMic: controller.canPublish
+                              ? controller.toggleMicrophone
+                              : () => _setStudentMicrophone(!controller.isMicrophoneEnabled),
                           onToggleCamera: controller.toggleCamera,
                           onSwitchCamera: controller.canPublish ? controller.switchCamera : null,
                           onToggleScreenShare: controller.canPublish
@@ -1098,10 +1190,31 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
                               ? () {
                                   showDialog(
                                     context: context,
-                                    builder: (_) => RaisedHandsDialog(controller: controller),
+                                    builder: (_) => RaisedHandsDialog(
+                                      listenable: controller,
+                                      raisedHands: () => controller.raisedHands,
+                                      onLowerHand: controller.lowerHand,
+                                      speaking: controller.speaking,
+                                    ),
                                   );
                                 }
                               : null,
+                          onOpenSpeakingPanel: controller.speaking?.isAvailable == true
+                              ? () {
+                                  final speaking = controller.speaking!;
+                                  unawaited(speaking.refresh());
+                                  showDialog(
+                                    context: context,
+                                    builder: (_) => SpeakingPanel(
+                                      speaking: speaking,
+                                      room: controller,
+                                      students: () => controller.speakingStudents,
+                                    ),
+                                  );
+                                }
+                              : null,
+                          openMicsCount: controller.speaking?.openCount ?? 0,
+                          maxOpenMics: controller.speaking?.maxOpenMics ?? 6,
                         ),
                       ),
                     ),
@@ -1611,7 +1724,7 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
     if (remotes.isEmpty) return null;
 
     for (final p in remotes) {
-      if (p.identity.startsWith('teacher_') || p.permissions.canPublish) {
+      if (isHostParticipant(p.identity, canPublish: p.permissions.canPublish)) {
         return p;
       }
     }

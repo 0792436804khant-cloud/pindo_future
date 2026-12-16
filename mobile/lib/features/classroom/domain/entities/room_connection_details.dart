@@ -1,3 +1,5 @@
+import 'speaking_mode_state.dart';
+
 class StreamingPolicy {
   final String provider;
   final List<String> preferredCodecs;
@@ -39,6 +41,9 @@ class RoomConnectionDetails {
   final StreamingPolicy streamingPolicy;
   final TelemetryPolicy telemetry;
 
+  /// Speaking mode limits for this session (the teacher opens students' microphones).
+  final SpeakingSettings speaking;
+
   const RoomConnectionDetails({
     required this.serverUrl,
     required this.token,
@@ -54,6 +59,7 @@ class RoomConnectionDetails {
     this.watermarkText,
     this.streamingPolicy = const StreamingPolicy(),
     this.telemetry = const TelemetryPolicy(),
+    this.speaking = const SpeakingSettings(),
   });
 
   bool get isPublisher => canPublish;

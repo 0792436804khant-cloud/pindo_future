@@ -47,6 +47,20 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Speaking mode
+    |--------------------------------------------------------------------------
+    | Students join listen-only. The teacher can let a few of them speak: the backend then
+    | allows their microphone through LiveKit's UpdateParticipant.
+    */
+    'speaking' => [
+        // Students whose microphone may be open at the same time.
+        'max_open_mics' => (int) env('SPEAKING_MAX_OPEN_MICS', 6),
+        // Above this many students in the room, "open all mics" is refused (single mics still work).
+        'open_all_max_students' => (int) env('SPEAKING_OPEN_ALL_MAX_STUDENTS', 30),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Educational Streaming Policy
     |--------------------------------------------------------------------------
     */

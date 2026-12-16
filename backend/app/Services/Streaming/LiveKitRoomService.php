@@ -57,6 +57,32 @@ class LiveKitRoomService
         return $muted;
     }
 
+    /**
+     * Replace a participant's permissions (RoomService UpdateParticipant). LiveKit replaces the
+     * whole ParticipantPermission, so every field is sent: a missing one would become false.
+     * Revoking can_publish makes LiveKit unpublish the participant's tracks.
+     *
+     * @param  list<string>  $publishSources  TrackSource names, e.g. ['MICROPHONE'].
+     */
+    public function updateParticipantPermission(
+        string $room,
+        string $identity,
+        bool $canPublish,
+        array $publishSources,
+        bool $canPublishData,
+    ): void {
+        $this->call('UpdateParticipant', [
+            'room' => $room,
+            'identity' => $identity,
+            'permission' => [
+                'can_subscribe' => true,
+                'can_publish' => $canPublish,
+                'can_publish_data' => $canPublishData,
+                'can_publish_sources' => $canPublish ? array_values($publishSources) : [],
+            ],
+        ], ['room' => $room, 'roomAdmin' => true]);
+    }
+
     /** Broadcast a JSON message to everyone in the room on a topic (the apps show `admin_message`). */
     public function sendData(string $room, string $topic, array $message): void
     {

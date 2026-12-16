@@ -10,6 +10,7 @@ import '../../domain/repositories/classroom_repository.dart';
 import '../../domain/usecases/get_room_token_usecase.dart';
 import '../../services/livekit_room_service.dart';
 import '../../services/recorder_timeline.dart';
+import '../../domain/participant_roles.dart';
 import '../controllers/classroom_controller.dart';
 import '../widgets/interactive_whiteboard_canvas.dart';
 
@@ -105,7 +106,7 @@ class _ClassRecorderScreenState extends State<ClassRecorderScreen> {
 
   RemoteParticipant? _teacher() {
     for (final participant in _controller.remoteParticipants) {
-      if (participant.identity.startsWith('teacher_') || participant.permissions.canPublish) return participant;
+      if (isHostParticipant(participant.identity, canPublish: participant.permissions.canPublish)) return participant;
     }
     return null;
   }
