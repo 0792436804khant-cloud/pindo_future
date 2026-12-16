@@ -4,7 +4,10 @@ enum UserRole {
   admin,
   teacher,
   student,
-  parent;
+  parent,
+
+  /// Owner account of a language school or academy.
+  institution;
 
   static UserRole fromString(String? role) {
     switch (role?.toLowerCase()) {
@@ -14,6 +17,8 @@ enum UserRole {
         return UserRole.teacher;
       case 'parent':
         return UserRole.parent;
+      case 'institution':
+        return UserRole.institution;
       case 'student':
       default:
         return UserRole.student;
@@ -30,6 +35,8 @@ enum UserRole {
         return 'Student';
       case UserRole.parent:
         return 'Parent';
+      case UserRole.institution:
+        return 'Institution';
     }
   }
 }
@@ -89,6 +96,7 @@ class User {
   bool get isTeacher => role == UserRole.teacher;
   bool get isStudent => role == UserRole.student;
   bool get isParent => role == UserRole.parent;
+  bool get isInstitution => role == UserRole.institution;
 
   bool get isTeacherVerified => isTeacher && isVerified;
 

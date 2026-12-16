@@ -17,6 +17,7 @@ import 'features/auth/domain/usecases/register_usecase.dart';
 import 'features/auth/presentation/controllers/auth_controller.dart';
 import 'features/auth/presentation/screens/dashboards/admin_dashboard_screen.dart';
 import 'features/auth/presentation/screens/dashboards/parent_dashboard_screen.dart';
+import 'features/institutions/presentation/screens/institution_dashboard_screen.dart';
 import 'features/auth/presentation/screens/dashboards/student_dashboard_screen.dart';
 import 'features/auth/presentation/screens/dashboards/teacher_dashboard_screen.dart';
 import 'features/auth/presentation/screens/login_screen.dart';
@@ -167,6 +168,8 @@ class _PindoFutureAppState extends State<PindoFutureApp> {
           dashboard = StudentDashboardScreen(user: user, authController: controller);
         case UserRole.parent:
           dashboard = ParentDashboardScreen(user: user, authController: controller);
+        case UserRole.institution:
+          dashboard = InstitutionDashboardScreen(user: user, authController: controller);
       }
       // One notification session per signed-in account (polling, push, live banner).
       final scoped = NotificationScope(

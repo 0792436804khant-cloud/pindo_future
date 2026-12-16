@@ -1,0 +1,418 @@
+/// Languages & Academies: what the apps read from /institution, /institutions and /tracks.
+library;
+
+int _int(Object? v) => v is num ? v.toInt() : int.tryParse(v?.toString() ?? '') ?? 0;
+int? _intOrNull(Object? v) => v is num ? v.toInt() : int.tryParse(v?.toString() ?? '');
+double _double(Object? v) => v is num ? v.toDouble() : double.tryParse(v?.toString() ?? '') ?? 0;
+String? _str(Object? v) {
+  final s = v?.toString();
+  return (s == null || s.trim().isEmpty) ? null : s;
+}
+
+Map<String, dynamic> _map(Object? v) => v is Map<String, dynamic> ? v : const <String, dynamic>{};
+List<Map<String, dynamic>> _maps(Object? v) => v is List ? v.whereType<Map<String, dynamic>>().toList() : const [];
+
+/// Institution review states (backend Institution::STATUS_*).
+class InstitutionStatus {
+  static const pending = 'pending';
+  static const approved = 'approved';
+  static const rejected = 'rejected';
+  static const suspended = 'suspended';
+}
+
+class InstitutionStats {
+  final int teachers;
+  final int pendingInvitations;
+  final int cohorts;
+  final int activeCohorts;
+  final int students;
+  final double netEarned;
+  final double availableBalance;
+
+  const InstitutionStats({
+    this.teachers = 0,
+    this.pendingInvitations = 0,
+    this.cohorts = 0,
+    this.activeCohorts = 0,
+    this.students = 0,
+    this.netEarned = 0,
+    this.availableBalance = 0,
+  });
+
+  factory InstitutionStats.fromJson(Map<String, dynamic> json) => InstitutionStats(
+        teachers: _int(json['teachers']),
+        pendingInvitations: _int(json['pending_invitations']),
+        cohorts: _int(json['cohorts']),
+        activeCohorts: _int(json['active_cohorts']),
+        students: _int(json['students']),
+        netEarned: _double(json['net_earned']),
+        availableBalance: _double(json['available_balance']),
+      );
+}
+
+class InstitutionProfile {
+  final int id;
+  final String slug;
+  final String type;
+  final String typeLabel;
+  final String track;
+  final String name;
+  final String? description;
+  final int? wilaya;
+  final String? city;
+  final String? phone;
+  final String status;
+  final String statusLabel;
+  final String? reviewNote;
+  final bool hasIdDocument;
+  final String? idDocumentUrl;
+  final InstitutionStats stats;
+
+  const InstitutionProfile({
+    required this.id,
+    required this.slug,
+    required this.type,
+    required this.typeLabel,
+    required this.track,
+    required this.name,
+    this.description,
+    this.wilaya,
+    this.city,
+    this.phone,
+    required this.status,
+    required this.statusLabel,
+    this.reviewNote,
+    this.hasIdDocument = false,
+    this.idDocumentUrl,
+    this.stats = const InstitutionStats(),
+  });
+
+  bool get isApproved => status == InstitutionStatus.approved;
+  bool get isPending => status == InstitutionStatus.pending;
+  bool get isRejected => status == InstitutionStatus.rejected;
+  bool get isSuspended => status == InstitutionStatus.suspended;
+  bool get isLanguageSchool => track == 'languages';
+
+  /// The owner may (re)send the ID card while the institution waits or was rejected.
+  bool get canSendIdDocument => isPending || isRejected;
+
+  factory InstitutionProfile.fromJson(Map<String, dynamic> json) => InstitutionProfile(
+        id: _int(json['id']),
+        slug: json['slug']?.toString() ?? '',
+        type: json['type']?.toString() ?? '',
+        typeLabel: json['type_label']?.toString() ?? '',
+        track: json['track']?.toString() ?? 'languages',
+        name: json['name']?.toString() ?? '',
+        description: _str(json['description']),
+        wilaya: _intOrNull(json['wilaya']),
+        city: _str(json['city']),
+        phone: _str(json['phone']),
+        status: json['status']?.toString() ?? InstitutionStatus.pending,
+        statusLabel: json['status_label']?.toString() ?? '',
+        reviewNote: _str(json['review_note']),
+        hasIdDocument: json['has_id_document'] == true,
+        idDocumentUrl: _str(json['id_document_url']),
+        stats: InstitutionStats.fromJson(_map(json['stats'])),
+      );
+}
+
+/// A teacher in the institution (active member or pending invitation).
+class InstitutionMemberEntry {
+  final int id;
+  final String role;
+  final String status;
+  final int activeCohorts;
+  final int teacherUserId;
+  final String teacherName;
+  final String? teacherEmail;
+  final String? teacherCode;
+  final List<String> subjects;
+  final bool isVerified;
+
+  const InstitutionMemberEntry({
+    required this.id,
+    required this.role,
+    required this.status,
+    this.activeCohorts = 0,
+    required this.teacherUserId,
+    required this.teacherName,
+    this.teacherEmail,
+    this.teacherCode,
+    this.subjects = const [],
+    this.isVerified = false,
+  });
+
+  bool get isActive => status == 'active';
+  bool get isInvited => status == 'invited';
+  bool get isManager => role == 'manager';
+
+  factory InstitutionMemberEntry.fromJson(Map<String, dynamic> json) {
+    final teacher = _map(json['teacher']);
+    return InstitutionMemberEntry(
+      id: _int(json['id']),
+      role: json['role']?.toString() ?? 'teacher',
+      status: json['status']?.toString() ?? 'invited',
+      activeCohorts: _int(json['active_cohorts']),
+      teacherUserId: _int(teacher['id']),
+      teacherName: teacher['name']?.toString() ?? '',
+      teacherEmail: _str(teacher['email']),
+      teacherCode: _str(teacher['teacher_id']),
+      subjects: teacher['subjects'] is List ? (teacher['subjects'] as List).map((e) => e.toString()).toList() : const [],
+      isVerified: teacher['is_verified'] == true,
+    );
+  }
+}
+
+/// A cohort of the institution (or shown on a public institution page).
+class InstitutionCohortEntry {
+  final int id;
+  final String name;
+  final String subject;
+  final String track;
+  final String? language;
+  final String? languageLabel;
+  final String? cefrLevel;
+  final String? field;
+  final String? fieldLabel;
+  final String? levelLabel;
+  final int maxStudents;
+  final int enrolledCount;
+  final double monthlyPrice;
+  final int includedSessions;
+  final String? description;
+  final bool isActive;
+  final int? teacherId;
+  final String? teacherName;
+
+  const InstitutionCohortEntry({
+    required this.id,
+    required this.name,
+    required this.subject,
+    required this.track,
+    this.language,
+    this.languageLabel,
+    this.cefrLevel,
+    this.field,
+    this.fieldLabel,
+    this.levelLabel,
+    this.maxStudents = 0,
+    this.enrolledCount = 0,
+    this.monthlyPrice = 0,
+    this.includedSessions = 0,
+    this.description,
+    this.isActive = true,
+    this.teacherId,
+    this.teacherName,
+  });
+
+  /// "الإنجليزية • B1" or "البرمجة • مبتدئ".
+  String get levelSummary {
+    final parts = <String>[
+      if (languageLabel != null) languageLabel!,
+      if (cefrLevel != null) cefrLevel!,
+      if (fieldLabel != null) fieldLabel!,
+      if (levelLabel != null) levelLabel!,
+    ];
+    return parts.join(' • ');
+  }
+
+  factory InstitutionCohortEntry.fromJson(Map<String, dynamic> json) {
+    final teacher = _map(json['teacher']);
+    return InstitutionCohortEntry(
+      id: _int(json['id']),
+      name: json['name']?.toString() ?? '',
+      subject: json['subject']?.toString() ?? '',
+      track: json['track']?.toString() ?? 'school',
+      language: _str(json['language']),
+      languageLabel: _str(json['language_label']),
+      cefrLevel: _str(json['cefr_level']),
+      field: _str(json['field']),
+      fieldLabel: _str(json['field_label']),
+      levelLabel: _str(json['level_label']),
+      maxStudents: _int(json['max_students']),
+      enrolledCount: _int(json['enrolled_count']),
+      monthlyPrice: _double(json['monthly_price']),
+      includedSessions: _int(json['included_sessions_count']),
+      description: _str(json['description']),
+      isActive: json['is_active'] != false,
+      teacherId: teacher.isEmpty ? null : _int(teacher['id']),
+      teacherName: _str(teacher['name']),
+    );
+  }
+}
+
+/// A teacher's view of one institution: an invitation or a membership.
+class TeacherMembership {
+  final int id;
+  final String role;
+  final String status;
+  final int activeCohorts;
+  final InstitutionSummary institution;
+
+  const TeacherMembership({
+    required this.id,
+    required this.role,
+    required this.status,
+    this.activeCohorts = 0,
+    required this.institution,
+  });
+
+  bool get isInvitation => status == 'invited';
+  bool get isManager => role == 'manager';
+
+  factory TeacherMembership.fromJson(Map<String, dynamic> json) => TeacherMembership(
+        id: _int(json['id']),
+        role: json['role']?.toString() ?? 'teacher',
+        status: json['status']?.toString() ?? 'invited',
+        activeCohorts: _int(json['active_cohorts']),
+        institution: InstitutionSummary.fromJson(_map(json['institution'])),
+      );
+}
+
+/// Public card of an approved institution.
+class InstitutionSummary {
+  final int id;
+  final String slug;
+  final String type;
+  final String typeLabel;
+  final String track;
+  final String name;
+  final String? description;
+  final int? wilaya;
+  final String? city;
+  final int activeCohorts;
+
+  const InstitutionSummary({
+    required this.id,
+    required this.slug,
+    required this.type,
+    required this.typeLabel,
+    required this.track,
+    required this.name,
+    this.description,
+    this.wilaya,
+    this.city,
+    this.activeCohorts = 0,
+  });
+
+  factory InstitutionSummary.fromJson(Map<String, dynamic> json) => InstitutionSummary(
+        id: _int(json['id']),
+        slug: json['slug']?.toString() ?? '',
+        type: json['type']?.toString() ?? '',
+        typeLabel: json['type_label']?.toString() ?? '',
+        track: json['track']?.toString() ?? 'languages',
+        name: json['name']?.toString() ?? '',
+        description: _str(json['description']),
+        wilaya: _intOrNull(json['wilaya']),
+        city: _str(json['city']),
+        activeCohorts: _int(json['active_cohorts']),
+      );
+}
+
+/// A value and its Arabic label (languages, CEFR levels, academy fields).
+class CatalogOption {
+  final String value;
+  final String label;
+
+  const CatalogOption(this.value, this.label);
+}
+
+/// The tracks catalog from GET /tracks. Defaults mirror the server so forms work offline.
+class TracksCatalog {
+  final List<CatalogOption> languages;
+  final List<CatalogOption> cefrLevels;
+  final List<CatalogOption> academyFields;
+
+  const TracksCatalog({required this.languages, required this.cefrLevels, required this.academyFields});
+
+  static const fallback = TracksCatalog(
+    languages: [
+      CatalogOption('en', 'الإنجليزية'),
+      CatalogOption('fr', 'الفرنسية'),
+      CatalogOption('de', 'الألمانية'),
+      CatalogOption('es', 'الإسبانية'),
+      CatalogOption('it', 'الإيطالية'),
+      CatalogOption('tr', 'التركية'),
+      CatalogOption('zh', 'الصينية'),
+      CatalogOption('ja', 'اليابانية'),
+      CatalogOption('ko', 'الكورية'),
+      CatalogOption('ru', 'الروسية'),
+      CatalogOption('ar', 'العربية لغير الناطقين بها'),
+    ],
+    cefrLevels: [
+      CatalogOption('A1', 'A1 مبتدئ'),
+      CatalogOption('A2', 'A2 أساسي'),
+      CatalogOption('B1', 'B1 متوسط'),
+      CatalogOption('B2', 'B2 فوق المتوسط'),
+      CatalogOption('C1', 'C1 متقدم'),
+      CatalogOption('C2', 'C2 متمكن'),
+    ],
+    academyFields: [
+      CatalogOption('programming', 'البرمجة'),
+      CatalogOption('design', 'التصميم'),
+      CatalogOption('quran', 'القرآن والتجويد'),
+      CatalogOption('music', 'الموسيقى'),
+      CatalogOption('marketing', 'التسويق الرقمي'),
+      CatalogOption('photography', 'التصوير والمونتاج'),
+      CatalogOption('business', 'إدارة الأعمال'),
+      CatalogOption('other', 'مجالات أخرى'),
+    ],
+  );
+
+  static List<CatalogOption> _options(Object? raw, List<CatalogOption> fallback) {
+    final list = _maps(raw)
+        .map((m) => CatalogOption(m['value']?.toString() ?? '', m['label']?.toString() ?? ''))
+        .where((o) => o.value.isNotEmpty)
+        .toList();
+    return list.isEmpty ? fallback : list;
+  }
+
+  factory TracksCatalog.fromJson(Map<String, dynamic> json) => TracksCatalog(
+        languages: _options(json['languages'], fallback.languages),
+        cefrLevels: _options(json['cefr_levels'], fallback.cefrLevels),
+        academyFields: _options(json['academy_fields'], fallback.academyFields),
+      );
+
+  String languageLabel(String? value) =>
+      languages.where((o) => o.value == value).map((o) => o.label).firstOrNull ?? (value ?? '');
+
+  String fieldLabel(String? value) =>
+      academyFields.where((o) => o.value == value).map((o) => o.label).firstOrNull ?? (value ?? '');
+}
+
+/// Money of the institution (GET /institution/earnings, same shape as the teacher's).
+class InstitutionEarnings {
+  final double availableBalance;
+  final double pendingPayout;
+  final double paidOut;
+  final double totalNet;
+  final double platformFees;
+
+  /// Saved CCP / bank details, reused to prefill the withdrawal form.
+  final String ccpAccount;
+  final String accountHolderName;
+
+  const InstitutionEarnings({
+    this.ccpAccount = '',
+    this.accountHolderName = '',
+    this.availableBalance = 0,
+    this.pendingPayout = 0,
+    this.paidOut = 0,
+    this.totalNet = 0,
+    this.platformFees = 0,
+  });
+
+  factory InstitutionEarnings.fromJson(Map<String, dynamic> json) {
+    final summary = json['summary'] is Map<String, dynamic> ? json['summary'] as Map<String, dynamic> : json;
+    final accounts = _map(json['payout_accounts']);
+    return InstitutionEarnings(
+      ccpAccount: accounts['ccp_account']?.toString() ?? '',
+      accountHolderName: accounts['account_holder_name']?.toString() ?? '',
+      availableBalance: _double(summary['available_balance']),
+      pendingPayout: _double(summary['pending_payout']),
+      paidOut: _double(summary['paid_out']),
+      totalNet: _double(summary['total_net_earned']),
+      platformFees: _double(summary['platform_fees']),
+    );
+  }
+}

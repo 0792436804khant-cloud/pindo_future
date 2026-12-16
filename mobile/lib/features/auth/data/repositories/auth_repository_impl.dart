@@ -66,6 +66,7 @@ class AuthRepositoryImpl implements AuthRepository {
     List<String>? teachingLevels,
     List<String>? teachingYears,
     List<String>? teachingSubjects,
+    Map<String, dynamic>? institution,
   }) async {
     try {
       final data = await remoteDataSource.register(
@@ -81,6 +82,7 @@ class AuthRepositoryImpl implements AuthRepository {
         teachingLevels: teachingLevels,
         teachingYears: teachingYears,
         teachingSubjects: teachingSubjects,
+        institution: institution,
       );
 
       final token = data['token'] as String;

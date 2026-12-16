@@ -38,6 +38,7 @@ class _FakeAuthRepository implements AuthRepository {
     List<String>? teachingLevels,
     List<String>? teachingYears,
     List<String>? teachingSubjects,
+    Map<String, dynamic>? institution,
   }) async => throw UnimplementedError();
 
   @override

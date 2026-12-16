@@ -28,6 +28,7 @@ abstract class AuthRemoteDataSource {
     List<String>? teachingLevels,
     List<String>? teachingYears,
     List<String>? teachingSubjects,
+    Map<String, dynamic>? institution,
   });
 
   Future<UserModel> getMe(String token);
@@ -89,6 +90,7 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
     List<String>? teachingLevels,
     List<String>? teachingYears,
     List<String>? teachingSubjects,
+    Map<String, dynamic>? institution,
   }) async {
     final Map<String, dynamic> body = {
       'name': name,
@@ -125,6 +127,13 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
 
     if (teachingSubjects != null && teachingSubjects.isNotEmpty) {
       body['teaching_subjects'] = teachingSubjects;
+    }
+
+    // Language school / academy accounts: institution_type, institution_name, wilaya...
+    if (institution != null) {
+      institution.forEach((key, value) {
+        if (value != null && value.toString().trim().isNotEmpty) body[key] = value;
+      });
     }
 
     final response = await apiClient.post(

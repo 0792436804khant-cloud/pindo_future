@@ -19,6 +19,7 @@ class RegisterUseCase {
     List<String>? teachingLevels,
     List<String>? teachingYears,
     List<String>? teachingSubjects,
+    Map<String, dynamic>? institution,
   }) async {
     return await repository.register(
       name: name,
@@ -33,6 +34,7 @@ class RegisterUseCase {
       teachingLevels: teachingLevels,
       teachingYears: teachingYears,
       teachingSubjects: teachingSubjects,
+      institution: institution,
     );
   }
 }

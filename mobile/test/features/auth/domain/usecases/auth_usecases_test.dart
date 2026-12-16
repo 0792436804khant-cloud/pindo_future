@@ -46,6 +46,7 @@ class MockAuthRepository implements AuthRepository {
     List<String>? teachingLevels,
     List<String>? teachingYears,
     List<String>? teachingSubjects,
+    Map<String, dynamic>? institution,
   }) async {
     return User(
       id: 3,
