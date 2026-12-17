@@ -18,6 +18,29 @@ class TeacherPlatform extends Model
         'settings',
     ];
 
+    /** Settings never sent with the platform: payout details and stored file paths. */
+    public const PRIVATE_SETTING_KEYS = ['payout_accounts', 'avatar_path', 'cover_path'];
+
+    /** Settings that may be shown to anyone (payout details removed). */
+    public static function publicSettings(?array $settings): array
+    {
+        return array_diff_key($settings ?? [], array_flip(self::PRIVATE_SETTING_KEYS));
+    }
+
+    /**
+     * The platform is loaded with cohorts, courses and public teacher pages; its settings also
+     * hold the teacher's CCP / bank details, which must never leave the server this way.
+     */
+    public function toArray(): array
+    {
+        $data = parent::toArray();
+        if (isset($data['settings']) && is_array($data['settings'])) {
+            $data['settings'] = self::publicSettings($data['settings']);
+        }
+
+        return $data;
+    }
+
     protected function casts(): array
     {
         return [
