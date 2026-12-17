@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../../../core/config/platform_payment_config.dart';
 import '../../../../../core/constants/algerian_education_constants.dart';
+import '../../../../institutions/domain/institution_entities.dart';
 
 class CreateCohortModal extends StatefulWidget {
   final Future<void> Function(Map<String, dynamic> payload)? onSave;
@@ -59,6 +60,14 @@ class _CreateCohortModalState extends State<CreateCohortModal> {
   bool _extraSessionsIsPaid = false;
   bool _isOpenRegistration = true;
   bool _isSubmitting = false;
+
+  // Branch of the cohort: school support (default), languages (CEFR) or academy (field).
+  String _track = 'school';
+  final TracksCatalog _catalog = TracksCatalog.fallback;
+  String _language = 'en';
+  String _cefr = 'A1';
+  String _field = 'programming';
+  final _levelLabelController = TextEditingController();
 
   static const Color _brightCyan = Color(0xFF00E5FF);
   static const Color _electricPurple = Color(0xFF7C4DFF);
@@ -128,6 +137,7 @@ class _CreateCohortModalState extends State<CreateCohortModal> {
   @override
   void dispose() {
     _nameController.dispose();
+    _levelLabelController.dispose();
     _descriptionController.dispose();
     _livePriceController.dispose();
     _libraryPriceController.dispose();
@@ -156,9 +166,17 @@ class _CreateCohortModalState extends State<CreateCohortModal> {
     setState(() => _isSubmitting = true);
     final payload = {
       'name': _nameController.text.trim(),
-      'subject': _selectedSubject,
-      'academic_level': _selectedLevel,
-      'stream': _selectedStream,
+      ...trackPayload(
+        track: _track,
+        schoolSubject: _selectedSubject,
+        schoolLevel: _selectedLevel,
+        schoolStream: _selectedStream,
+        language: _language,
+        cefrLevel: _cefr,
+        field: _field,
+        levelLabel: _levelLabelController.text.trim(),
+        catalog: _catalog,
+      ),
       'description': _descriptionController.text.trim(),
       'monthly_price': bundlePrice,
       'live_sessions_price': livePrice,
@@ -283,8 +301,23 @@ class _CreateCohortModalState extends State<CreateCohortModal> {
               ),
               const SizedBox(height: 14),
 
+              _buildLabel('فرع الفوج'),
+              Wrap(
+                spacing: 8,
+                children: [
+                  for (final t in const [('school', 'دعم مدرسي'), ('languages', 'لغات'), ('academy', 'أكاديمية')])
+                    ChoiceChip(
+                      key: Key('cohort_track_${t.$1}'),
+                      label: Text(t.$2),
+                      selected: _track == t.$1,
+                      onSelected: (_) => setState(() => _track = t.$1),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 14),
+
               // المستوى (مصفى حسب سنوات الأستاذ المختارة عند التسجيل) والمادة
-              Row(
+              if (_track != 'school') _buildTrackFields() else Row(
                 children: [
                   Expanded(
                     child: Column(
@@ -321,7 +354,7 @@ class _CreateCohortModalState extends State<CreateCohortModal> {
                   ),
                 ],
               ),
-              if (widget.allowedTeachingYears.isNotEmpty) ...[
+              if (_track == 'school' && widget.allowedTeachingYears.isNotEmpty) ...[
                 const SizedBox(height: 6),
                 const Text(
                   '✓ السنوات المعروضة مفلترة تلقائياً حسب سنوات التدريس التي اخترتها في حسابك.',
@@ -333,7 +366,7 @@ class _CreateCohortModalState extends State<CreateCohortModal> {
               // الشعبة / التخصص الجامعي والحد الأقصى للطلاب
               Row(
                 children: [
-                  Expanded(
+                  if (_track == 'school') Expanded(
                     flex: 3,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -353,7 +386,7 @@ class _CreateCohortModalState extends State<CreateCohortModal> {
                       ],
                     ),
                   ),
-                  const SizedBox(width: 12),
+                  if (_track == 'school') const SizedBox(width: 12),
                   Expanded(
                     flex: 2,
                     child: Column(
@@ -691,6 +724,59 @@ class _CreateCohortModalState extends State<CreateCohortModal> {
     );
   }
 
+  /// Language / CEFR level, or academy field / free level, for a non-school cohort.
+  Widget _buildTrackFields() {
+    String labelOf(List<CatalogOption> opts, String v) => opts.firstWhere((o) => o.value == v, orElse: () => opts.first).label;
+    if (_track == 'languages') {
+      return Row(children: [
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            _buildLabel('اللغة'),
+            _buildDropdown(
+              value: labelOf(_catalog.languages, _language),
+              items: _catalog.languages.map((o) => o.label).toList(),
+              onChanged: (v) => setState(() => _language = _catalog.languages.firstWhere((o) => o.label == v).value),
+            ),
+          ]),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            _buildLabel('المستوى'),
+            _buildDropdown(
+              value: labelOf(_catalog.cefrLevels, _cefr),
+              items: _catalog.cefrLevels.map((o) => o.label).toList(),
+              onChanged: (v) => setState(() => _cefr = _catalog.cefrLevels.firstWhere((o) => o.label == v).value),
+            ),
+          ]),
+        ),
+      ]);
+    }
+    return Row(children: [
+      Expanded(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          _buildLabel('المجال'),
+          _buildDropdown(
+            value: labelOf(_catalog.academyFields, _field),
+            items: _catalog.academyFields.map((o) => o.label).toList(),
+            onChanged: (v) => setState(() => _field = _catalog.academyFields.firstWhere((o) => o.label == v).value),
+          ),
+        ]),
+      ),
+      const SizedBox(width: 12),
+      Expanded(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          _buildLabel('المستوى (اختياري)'),
+          TextFormField(
+            controller: _levelLabelController,
+            style: const TextStyle(color: Colors.white),
+            decoration: _inputDecoration(hint: 'مثال: مبتدئ'),
+          ),
+        ]),
+      ),
+    ]);
+  }
+
   Widget _buildDropdown({
     required String value,
     required List<String> items,
@@ -723,5 +809,40 @@ class _CreateCohortModalState extends State<CreateCohortModal> {
         ),
       ),
     );
+  }
+}
+
+/// Subject, level and track fields of POST /teacher/cohorts for each branch.
+Map<String, dynamic> trackPayload({
+  required String track,
+  required String schoolSubject,
+  required String schoolLevel,
+  required String schoolStream,
+  required String language,
+  required String cefrLevel,
+  required String field,
+  required String levelLabel,
+  TracksCatalog catalog = TracksCatalog.fallback,
+}) {
+  switch (track) {
+    case 'languages':
+      return {
+        'track': 'languages',
+        'language': language,
+        'cefr_level': cefrLevel,
+        'subject': catalog.languageLabel(language),
+        'academic_level': cefrLevel,
+        if (levelLabel.isNotEmpty) 'level_label': levelLabel,
+      };
+    case 'academy':
+      return {
+        'track': 'academy',
+        'field': field,
+        'subject': catalog.fieldLabel(field),
+        'academic_level': levelLabel.isNotEmpty ? levelLabel : 'كل المستويات',
+        if (levelLabel.isNotEmpty) 'level_label': levelLabel,
+      };
+    default:
+      return {'subject': schoolSubject, 'academic_level': schoolLevel, 'stream': schoolStream};
   }
 }
