@@ -148,7 +148,8 @@ class _LanguagesAcademiesScreenState extends State<LanguagesAcademiesScreen> {
             key: ValueKey('banner_$_track'),
             images: LanguageArt.forTrack(languages),
             languages: languages,
-            dim: 0.4,
+            dim: 0.3,
+            scrim: true,
             fadeTo: Alignment.bottomRight,
           ),
           DecoratedBox(
@@ -167,15 +168,18 @@ class _LanguagesAcademiesScreenState extends State<LanguagesAcademiesScreen> {
                     languages ? 'تكلّم لغة جديدة بثقة' : 'تعلّم مهارة تفتح لك الأبواب',
                     style: const TextStyle(
                       color: Colors.white,
-                      fontSize: 22,
+                      fontSize: 24,
                       fontWeight: FontWeight.w900,
-                      shadows: [Shadow(color: Colors.black54, blurRadius: 12)],
+                      shadows: LanguageArt.textShadows,
                     ),
                   ),
                   const SizedBox(height: 4),
                   Text(languages ? 'مدارس لغات وأساتذة معتمدون، من A1 إلى C2' : 'برمجة، تصميم، قرآن، موسيقى وأكثر',
                       style: const TextStyle(
-                          color: Colors.white, fontSize: 13, shadows: [Shadow(color: Colors.black, blurRadius: 8)])),
+                          color: Colors.white,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                          shadows: LanguageArt.textShadows)),
                 ]),
           ),
         ]),
@@ -264,7 +268,8 @@ class _LanguagesAcademiesScreenState extends State<LanguagesAcademiesScreen> {
                 if (_institutions.isNotEmpty) ...[
                   const SizedBox(height: 12),
                   Text(_track == 'languages' ? 'مدارس اللغات' : 'الأكاديميات',
-                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                      style: const TextStyle(
+                          color: Colors.white, fontWeight: FontWeight.w800, fontSize: 15, shadows: LanguageArt.textShadows)),
                   const SizedBox(height: 6),
                   SizedBox(
                     height: 118,

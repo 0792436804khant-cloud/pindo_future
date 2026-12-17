@@ -179,7 +179,10 @@ class _InstitutionPublicScreenState extends State<InstitutionPublicScreen> {
           if (p.coverUrl != null)
             Image.network(p.coverUrl!, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox())
           else
-            ArtBackdrop(images: LanguageArt.forTrack(p.isLanguageSchool), languages: p.isLanguageSchool, dim: 0.25),
+            ArtBackdrop(
+                images: LanguageArt.section('public', languages: p.isLanguageSchool),
+                languages: p.isLanguageSchool,
+                dim: 0.2),
           const DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(
@@ -229,14 +232,24 @@ class _InstitutionPublicScreenState extends State<InstitutionPublicScreen> {
                   Text(p.name,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800)),
+                      style: const TextStyle(
+                          color: Colors.white, fontSize: 22, fontWeight: FontWeight.w900, shadows: LanguageArt.textShadows)),
                   if ((p.headline ?? '').isNotEmpty)
-                    Text(p.headline!, style: const TextStyle(color: Colors.white70, fontSize: 12.5)),
+                    Text(p.headline!,
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            shadows: LanguageArt.textShadows)),
                   if (hasStories)
                     const Padding(
                       padding: EdgeInsets.only(top: 4),
                       child: Text('اضغط على الشعار لمشاهدة القصص',
-                          style: TextStyle(color: Color(0xFFF59E0B), fontSize: 11)),
+                          style: TextStyle(
+                              color: Color(0xFFFBBF24),
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              shadows: LanguageArt.textShadows)),
                     ),
                 ]),
               ),

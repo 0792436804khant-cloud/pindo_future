@@ -5,9 +5,10 @@ class InstitutionUi {
   static const bg = Color(0xFF070B14);
 
   /// Slightly see-through so the animated backdrop shows behind the cards.
-  static const card = Color(0xDB111827);
+  static const card = Color(0xE8111827);
   static const accent = Color(0xFF2DD4BF);
-  static const muted = TextStyle(color: Colors.white60, fontSize: 12, height: 1.5);
+  static const muted =
+      TextStyle(color: Colors.white70, fontSize: 12, height: 1.5, shadows: [Shadow(color: Colors.black, blurRadius: 6)]);
 
   static Color statusColor(String status) => switch (status) {
         'approved' || 'active' => const Color(0xFF22C55E),
