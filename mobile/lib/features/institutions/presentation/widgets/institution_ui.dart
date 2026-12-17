@@ -36,37 +36,8 @@ class InstitutionUi {
       );
 
   /// Asks for a written reason (reject, suspend). Returns null when cancelled.
-  static Future<String?> askReason(BuildContext context, {required String title, String hint = 'السبب'}) async {
-    final controller = TextEditingController();
-    final result = await showDialog<String>(
-      context: context,
-      builder: (ctx) => Directionality(
-        textDirection: TextDirection.rtl,
-        child: AlertDialog(
-          title: Text(title),
-          content: TextField(
-            key: const Key('reason_field'),
-            controller: controller,
-            maxLines: 3,
-            decoration: InputDecoration(hintText: hint),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
-            FilledButton(
-              key: const Key('reason_confirm'),
-              onPressed: () {
-                final text = controller.text.trim();
-                if (text.length < 5) return;
-                Navigator.pop(ctx, text);
-              },
-              child: const Text('تأكيد'),
-            ),
-          ],
-        ),
-      ),
-    );
-    controller.dispose();
-    return result;
+  static Future<String?> askReason(BuildContext context, {required String title, String hint = 'السبب'}) {
+    return showDialog<String>(context: context, builder: (_) => _ReasonDialog(title: title, hint: hint));
   }
 
   static Future<bool> confirm(BuildContext context, String title, String body) async {
@@ -85,5 +56,61 @@ class InstitutionUi {
       ),
     );
     return ok == true;
+  }
+}
+
+/// Owns its text controller so it lives until the dialog's closing animation ends.
+class _ReasonDialog extends StatefulWidget {
+  final String title;
+  final String hint;
+
+  const _ReasonDialog({required this.title, required this.hint});
+
+  @override
+  State<_ReasonDialog> createState() => _ReasonDialogState();
+}
+
+class _ReasonDialogState extends State<_ReasonDialog> {
+  final _controller = TextEditingController();
+  bool _tooShort = false;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: AlertDialog(
+        title: Text(widget.title),
+        content: TextField(
+          key: const Key('reason_field'),
+          controller: _controller,
+          maxLines: 3,
+          decoration: InputDecoration(
+            hintText: widget.hint,
+            errorText: _tooShort ? 'اكتب 5 أحرف على الأقل' : null,
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
+          FilledButton(
+            key: const Key('reason_confirm'),
+            onPressed: () {
+              final text = _controller.text.trim();
+              if (text.length < 5) {
+                setState(() => _tooShort = true);
+                return;
+              }
+              Navigator.pop(context, text);
+            },
+            child: const Text('تأكيد'),
+          ),
+        ],
+      ),
+    );
   }
 }
