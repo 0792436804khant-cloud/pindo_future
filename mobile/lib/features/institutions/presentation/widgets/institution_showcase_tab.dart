@@ -14,6 +14,7 @@ import '../../domain/institution_entities.dart';
 import 'art_backdrop.dart';
 import 'institution_profile_form.dart';
 import 'institution_ui.dart';
+import 'result_photos.dart';
 
 /// «واجهتي»: what students see of the school or academy — cover, logo, 24-hour stories,
 /// students' results, a gallery of photos and files, and the profile details. Everything is
@@ -181,13 +182,14 @@ class _InstitutionShowcaseTabState extends State<InstitutionShowcaseTab> {
   // ---------------------------------------------------------------- results and gallery
 
   Future<void> _addResult() async {
-    final fields = await showDialog<Map<String, dynamic>>(
+    final result = await showDialog<_ResultInput>(
       context: context,
       builder: (_) => _ResultDialog(languages: widget.profile.isLanguageSchool),
     );
-    if (fields == null) return;
+    if (result == null) return;
+    if (result.photos.isNotEmpty) _toast('جارٍ رفع الصور...');
     try {
-      final saved = await _api.addItem('student_result', fields);
+      final saved = await _api.addItem('student_result', result.fields, photos: result.photos);
       if (mounted) setState(() => _results.insert(0, saved));
       _toast('أُضيفت النتيجة إلى واجهتك.');
     } catch (e) {
@@ -312,13 +314,13 @@ class _InstitutionShowcaseTabState extends State<InstitutionShowcaseTab> {
               ),
             ),
             child: Stack(fit: StackFit.expand, children: [
+              // The profile shows only what the school uploads: its cover, or a plain color until then.
               if (p.coverUrl != null)
                 Image.network(p.coverUrl!, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox())
               else
-                ArtBackdrop(
-                  images: LanguageArt.section('showcase', languages: p.isLanguageSchool),
-                  languages: p.isLanguageSchool,
-                  dim: 0.25,
+                const Center(
+                  child: Text('أضف صورة غلاف لمؤسستك',
+                      style: TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w600)),
                 ),
               Positioned(
                 top: 10,
@@ -523,8 +525,7 @@ class _InstitutionShowcaseTabState extends State<InstitutionShowcaseTab> {
   Widget _emptyArt(String text) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 8),
         child: Row(children: [
-          Image.asset(LanguageArt.lineart,
-              height: 64, errorBuilder: (_, __, ___) => const SizedBox(width: 64)),
+          const Icon(Icons.add_photo_alternate_outlined, color: Colors.white38, size: 30),
           const SizedBox(width: 12),
           Expanded(child: Text(text, style: InstitutionUi.muted)),
         ]),
@@ -557,6 +558,11 @@ class _InstitutionShowcaseTabState extends State<InstitutionShowcaseTab> {
             Text(r['exam']?.toString() ?? '', style: InstitutionUi.muted),
             if ((r['testimonial'] ?? '').toString().isNotEmpty)
               Text('« ${r['testimonial']} »', style: const TextStyle(color: Colors.white70, fontSize: 12, height: 1.5)),
+            if (ResultPhotos.of(r).isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: ResultPhotos(urls: ResultPhotos.of(r)),
+              ),
           ]),
         ),
         if (grade.isNotEmpty)
@@ -618,6 +624,13 @@ class _InstitutionShowcaseTabState extends State<InstitutionShowcaseTab> {
 }
 
 /// A student's result: name, exam or certificate, level/mark, and a short testimonial.
+/// What the result dialog returns: the text fields and the chosen photos.
+class _ResultInput {
+  final Map<String, dynamic> fields;
+  final List<({Uint8List bytes, String filename})> photos;
+  const _ResultInput(this.fields, this.photos);
+}
+
 class _ResultDialog extends StatefulWidget {
   final bool languages;
   const _ResultDialog({required this.languages});
@@ -631,6 +644,24 @@ class _ResultDialogState extends State<_ResultDialog> {
   final _exam = TextEditingController();
   final _grade = TextEditingController();
   final _testimonial = TextEditingController();
+  final List<({Uint8List bytes, String filename})> _photos = [];
+  static const _maxPhotos = 6;
+
+  Future<void> _pickPhotos() async {
+    final picked = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['jpg', 'jpeg', 'png', 'webp'],
+      allowMultiple: true,
+      withData: true,
+    );
+    if (picked == null) return;
+    setState(() {
+      for (final f in picked.files) {
+        if (_photos.length >= _maxPhotos) break;
+        if (f.bytes != null) _photos.add((bytes: f.bytes!, filename: f.name));
+      }
+    });
+  }
 
   @override
   void dispose() {
@@ -679,6 +710,49 @@ class _ResultDialogState extends State<_ResultDialog> {
             ),
             const SizedBox(height: 10),
             TextField(controller: _testimonial, style: style, maxLines: 3, decoration: _dec('كلمة الطالب (اختياري)')),
+            const SizedBox(height: 12),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Text('صور الشهادة أو الحفل (${_photos.length}/$_maxPhotos)',
+                  style: const TextStyle(color: Colors.white70, fontSize: 12.5)),
+            ),
+            const SizedBox(height: 6),
+            Wrap(spacing: 6, runSpacing: 6, children: [
+              for (var i = 0; i < _photos.length; i++)
+                Stack(clipBehavior: Clip.none, children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: Image.memory(_photos[i].bytes, width: 64, height: 64, fit: BoxFit.cover),
+                  ),
+                  Positioned(
+                    top: -6,
+                    left: -6,
+                    child: InkWell(
+                      key: Key('result_photo_remove_$i'),
+                      onTap: () => setState(() => _photos.removeAt(i)),
+                      child: const CircleAvatar(
+                          radius: 10,
+                          backgroundColor: Colors.redAccent,
+                          child: Icon(Icons.close, size: 12, color: Colors.white)),
+                    ),
+                  ),
+                ]),
+              if (_photos.length < _maxPhotos)
+                InkWell(
+                  key: const Key('result_add_photos'),
+                  onTap: _pickPhotos,
+                  borderRadius: BorderRadius.circular(8),
+                  child: Container(
+                    width: 64,
+                    height: 64,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: Colors.white24),
+                    ),
+                    child: const Icon(Icons.add_photo_alternate_outlined, color: Colors.white54),
+                  ),
+                ),
+            ]),
           ]),
         ),
         actions: [
@@ -687,12 +761,12 @@ class _ResultDialogState extends State<_ResultDialog> {
             key: const Key('result_save'),
             onPressed: () {
               if (_name.text.trim().isEmpty || _exam.text.trim().isEmpty) return;
-              Navigator.of(context).pop(<String, dynamic>{
+              Navigator.of(context).pop(_ResultInput(<String, dynamic>{
                 'student_name': _name.text.trim(),
                 'exam': _exam.text.trim(),
                 if (_grade.text.trim().isNotEmpty) 'grade_label': _grade.text.trim(),
                 if (_testimonial.text.trim().isNotEmpty) 'testimonial': _testimonial.text.trim(),
-              });
+              }, List.of(_photos)));
             },
             child: const Text('إضافة'),
           ),

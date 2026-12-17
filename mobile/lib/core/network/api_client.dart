@@ -266,6 +266,36 @@ class ApiClient {
     }
   }
 
+  /// Sends several files in one multipart request (for example `photos[]`), with text fields.
+  Future<dynamic> postMultipartFiles(
+    String endpoint, {
+    required List<({String field, List<int> bytes, String filename})> files,
+    Map<String, String>? fields,
+    String? token,
+    Duration timeout = const Duration(minutes: 5),
+  }) async {
+    final uri = Uri.parse('$baseUrl$endpoint');
+    try {
+      final request = http.MultipartRequest('POST', uri);
+      request.headers['Accept'] = 'application/json';
+      if (token != null && token.isNotEmpty) {
+        request.headers['Authorization'] = 'Bearer $token';
+      }
+      if (fields != null) request.fields.addAll(fields);
+      for (final f in files) {
+        request.files.add(http.MultipartFile.fromBytes(f.field, f.bytes, filename: f.filename));
+      }
+      final streamed = await client.send(request).timeout(timeout);
+      final response = await http.Response.fromStream(streamed);
+      return _handleResponse(response, uri);
+    } on TimeoutException {
+      throw const NetworkException(message: 'انتهت مهلة رفع الصور، يرجى المحاولة مرة أخرى.');
+    } catch (e) {
+      if (e is ServerException || e is NetworkException) rethrow;
+      throw NetworkException(message: 'تعذر الاتصال بالخادم أثناء رفع الصور ($e)');
+    }
+  }
+
   /// Opens a chunked upload. The app names its chunk size and the server answers with the size
   /// and count it will expect, so both sides always agree on how many parts "complete" waits for.
   Future<({String uploadId, int chunkSize, int totalChunks})> _initChunkedUpload({
