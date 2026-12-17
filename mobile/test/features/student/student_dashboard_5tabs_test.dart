@@ -121,8 +121,8 @@ void main() {
       expect(find.text('حسابي'), findsOneWidget);
 
       // Verify Pillar 3 on Tab 0 (Home):
-      // - Teacher Stories Tray
-      expect(find.textContaining('قصص ومستجدات الأساتذة'), findsOneWidget);
+      // - Teacher Stories Tray: real stories only, hidden while there are none (no server here)
+      expect(find.byKey(const Key('student_stories_tray')), findsNothing);
       // - Quick Live Join Bar
       expect(find.textContaining('الانضمام السريع لحصة تفاعلية مباشرة'), findsOneWidget);
       // - Smart Teacher Search Bar
