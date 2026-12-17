@@ -25,6 +25,18 @@ class InstitutionCohortsController extends Controller
         return response()->json(['status' => 'success', 'data' => $this->cohorts->list($institution)]);
     }
 
+    /** One cohort with its students, the teacher's sessions (attendance, recordings) and its money. */
+    public function show(Request $request, int $cohortId): JsonResponse
+    {
+        $institution = $request->user()->ownedInstitution;
+        Gate::authorize('manageCohorts', $institution);
+
+        return response()->json([
+            'status' => 'success',
+            'data' => $this->cohorts->detail($institution, StudyCohort::findOrFail($cohortId)),
+        ]);
+    }
+
     public function store(StoreInstitutionCohortRequest $request): JsonResponse
     {
         $cohort = $this->cohorts->create($request->user()->ownedInstitution, $request->validated());

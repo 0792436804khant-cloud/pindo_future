@@ -177,7 +177,8 @@ class ProfileShowcaseService
 
     // ------------------------------------------------------------------ items
 
-    public function addItem(ProfileOwner $owner, string $kind, array $data, ?UploadedFile $file): ProfileItem
+    /** @param  UploadedFile[]  $photos  extra photos of the entry (student results only) */
+    public function addItem(ProfileOwner $owner, string $kind, array $data, ?UploadedFile $file, array $photos = []): ProfileItem
     {
         if (! array_key_exists($kind, self::KIND_FIELDS)) {
             throw new ProfileException('نوع غير معروف.');
@@ -190,13 +191,22 @@ class ProfileShowcaseService
             throw new ProfileException('اختر الصورة أو الملف.');
         }
 
+        if ($photos !== [] && $kind !== ProfileItem::KIND_STUDENT_RESULT) {
+            throw new ProfileException('الصور المتعددة متاحة لنتائج الطلاب فقط.');
+        }
+        if (count($photos) > ProfileItem::MAX_PHOTOS) {
+            throw new ProfileException('يمكن إضافة ' . ProfileItem::MAX_PHOTOS . ' صور على الأكثر.');
+        }
+
         $path = $file ? $this->store($owner, $kind, $file) : null;
+        $photoPaths = array_map(fn (UploadedFile $photo) => $this->store($owner, $kind, $photo), $photos);
 
         return ProfileItem::create($owner->attributes() + [
             'kind' => $kind,
             'data' => array_intersect_key($data, array_flip(self::KIND_FIELDS[$kind])),
             'media_path' => $path,
             'file_name' => $file ? Str::limit($file->getClientOriginalName(), 250, '') : null,
+            'photo_paths' => $photoPaths ?: null,
             'position' => $count,
         ]);
     }
@@ -208,6 +218,9 @@ class ProfileShowcaseService
             throw new ProfileException('لم نجد هذا العنصر.', 404);
         }
         $this->deleteFile($item->media_path);
+        foreach ($item->photo_paths ?? [] as $photo) {
+            $this->deleteFile($photo);
+        }
         $item->delete();
     }
 
@@ -333,6 +346,7 @@ class ProfileShowcaseService
         return ['id' => $item->id, 'kind' => $item->kind] + ($item->data ?? []) + [
             'media_url' => $item->media_path ? $this->url($item->media_path) : null,
             'file_name' => $item->file_name,
+            'photos' => array_map(fn (string $path) => $this->url($path), $item->photo_paths ?? []),
         ];
     }
 

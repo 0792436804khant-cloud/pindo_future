@@ -295,6 +295,28 @@ class _TeacherGroupsTabState extends State<TeacherGroupsTab> {
             ],
           ),
 
+          if (cohort.belongsToInstitution) ...[
+            const SizedBox(height: 10),
+            Container(
+              key: Key('cohort_institution_${cohort.id}'),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: const Color(0xFF2DD4BF).withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(children: [
+                const Icon(Icons.apartment_rounded, color: Color(0xFF2DD4BF), size: 16),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'فوج «${cohort.institutionName ?? 'مؤسسة'}» • مداخيله تُدفع للمؤسسة',
+                    style: const TextStyle(color: Color(0xFF99F6E4), fontSize: 12),
+                  ),
+                ),
+              ]),
+            ),
+          ],
+
           const SizedBox(height: 12),
 
           // Details row

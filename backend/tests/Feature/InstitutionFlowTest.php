@@ -348,6 +348,65 @@ class InstitutionFlowTest extends TestCase
         $this->assertEqualsWithDelta(2000 * 0.85, (float) TeacherEarning::where('teacher_id', $teacher->id)->sum('net_amount'), 0.01);
     }
 
+    public function test_the_teacher_sees_the_school_cohorts_income_apart_from_their_own(): void
+    {
+        [$owner, $school, $teacher] = $this->approvedSchool();
+        $cohort = $this->schoolCohort($school, $teacher);
+        $own = StudyCohort::create(['teacher_id' => $teacher->id, 'name' => 'Own', 'subject' => 'Maths', 'academic_level' => '3AS', 'is_active' => true, 'monthly_price' => 2000, 'included_sessions_count' => 4]);
+        $student = $this->user('kid@example.com', Role::STUDENT);
+        foreach ([[$cohort, 'ORD-1'], [$own, 'ORD-2']] as [$c, $n]) {
+            app(ReceiptReviewService::class)->approve(Order::create([
+                'order_number' => $n, 'user_id' => $student->id, 'cohort_id' => $c->id, 'package_type' => 'live',
+                'amount' => $c->monthly_price, 'currency' => 'DZD', 'status' => 'pending', 'payment_method' => 'baridimob',
+            ]), $this->admin);
+        }
+        \Illuminate\Support\Facades\Cache::flush();
+
+        $data = $this->as($teacher)->getJson('/api/v1/teacher/dashboard')->assertOk()->json('data');
+
+        // The teacher's own earnings hold only their own cohort.
+        $this->assertEqualsWithDelta(2000 * 0.85, (float) $data['stats']['total_earnings'], 0.01);
+        // The school's cohort shows under the school, with the school's name on the cohort.
+        $this->assertCount(1, $data['institution_income']);
+        $this->assertSame('Lingua', $data['institution_income'][0]['institution_name']);
+        $this->assertEqualsWithDelta(3000, (float) $data['institution_income'][0]['gross_amount'], 0.01);
+        $schoolCohort = collect($data['cohorts'])->firstWhere('id', $cohort->id);
+        $this->assertSame('Lingua', $schoolCohort['institution_name']);
+        $this->assertNull(collect($data['cohorts'])->firstWhere('id', $own->id)['institution_name']);
+    }
+
+    public function test_the_school_follows_a_cohorts_students_sessions_and_money(): void
+    {
+        [$owner, $school, $teacher] = $this->approvedSchool();
+        $cohort = $this->schoolCohort($school, $teacher);
+        $student = $this->user('kid@example.com', Role::STUDENT);
+        app(ReceiptReviewService::class)->approve(Order::create([
+            'order_number' => 'ORD-9', 'user_id' => $student->id, 'cohort_id' => $cohort->id, 'package_type' => 'live',
+            'amount' => 3000, 'currency' => 'DZD', 'status' => 'pending', 'payment_method' => 'baridimob',
+        ]), $this->admin);
+        $session = \App\Models\ClassroomSession::create([
+            'user_id' => $teacher->id, 'cohort_id' => $cohort->id, 'title' => 'Lesson 1', 'status' => 'ended',
+            'scheduled_at' => now()->subDay(), 'started_at' => now()->subDay(), 'ended_at' => now()->subDay()->addHour(),
+        ]);
+        \App\Models\ClassroomAttendance::create(['session_id' => $session->session_id, 'user_id' => $student->id, 'role' => 'student', 'joined_at' => now()->subDay()]);
+        \App\Models\ClassroomAttendance::create(['session_id' => $session->session_id, 'user_id' => $teacher->id, 'role' => 'teacher', 'joined_at' => now()->subDay()]);
+
+        $this->as($owner)->getJson("/api/v1/institution/cohorts/{$cohort->id}")->assertOk()
+            ->assertJsonPath('data.teacher.name', $teacher->name)
+            ->assertJsonCount(1, 'data.students')
+            ->assertJsonPath('data.students.0.name', $student->name)
+            ->assertJsonPath('data.sessions.0.title', 'Lesson 1')
+            ->assertJsonPath('data.sessions.0.attended_students', 1)
+            ->assertJsonPath('data.money.gross_amount', 3000);
+
+        // Another school, a teacher and a student cannot read it.
+        $rival = $this->user('rival@example.com', Role::INSTITUTION);
+        Institution::create(['owner_id' => $rival->id, 'type' => 'academy', 'name' => 'Rival', 'status' => 'approved']);
+        $this->as($rival)->getJson("/api/v1/institution/cohorts/{$cohort->id}")->assertNotFound();
+        $this->as($teacher)->getJson("/api/v1/institution/cohorts/{$cohort->id}")->assertForbidden();
+        $this->as($student)->getJson("/api/v1/institution/cohorts/{$cohort->id}")->assertForbidden();
+    }
+
     public function test_a_suspended_institution_cannot_withdraw_and_its_cohorts_disappear(): void
     {
         [$owner, $school, $teacher] = $this->approvedSchool();

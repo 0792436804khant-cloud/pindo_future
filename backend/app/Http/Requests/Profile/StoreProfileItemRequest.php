@@ -38,6 +38,8 @@ class StoreProfileItemRequest extends ProfileRequest
                 'wilaya' => ['nullable', 'string', 'max:80'],
                 'school' => ['nullable', 'string', 'max:120'],
                 'testimonial' => ['nullable', 'string', 'max:600'],
+                'photos' => ['nullable', 'array', 'max:' . ProfileItem::MAX_PHOTOS],
+                'photos.*' => ['file', 'mimes:jpg,jpeg,png,webp', 'max:8192'],
             ],
             ProfileItem::KIND_COHORT_SCHEDULE => [
                 'cohort_name' => ['required', 'string', 'max:120'],
@@ -58,7 +60,7 @@ class StoreProfileItemRequest extends ProfileRequest
         };
 
         return ['kind' => ['required', 'string', Rule::in(ProfileItem::KINDS)]] + $byKind
-            + ['media' => ['prohibited']];
+            + ['media' => ['prohibited'], 'photos' => ['prohibited']];
     }
 
     public function messages(): array
@@ -71,6 +73,10 @@ class StoreProfileItemRequest extends ProfileRequest
             'media.required' => 'اختر الصورة أو الملف.',
             'media.mimes' => 'الملف يجب أن يكون صورة أو PDF.',
             'media.max' => 'حجم الملف يجب ألا يتجاوز 10 ميغا.',
+            'photos.max' => 'يمكن إضافة ' . ProfileItem::MAX_PHOTOS . ' صور على الأكثر.',
+            'photos.*.mimes' => 'الصور يجب أن تكون JPG أو PNG أو WEBP.',
+            'photos.*.max' => 'حجم الصورة يجب ألا يتجاوز 8 ميغا.',
+            'photos.prohibited' => 'الصور المتعددة متاحة لنتائج الطلاب فقط.',
         ];
     }
 }

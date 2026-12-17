@@ -12,6 +12,10 @@ class TeacherDashboardModel {
   final List<TeacherTransactionItem> recentTransactions;
   final List<TeacherPayoutRequestItem> payoutRequests;
 
+  /// Money of the institutions' cohorts this teacher teaches: paid to each institution, which pays
+  /// its teachers. Shown apart, never part of the teacher's own earnings.
+  final List<TeacherInstitutionIncome> institutionIncome;
+
   const TeacherDashboardModel({
     required this.teacherProfile,
     required this.stats,
@@ -21,6 +25,7 @@ class TeacherDashboardModel {
     required this.cohorts,
     required this.recentTransactions,
     this.payoutRequests = const [],
+    this.institutionIncome = const [],
   });
 
   TeacherDashboardModel copyWith({
@@ -32,6 +37,7 @@ class TeacherDashboardModel {
     List<TeacherCohortItem>? cohorts,
     List<TeacherTransactionItem>? recentTransactions,
     List<TeacherPayoutRequestItem>? payoutRequests,
+    List<TeacherInstitutionIncome>? institutionIncome,
   }) {
     return TeacherDashboardModel(
       teacherProfile: teacherProfile ?? this.teacherProfile,
@@ -42,6 +48,7 @@ class TeacherDashboardModel {
       cohorts: cohorts ?? this.cohorts,
       recentTransactions: recentTransactions ?? this.recentTransactions,
       payoutRequests: payoutRequests ?? this.payoutRequests,
+      institutionIncome: institutionIncome ?? this.institutionIncome,
     );
   }
 
@@ -93,6 +100,10 @@ class TeacherDashboardModel {
       payoutRequests: (data['payout_requests'] as List<dynamic>? ?? [])
           .whereType<Map<String, dynamic>>()
           .map((e) => TeacherPayoutRequestItem.fromJson(e))
+          .toList(),
+      institutionIncome: (data['institution_income'] as List<dynamic>? ?? [])
+          .whereType<Map<String, dynamic>>()
+          .map(TeacherInstitutionIncome.fromJson)
           .toList(),
     );
   }
@@ -1084,6 +1095,12 @@ class TeacherCohortItem {
   final bool extraSessionsIsPaid;
   final double extraSessionPriceDzd;
 
+  /// Set when the cohort belongs to an institution (its money goes to the institution).
+  final int? institutionId;
+  final String? institutionName;
+
+  bool get belongsToInstitution => institutionId != null;
+
   const TeacherCohortItem({
     required this.id,
     required this.cohortCode,
@@ -1103,6 +1120,8 @@ class TeacherCohortItem {
     this.extraSessionsCount = 0,
     this.extraSessionsIsPaid = false,
     this.extraSessionPriceDzd = 0.0,
+    this.institutionId,
+    this.institutionName,
   })  : liveSessionsPrice = liveSessionsPrice ?? monthlyPrice,
         bundlePrice = bundlePrice ?? monthlyPrice;
 
@@ -1131,6 +1150,40 @@ class TeacherCohortItem {
       extraSessionsCount: json['extra_sessions_count'] is num ? (json['extra_sessions_count'] as num).toInt() : 0,
       extraSessionsIsPaid: json['extra_sessions_is_paid'] == true || json['extra_sessions_is_paid'] == 1,
       extraSessionPriceDzd: json['extra_session_price_dzd'] is num ? (json['extra_session_price_dzd'] as num).toDouble() : 0.0,
+      institutionId: json['institution_id'] is num ? (json['institution_id'] as num).toInt() : null,
+      institutionName: json['institution_name']?.toString(),
+    );
+  }
+}
+
+/// What one institution's cohorts taught by this teacher brought in (paid to the institution).
+@immutable
+class TeacherInstitutionIncome {
+  final int institutionId;
+  final String institutionName;
+  final int cohortsCount;
+  final double grossAmount;
+  final double netAmount;
+  final int paymentsCount;
+
+  const TeacherInstitutionIncome({
+    required this.institutionId,
+    required this.institutionName,
+    required this.cohortsCount,
+    required this.grossAmount,
+    required this.netAmount,
+    required this.paymentsCount,
+  });
+
+  factory TeacherInstitutionIncome.fromJson(Map<String, dynamic> json) {
+    double n(Object? v) => v is num ? v.toDouble() : double.tryParse('$v') ?? 0;
+    return TeacherInstitutionIncome(
+      institutionId: n(json['institution_id']).toInt(),
+      institutionName: json['institution_name']?.toString() ?? 'مؤسسة',
+      cohortsCount: n(json['cohorts_count']).toInt(),
+      grossAmount: n(json['gross_amount']),
+      netAmount: n(json['net_amount']),
+      paymentsCount: n(json['payments_count']).toInt(),
     );
   }
 }

@@ -10,6 +10,7 @@ import '../../data/institution_remote_datasource.dart';
 import '../../domain/institution_entities.dart';
 import '../widgets/art_backdrop.dart';
 import '../widgets/institution_ui.dart';
+import '../widgets/result_photos.dart';
 
 /// What a student sees of a language school or academy: cover, logo with its 24-hour stories,
 /// headline and description, students' results, gallery, teachers and open cohorts.
@@ -177,12 +178,7 @@ class _InstitutionPublicScreenState extends State<InstitutionPublicScreen> {
             ),
           ),
           if (p.coverUrl != null)
-            Image.network(p.coverUrl!, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox())
-          else
-            ArtBackdrop(
-                images: LanguageArt.section('public', languages: p.isLanguageSchool),
-                languages: p.isLanguageSchool,
-                dim: 0.2),
+            Image.network(p.coverUrl!, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox()),
           const DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(
@@ -341,6 +337,8 @@ class _InstitutionPublicScreenState extends State<InstitutionPublicScreen> {
             Text(r['exam']?.toString() ?? '', style: InstitutionUi.muted),
             if ((r['testimonial'] ?? '').toString().isNotEmpty)
               Text('« ${r['testimonial']} »', style: const TextStyle(color: Colors.white70, fontSize: 12, height: 1.5)),
+            if (ResultPhotos.of(r).isNotEmpty)
+              Padding(padding: const EdgeInsets.only(top: 8), child: ResultPhotos(urls: ResultPhotos.of(r))),
           ]),
         ),
         if (grade.isNotEmpty)

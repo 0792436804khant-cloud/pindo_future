@@ -258,6 +258,8 @@ Route::middleware(['auth:sanctum', 'institution'])->prefix('institution')->group
 
     Route::get('/cohorts', [\App\Http\Controllers\Api\Institution\InstitutionCohortsController::class, 'index'])->name('api.v1.institution.cohorts.index');
     Route::post('/cohorts', [\App\Http\Controllers\Api\Institution\InstitutionCohortsController::class, 'store'])->name('api.v1.institution.cohorts.store');
+    Route::get('/cohorts/{cohortId}', [\App\Http\Controllers\Api\Institution\InstitutionCohortsController::class, 'show'])
+        ->whereNumber('cohortId')->name('api.v1.institution.cohorts.show');
     Route::patch('/cohorts/{cohortId}', [\App\Http\Controllers\Api\Institution\InstitutionCohortsController::class, 'update'])
         ->whereNumber('cohortId')->name('api.v1.institution.cohorts.update');
     Route::get('/cohorts/{cohortId}/speaking-report', [\App\Http\Controllers\Api\Institution\InstitutionCohortsController::class, 'speakingReport'])

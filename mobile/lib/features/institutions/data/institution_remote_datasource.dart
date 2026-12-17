@@ -78,6 +78,12 @@ class InstitutionRemoteDataSource {
     return _list(_map(res)['data']).map(InstitutionCohortEntry.fromJson).toList();
   }
 
+  /// One cohort with its students, the teacher's sessions (attendance, recordings) and its money.
+  Future<Map<String, dynamic>> fetchCohortDetail(int cohortId) async {
+    final res = await apiClient.get('/institution/cohorts/$cohortId', token: await tokenProvider());
+    return _map(_map(res)['data']);
+  }
+
   Future<InstitutionCohortEntry> createCohort(Map<String, dynamic> body) async {
     final res = await apiClient.post('/institution/cohorts', body: body, token: await tokenProvider());
     return InstitutionCohortEntry.fromJson(_map(_map(res)['data']));

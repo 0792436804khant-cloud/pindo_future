@@ -130,16 +130,19 @@ class _InstitutionDashboardScreenState extends State<InstitutionDashboardScreen>
       child: Stack(children: [
         Positioned.fill(
           // Each section has its own pictures; switching sections crossfades them.
+          // The profile section («واجهتي») stays plain: only the school's own pictures show there.
           child: AnimatedSwitcher(
             duration: const Duration(milliseconds: 900),
-            child: ArtBackdrop(
-              key: ValueKey('institution_backdrop_${_sectionArt[_index]}'),
-              images: LanguageArt.section(_sectionArt[_index], languages: p?.isLanguageSchool ?? true),
-              languages: p?.isLanguageSchool ?? true,
-              dim: 0.74,
-              bubbleOpacity: 0.4,
-              slide: const Duration(seconds: 9),
-            ),
+            child: _index == 4
+                ? const ColoredBox(key: ValueKey('institution_backdrop_plain'), color: InstitutionUi.bg)
+                : ArtBackdrop(
+                    key: ValueKey('institution_backdrop_${_sectionArt[_index]}'),
+                    images: LanguageArt.section(_sectionArt[_index], languages: p?.isLanguageSchool ?? true),
+                    languages: p?.isLanguageSchool ?? true,
+                    dim: 0.74,
+                    bubbleOpacity: 0.4,
+                    slide: const Duration(seconds: 9),
+                  ),
           ),
         ),
         Scaffold(
@@ -322,13 +325,12 @@ class _InstitutionDashboardScreenState extends State<InstitutionDashboardScreen>
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
                   Text(greeting,
-                      style:
-                          const TextStyle(
-                              color: Colors.white,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              letterSpacing: 0.3,
-                              shadows: LanguageArt.textShadows)),
+                      style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 0.3,
+                          shadows: LanguageArt.textShadows)),
                   const SizedBox(height: 4),
                   ShimmerText(
                     p.name,

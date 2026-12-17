@@ -85,10 +85,29 @@ class ProfileShowcaseApi {
   }
 
   /// kind: workplace, student_result, cohort_schedule or gallery (gallery needs a file).
-  Future<Map<String, dynamic>> addItem(String kind, Map<String, dynamic> fields, {Uint8List? media, String? filename}) async {
+  /// Adds an entry. [photos] are several pictures of one student's result (at most 6).
+  Future<Map<String, dynamic>> addItem(
+    String kind,
+    Map<String, dynamic> fields, {
+    Uint8List? media,
+    String? filename,
+    List<({Uint8List bytes, String filename})> photos = const [],
+  }) async {
     final token = await tokenProvider();
     final dynamic res;
-    if (media != null && media.isNotEmpty) {
+    if (photos.isNotEmpty) {
+      res = await apiClient.postMultipartFiles(
+        '/profile/items',
+        files: [for (final p in photos) (field: 'photos[]', bytes: p.bytes, filename: p.filename)],
+        fields: {
+          'kind': kind,
+          for (final e in fields.entries)
+            if (e.value != null) e.key: e.value is bool ? ((e.value as bool) ? '1' : '0') : e.value.toString(),
+        },
+        token: token,
+        timeout: const Duration(minutes: 3),
+      );
+    } else if (media != null && media.isNotEmpty) {
       res = await apiClient.postMultipartBytes(
         '/profile/items',
         fileField: 'media',
