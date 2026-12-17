@@ -67,6 +67,16 @@ class InstitutionProfile {
   final bool hasIdDocument;
   final String? idDocumentUrl;
   final InstitutionStats stats;
+  final String? logoUrl;
+  final String? coverUrl;
+  final String? headline;
+  final int? yearsOfExperience;
+  final String? address;
+  final String? websiteUrl;
+  final String? facebookUrl;
+  final String? instagramUrl;
+  final String? youtubeUrl;
+  final String? telegramUrl;
 
   const InstitutionProfile({
     required this.id,
@@ -85,7 +95,50 @@ class InstitutionProfile {
     this.hasIdDocument = false,
     this.idDocumentUrl,
     this.stats = const InstitutionStats(),
+    this.logoUrl,
+    this.coverUrl,
+    this.headline,
+    this.yearsOfExperience,
+    this.address,
+    this.websiteUrl,
+    this.facebookUrl,
+    this.instagramUrl,
+    this.youtubeUrl,
+    this.telegramUrl,
   });
+
+  /// Same institution with a new logo or cover (after an upload).
+  InstitutionProfile withImages({String? logoUrl, String? coverUrl, bool clearLogo = false}) => InstitutionProfile(
+        id: id,
+        slug: slug,
+        type: type,
+        typeLabel: typeLabel,
+        track: track,
+        name: name,
+        description: description,
+        wilaya: wilaya,
+        city: city,
+        phone: phone,
+        status: status,
+        statusLabel: statusLabel,
+        reviewNote: reviewNote,
+        hasIdDocument: hasIdDocument,
+        idDocumentUrl: idDocumentUrl,
+        stats: stats,
+        logoUrl: clearLogo ? null : (logoUrl ?? this.logoUrl),
+        coverUrl: coverUrl ?? this.coverUrl,
+        headline: headline,
+        yearsOfExperience: yearsOfExperience,
+        address: address,
+        websiteUrl: websiteUrl,
+        facebookUrl: facebookUrl,
+        instagramUrl: instagramUrl,
+        youtubeUrl: youtubeUrl,
+        telegramUrl: telegramUrl,
+      );
+
+  /// How far the owner is in setting up the institution (for the steps guide).
+  bool get hasShowcase => logoUrl != null && (description ?? '').isNotEmpty;
 
   bool get isApproved => status == InstitutionStatus.approved;
   bool get isPending => status == InstitutionStatus.pending;
@@ -113,6 +166,16 @@ class InstitutionProfile {
         hasIdDocument: json['has_id_document'] == true,
         idDocumentUrl: _str(json['id_document_url']),
         stats: InstitutionStats.fromJson(_map(json['stats'])),
+        logoUrl: _str(json['logo_url']),
+        coverUrl: _str(json['cover_url']),
+        headline: _str(json['headline']),
+        yearsOfExperience: _intOrNull(json['years_of_experience']),
+        address: _str(json['address']),
+        websiteUrl: _str(json['website_url']),
+        facebookUrl: _str(json['facebook_url']),
+        instagramUrl: _str(json['instagram_url']),
+        youtubeUrl: _str(json['youtube_url']),
+        telegramUrl: _str(json['telegram_url']),
       );
 }
 
