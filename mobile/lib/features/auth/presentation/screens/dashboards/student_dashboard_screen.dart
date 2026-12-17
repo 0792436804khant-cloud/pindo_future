@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../../../../institutions/presentation/screens/languages_academies_screen.dart';
 import 'package:flutter/material.dart';
 import '../../../../../core/network/api_client.dart';
 import '../../../../auth/data/datasources/auth_local_datasource.dart';
@@ -155,7 +156,42 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
     );
   }
 
-  void _navigateToCohortExplorer() {
+  /// Students see both branches: school support and languages & academies.
+  Future<void> _navigateToCohortExplorer() async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: const Color(0xFF0F172A),
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: SafeArea(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            ListTile(
+              key: const Key('branch_school'),
+              leading: const Icon(Icons.school_outlined, color: Colors.white70),
+              title: const Text('الدعم المدرسي', style: TextStyle(color: Colors.white)),
+              subtitle: const Text('أفواج المواد حسب سنتك وشعبتك', style: TextStyle(color: Colors.white54)),
+              onTap: () => Navigator.pop(ctx, 'school'),
+            ),
+            ListTile(
+              key: const Key('branch_languages'),
+              leading: const Icon(Icons.translate_rounded, color: Colors.white70),
+              title: const Text('اللغات والأكاديميات', style: TextStyle(color: Colors.white)),
+              subtitle: const Text('لغات بمستويات A1 إلى C2، برمجة، تصميم، قرآن...', style: TextStyle(color: Colors.white54)),
+              onTap: () => Navigator.pop(ctx, 'languages'),
+            ),
+          ]),
+        ),
+      ),
+    );
+    if (!mounted || choice == null) return;
+    if (choice == 'languages') {
+      Navigator.of(context).push(MaterialPageRoute(builder: (_) => LanguagesAcademiesScreen(student: widget.user)));
+      return;
+    }
+    _openSchoolCohortExplorer();
+  }
+
+  void _openSchoolCohortExplorer() {
     final remoteDataSource = CohortRemoteDataSourceImpl(apiClient: _apiClient);
     final repository = CohortRepositoryImpl(remoteDataSource: remoteDataSource);
     final controller = CohortController(cohortRepository: repository);

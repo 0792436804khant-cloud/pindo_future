@@ -1,6 +1,7 @@
 import '../../../core/errors/exceptions.dart';
 import '../../../core/network/api_client.dart';
 import '../../classroom/domain/entities/speaking_report.dart';
+import '../../cohorts/data/models/study_cohort_model.dart';
 import '../domain/institution_entities.dart';
 
 /// Arabic message of a failed call (the server already writes them in Arabic).
@@ -154,9 +155,55 @@ class InstitutionRemoteDataSource {
     }
   }
 
+  /// Public cohorts of a branch (languages or academy) for students, with the institution's name
+  /// when the cohort belongs to one.
+  Future<List<TrackCohort>> fetchTrackCohorts({
+    required String track,
+    String? language,
+    String? cefrLevel,
+    String? field,
+    int? institutionId,
+    String? search,
+  }) async {
+    final query = <String, String>{
+      'track': track,
+      if (language != null) 'language': language,
+      if (cefrLevel != null) 'cefr_level': cefrLevel,
+      if (field != null) 'field': field,
+      if (institutionId != null) 'institution_id': '$institutionId',
+      if (search != null && search.trim().isNotEmpty) 'search': search.trim(),
+    };
+    final res = await apiClient.get('/cohorts?${Uri(queryParameters: query).query}', token: await tokenProvider());
+    return _list(_map(res)['data']).map(TrackCohort.fromJson).toList();
+  }
+
+  Future<void> joinFreeCohort(int cohortId) async {
+    await apiClient.post('/student/cohorts/$cohortId/join', body: const {'package_type': 'full_bundle'}, token: await tokenProvider());
+  }
+
   Future<List<InstitutionSummary>> fetchDirectory({String? type}) async {
     final query = type == null ? '' : '?type=${Uri.encodeComponent(type)}';
     final res = await apiClient.get('/institutions$query');
     return _list(_map(res)['data']).map(InstitutionSummary.fromJson).toList();
+  }
+}
+
+/// A public cohort of the languages / academy branch.
+class TrackCohort {
+  final StudyCohortModel cohort;
+  final InstitutionCohortEntry details;
+  final String? institutionName;
+  final String? institutionType;
+
+  const TrackCohort({required this.cohort, required this.details, this.institutionName, this.institutionType});
+
+  factory TrackCohort.fromJson(Map<String, dynamic> json) {
+    final institution = json['institution'] is Map<String, dynamic> ? json['institution'] as Map<String, dynamic> : null;
+    return TrackCohort(
+      cohort: StudyCohortModel.fromJson(json),
+      details: InstitutionCohortEntry.fromJson(json),
+      institutionName: institution?['name']?.toString(),
+      institutionType: institution?['type']?.toString(),
+    );
   }
 }
