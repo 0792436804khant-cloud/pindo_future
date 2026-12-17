@@ -14,7 +14,12 @@ class UpdatePlatformRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'name' => ['nullable', 'string', 'min:2', 'max:120'],
             'headline' => ['nullable', 'string', 'max:255'],
+            'settings.facebook_url' => ['nullable', 'url', 'max:255'],
+            'settings.telegram_url' => ['nullable', 'url', 'max:255'],
+            'settings.youtube_url' => ['nullable', 'url', 'max:255'],
+            'settings.wilaya_label' => ['nullable', 'string', 'max:80'],
             'bio' => ['nullable', 'string', 'max:2000'],
             'website_url' => ['nullable', 'url', 'max:255'],
             'settings' => ['nullable', 'array'],

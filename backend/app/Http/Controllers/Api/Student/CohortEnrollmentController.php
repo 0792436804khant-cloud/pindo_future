@@ -369,6 +369,9 @@ class CohortEnrollmentController extends Controller
                     'teaching_subjects' => $teacher->teaching_subjects ?? [],
                     'student_achievements' => $settings['student_achievements'] ?? [],
                     'workplaces' => $settings['workplaces'] ?? [],
+                    'cover_image_url' => $settings['cover_image_url'] ?? null,
+                    'showcase' => app(\App\Services\Profiles\ProfileShowcaseService::class)
+                        ->showcase(\App\Services\Profiles\ProfileOwner::teacher($teacher)),
                 ] : null,
             ],
         ]);

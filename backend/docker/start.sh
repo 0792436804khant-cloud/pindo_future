@@ -16,7 +16,7 @@ rm -f .env .env.* bootstrap/cache/*.php
 STORAGE_PUBLIC="${RAILWAY_VOLUME_MOUNT_PATH:-/var/www/storage/app/public}"
 for dir in \
     "$STORAGE_PUBLIC/recordings" "$STORAGE_PUBLIC/materials" "$STORAGE_PUBLIC/receipts" "$STORAGE_PUBLIC/institution_ids" \
-    "$STORAGE_PUBLIC/chat_media" "$STORAGE_PUBLIC/chat_files" \
+    "$STORAGE_PUBLIC/chat_media" "$STORAGE_PUBLIC/chat_files" "$STORAGE_PUBLIC/profile_media" \
     storage/app/private storage/framework/sessions storage/framework/views \
     storage/framework/cache storage/logs bootstrap/cache; do
     mkdir -p "$dir"

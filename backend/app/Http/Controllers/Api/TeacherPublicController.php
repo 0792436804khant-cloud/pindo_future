@@ -236,11 +236,13 @@ class TeacherPublicController extends Controller
                     'headline' => $platform?->headline ?? 'Verified Instructor at Pindo Future',
                     'bio' => $platform?->bio ?? 'Welcome to my educational studio! Explore my published courses and join dynamic live classroom streams.',
                     'website_url' => $platform?->website_url,
-                    'settings' => $settings,
+                    'settings' => \App\Models\TeacherPlatform::publicSettings($settings),
                     'avatar_url' => $settings['avatar_url'] ?? null,
                     'years_of_experience' => $settings['years_of_experience'] ?? null,
                     'student_achievements' => $settings['student_achievements'] ?? [],
-                ],
+                    'cover_image_url' => $settings['cover_image_url'] ?? null,
+                ] + app(\App\Services\Profiles\ProfileShowcaseService::class)
+                    ->showcase(\App\Services\Profiles\ProfileOwner::teacher($teacher)),
                 'metrics' => [
                     'total_courses' => $courses->count(),
                     'total_sessions_hosted' => $teacher->classroomSessions()->count(),

@@ -64,7 +64,9 @@ class InstitutionPublicController extends Controller
             'data' => $this->institutions->publicSummary($institution) + [
                 'teachers' => $teachers,
                 'cohorts' => $activeCohorts,
-            ],
+                'phone' => $institution->phone,
+            ] + app(\App\Services\Profiles\ProfileShowcaseService::class)
+                ->showcase(\App\Services\Profiles\ProfileOwner::institution($institution)),
         ]);
     }
 }
