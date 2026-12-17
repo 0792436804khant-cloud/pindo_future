@@ -7,7 +7,7 @@ import '../../../student/presentation/widgets/modals/subscription_package_modal.
 import '../../data/institution_remote_datasource.dart';
 import '../../domain/institution_entities.dart';
 import '../widgets/institution_ui.dart';
-import '../widgets/language_motion.dart';
+import '../widgets/art_backdrop.dart';
 import 'institution_public_screen.dart';
 
 /// Student: the «اللغات والأكاديميات» branch. Language cohorts by language and CEFR level,
@@ -140,45 +140,43 @@ class _LanguagesAcademiesScreenState extends State<LanguagesAcademiesScreen> {
     final languages = _track == 'languages';
     return ClipRRect(
       key: const Key('languages_banner'),
-      borderRadius: BorderRadius.circular(20),
+      borderRadius: BorderRadius.circular(22),
       child: SizedBox(
-        height: 150,
+        height: 190,
         child: Stack(fit: StackFit.expand, children: [
-          if (languages)
-            const KenBurnsImage(asset: 'assets/images/languages/greetings_people.webp')
-          else ...[
-            const DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(colors: [Color(0xFF312E81), Color(0xFF0F766E)]),
-              ),
-            ),
-            const LanguageMotionBackground(languages: false),
-            const Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: Padding(
-                padding: EdgeInsetsDirectional.only(end: 8),
-                child: FloatingArt(asset: 'assets/images/languages/learning_doodles.webp', height: 110),
-              ),
-            ),
-          ],
-          const DecoratedBox(
+          ArtBackdrop(
+            key: ValueKey('banner_$_track'),
+            images: LanguageArt.forTrack(languages),
+            languages: languages,
+            dim: 0.4,
+            fadeTo: Alignment.bottomRight,
+          ),
+          DecoratedBox(
             decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [Color(0xE6070B14), Color(0x00070B14)],
-                begin: AlignmentDirectional.centerStart,
-                end: AlignmentDirectional.centerEnd,
-              ),
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
             ),
           ),
           Padding(
             padding: const EdgeInsets.all(16),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.end, children: [
-              Text(languages ? 'تكلّم لغة جديدة بثقة' : 'تعلّم مهارة تفتح لك الأبواب',
-                  style: const TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w800)),
-              const SizedBox(height: 4),
-              Text(languages ? 'مدارس لغات وأساتذة معتمدون، من A1 إلى C2' : 'برمجة، تصميم، قرآن، موسيقى وأكثر',
-                  style: const TextStyle(color: Colors.white70, fontSize: 12.5)),
-            ]),
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  ShimmerText(
+                    languages ? 'تكلّم لغة جديدة بثقة' : 'تعلّم مهارة تفتح لك الأبواب',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 22,
+                      fontWeight: FontWeight.w900,
+                      shadows: [Shadow(color: Colors.black54, blurRadius: 12)],
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(languages ? 'مدارس لغات وأساتذة معتمدون، من A1 إلى C2' : 'برمجة، تصميم، قرآن، موسيقى وأكثر',
+                      style: const TextStyle(
+                          color: Colors.white, fontSize: 13, shadows: [Shadow(color: Colors.black, blurRadius: 8)])),
+                ]),
           ),
         ]),
       ),
@@ -227,72 +225,86 @@ class _LanguagesAcademiesScreenState extends State<LanguagesAcademiesScreen> {
   Widget build(BuildContext context) {
     return Directionality(
       textDirection: TextDirection.rtl,
-      child: Scaffold(
-        backgroundColor: InstitutionUi.bg,
-        appBar: AppBar(
-          backgroundColor: const Color(0xFF0F172A),
-          foregroundColor: Colors.white,
-          title: const Text('اللغات والأكاديميات'),
-        ),
-        body: RefreshIndicator(
-          onRefresh: _load,
-          child: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              _banner(),
-              const SizedBox(height: 14),
-              SegmentedButton<String>(
-                segments: const [
-                  ButtonSegment(value: 'languages', label: Text('مدارس اللغات'), icon: Icon(Icons.translate_rounded)),
-                  ButtonSegment(value: 'academy', label: Text('الأكاديميات'), icon: Icon(Icons.workspace_premium_outlined)),
-                ],
-                selected: {_track},
-                onSelectionChanged: (s) => _switchTrack(s.first),
-              ),
-              const SizedBox(height: 12),
-              _filters(),
-              if (_institutions.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                Text(_track == 'languages' ? 'مدارس اللغات' : 'الأكاديميات',
-                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                const SizedBox(height: 6),
-                SizedBox(
-                  height: 118,
-                  child: ListView(
-                    scrollDirection: Axis.horizontal,
-                    children: _institutions.map(_institutionCard).toList(),
-                  ),
-                ),
-                if (_institution != null)
-                  Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: InputChip(
-                      key: const Key('institution_filter_clear'),
-                      label: Text('أفواج ${_institution!.name} فقط'),
-                      onDeleted: () {
-                        setState(() => _institution = null);
-                        _load();
-                      },
-                    ),
-                  ),
-              ],
-              const SizedBox(height: 16),
-              if (_loading)
-                const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator()))
-              else if (_error != null)
-                InstitutionUi.empty(_error!)
-              else if (_cohorts.isEmpty)
-                InstitutionUi.empty('لا أفواج تطابق اختيارك الآن. جرّب مستوى أو مجالاً آخر.')
-              else
-                ..._cohorts.map(_card),
-            ],
+      child: Stack(children: [
+        Positioned.fill(
+          child: ArtBackdrop(
+            images: LanguageArt.forTrack(_track == 'languages'),
+            languages: _track == 'languages',
+            dim: 0.85,
+            bubbleOpacity: 0.35,
+            slide: const Duration(seconds: 10),
           ),
         ),
-      ),
+        Scaffold(
+          backgroundColor: Colors.transparent,
+          appBar: AppBar(
+            backgroundColor: const Color(0xCC0F172A),
+            surfaceTintColor: Colors.transparent,
+            foregroundColor: Colors.white,
+            title: const Text('اللغات والأكاديميات'),
+          ),
+          body: RefreshIndicator(
+            onRefresh: _load,
+            child: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                _banner(),
+                const SizedBox(height: 14),
+                SegmentedButton<String>(
+                  segments: const [
+                    ButtonSegment(value: 'languages', label: Text('مدارس اللغات'), icon: Icon(Icons.translate_rounded)),
+                    ButtonSegment(
+                        value: 'academy', label: Text('الأكاديميات'), icon: Icon(Icons.workspace_premium_outlined)),
+                  ],
+                  selected: {_track},
+                  onSelectionChanged: (s) => _switchTrack(s.first),
+                ),
+                const SizedBox(height: 12),
+                _filters(),
+                if (_institutions.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Text(_track == 'languages' ? 'مدارس اللغات' : 'الأكاديميات',
+                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 6),
+                  SizedBox(
+                    height: 118,
+                    child: ListView(
+                      scrollDirection: Axis.horizontal,
+                      children: _institutions.map(_institutionCard).toList(),
+                    ),
+                  ),
+                  if (_institution != null)
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: InputChip(
+                        key: const Key('institution_filter_clear'),
+                        label: Text('أفواج ${_institution!.name} فقط'),
+                        onDeleted: () {
+                          setState(() => _institution = null);
+                          _load();
+                        },
+                      ),
+                    ),
+                ],
+                const SizedBox(height: 16),
+                if (_loading)
+                  const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator()))
+                else if (_error != null)
+                  InstitutionUi.empty(_error!)
+                else if (_cohorts.isEmpty)
+                  InstitutionUi.empty('لا أفواج تطابق اختيارك الآن. جرّب مستوى أو مجالاً آخر.')
+                else
+                  ..._cohorts.map(_card),
+              ],
+            ),
+          ),
+        ),
+      ]),
     );
   }
 
-  Widget _dropdown(String hint, String? value, List<CatalogOption> options, ValueChanged<String?> onChanged, {Key? key}) {
+  Widget _dropdown(String hint, String? value, List<CatalogOption> options, ValueChanged<String?> onChanged,
+      {Key? key}) {
     return Expanded(
       child: DropdownButtonFormField<String?>(
         key: key,
@@ -322,13 +334,16 @@ class _LanguagesAcademiesScreenState extends State<LanguagesAcademiesScreen> {
   Widget _filters() {
     if (_track == 'languages') {
       return Row(children: [
-        _dropdown('اللغة', _language, _catalog.languages, (v) => setState(() => _language = v), key: const Key('filter_language')),
+        _dropdown('اللغة', _language, _catalog.languages, (v) => setState(() => _language = v),
+            key: const Key('filter_language')),
         const SizedBox(width: 8),
-        _dropdown('المستوى', _cefr, _catalog.cefrLevels, (v) => setState(() => _cefr = v), key: const Key('filter_cefr')),
+        _dropdown('المستوى', _cefr, _catalog.cefrLevels, (v) => setState(() => _cefr = v),
+            key: const Key('filter_cefr')),
       ]);
     }
     return Row(children: [
-      _dropdown('المجال', _field, _catalog.academyFields, (v) => setState(() => _field = v), key: const Key('filter_field')),
+      _dropdown('المجال', _field, _catalog.academyFields, (v) => setState(() => _field = v),
+          key: const Key('filter_field')),
     ]);
   }
 
@@ -345,7 +360,9 @@ class _LanguagesAcademiesScreenState extends State<LanguagesAcademiesScreen> {
         key: Key('track_cohort_${c.id}'),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            Expanded(child: Text(c.name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15))),
+            Expanded(
+                child: Text(c.name,
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15))),
             InstitutionUi.chip(level, InstitutionUi.accent),
           ]),
           const SizedBox(height: 4),
@@ -355,7 +372,8 @@ class _LanguagesAcademiesScreenState extends State<LanguagesAcademiesScreen> {
                 : 'أستاذ مستقل: ${c.teacherName ?? '-'}',
             style: InstitutionUi.muted,
           ),
-          Text('${c.enrolledCount}/${c.maxStudents} تلميذ • ${c.includedSessionsCount} حصة شهرياً', style: InstitutionUi.muted),
+          Text('${c.enrolledCount}/${c.maxStudents} تلميذ • ${c.includedSessionsCount} حصة شهرياً',
+              style: InstitutionUi.muted),
           if (c.description != null && c.description!.isNotEmpty)
             Text(c.description!, style: InstitutionUi.muted, maxLines: 2, overflow: TextOverflow.ellipsis),
           const SizedBox(height: 8),

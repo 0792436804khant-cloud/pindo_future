@@ -11,9 +11,9 @@ import '../../../teachers/presentation/widgets/modals/add_teacher_story_modal.da
 import '../../../teachers/presentation/widgets/modals/teacher_story_viewer_modal.dart';
 import '../../data/institution_remote_datasource.dart';
 import '../../domain/institution_entities.dart';
+import 'art_backdrop.dart';
 import 'institution_profile_form.dart';
 import 'institution_ui.dart';
-import 'language_motion.dart';
 
 /// «واجهتي»: what students see of the school or academy — cover, logo, 24-hour stories,
 /// students' results, a gallery of photos and files, and the profile details. Everything is
@@ -100,9 +100,8 @@ class _InstitutionShowcaseTabState extends State<InstitutionShowcaseTab> {
     setState(() => _busySlot = slot);
     try {
       final url = await _api.uploadImage(slot, file!.bytes!, file.name);
-      widget.onProfileChanged(slot == 'avatar'
-          ? widget.profile.withImages(logoUrl: url)
-          : widget.profile.withImages(coverUrl: url));
+      widget.onProfileChanged(
+          slot == 'avatar' ? widget.profile.withImages(logoUrl: url) : widget.profile.withImages(coverUrl: url));
       _toast(slot == 'avatar' ? 'حُفظ شعار المؤسسة.' : 'حُفظت صورة الغلاف.');
     } catch (e) {
       _toast(showcaseErrorMessage(e), error: true);
@@ -315,18 +314,12 @@ class _InstitutionShowcaseTabState extends State<InstitutionShowcaseTab> {
             child: Stack(fit: StackFit.expand, children: [
               if (p.coverUrl != null)
                 Image.network(p.coverUrl!, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox())
-              else if (p.isLanguageSchool)
-                const KenBurnsImage(asset: 'assets/images/languages/greetings_people.webp')
-              else ...[
-                LanguageMotionBackground(languages: p.isLanguageSchool),
-                const Align(
-                  alignment: AlignmentDirectional.centerEnd,
-                  child: Padding(
-                    padding: EdgeInsetsDirectional.only(end: 12),
-                    child: FloatingArt(asset: 'assets/images/languages/language_lineart.webp', height: 110),
-                  ),
+              else
+                ArtBackdrop(
+                  images: LanguageArt.forTrack(p.isLanguageSchool),
+                  languages: p.isLanguageSchool,
+                  dim: 0.3,
                 ),
-              ],
               Positioned(
                 top: 10,
                 left: 10,
@@ -385,7 +378,9 @@ class _InstitutionShowcaseTabState extends State<InstitutionShowcaseTab> {
                       backgroundColor: InstitutionUi.accent,
                       child: _busySlot == 'avatar'
                           ? const SizedBox(
-                              width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black))
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black))
                           : const Icon(Icons.photo_camera, size: 15, color: Colors.black),
                     ),
                   ),
@@ -513,7 +508,8 @@ class _InstitutionShowcaseTabState extends State<InstitutionShowcaseTab> {
             Icon(icon, color: InstitutionUi.accent, size: 20),
             const SizedBox(width: 8),
             Expanded(
-              child: Text(title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14.5)),
+              child:
+                  Text(title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14.5)),
             ),
             if (action != null) action,
           ]),
@@ -525,7 +521,7 @@ class _InstitutionShowcaseTabState extends State<InstitutionShowcaseTab> {
   Widget _emptyArt(String text) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 8),
         child: Row(children: [
-          Image.asset('assets/images/languages/learning_doodles.webp',
+          Image.asset(LanguageArt.lineart,
               height: 64, errorBuilder: (_, __, ___) => const SizedBox(width: 64)),
           const SizedBox(width: 12),
           Expanded(child: Text(text, style: InstitutionUi.muted)),
@@ -676,7 +672,8 @@ class _ResultDialogState extends State<_ResultDialog> {
               key: const Key('result_grade'),
               controller: _grade,
               style: style,
-              decoration: _dec(widget.languages ? 'المستوى أو النقطة' : 'النتيجة', widget.languages ? 'B2، 7.5...' : ''),
+              decoration:
+                  _dec(widget.languages ? 'المستوى أو النقطة' : 'النتيجة', widget.languages ? 'B2، 7.5...' : ''),
             ),
             const SizedBox(height: 10),
             TextField(controller: _testimonial, style: style, maxLines: 3, decoration: _dec('كلمة الطالب (اختياري)')),

@@ -8,8 +8,8 @@ import '../../../teachers/data/models/teacher_dashboard_model.dart';
 import '../../../teachers/presentation/widgets/modals/teacher_story_viewer_modal.dart';
 import '../../data/institution_remote_datasource.dart';
 import '../../domain/institution_entities.dart';
+import '../widgets/art_backdrop.dart';
 import '../widgets/institution_ui.dart';
-import '../widgets/language_motion.dart';
 
 /// What a student sees of a language school or academy: cover, logo with its 24-hour stories,
 /// headline and description, students' results, gallery, teachers and open cohorts.
@@ -26,8 +26,8 @@ class InstitutionPublicScreen extends StatefulWidget {
 }
 
 class _InstitutionPublicScreenState extends State<InstitutionPublicScreen> {
-  late final ProfileShowcaseApi _showcase =
-      widget.showcaseApi ?? ProfileShowcaseApi(apiClient: widget.api.apiClient, tokenProvider: widget.api.tokenProvider);
+  late final ProfileShowcaseApi _showcase = widget.showcaseApi ??
+      ProfileShowcaseApi(apiClient: widget.api.apiClient, tokenProvider: widget.api.tokenProvider);
   InstitutionPublicPage? _page;
   String? _error;
 
@@ -178,10 +178,8 @@ class _InstitutionPublicScreenState extends State<InstitutionPublicScreen> {
           ),
           if (p.coverUrl != null)
             Image.network(p.coverUrl!, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox())
-          else if (p.isLanguageSchool)
-            const KenBurnsImage(asset: 'assets/images/languages/greetings_people.webp')
           else
-            LanguageMotionBackground(languages: p.isLanguageSchool),
+            ArtBackdrop(images: LanguageArt.forTrack(p.isLanguageSchool), languages: p.isLanguageSchool, dim: 0.25),
           const DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(
@@ -237,7 +235,8 @@ class _InstitutionPublicScreenState extends State<InstitutionPublicScreen> {
                   if (hasStories)
                     const Padding(
                       padding: EdgeInsets.only(top: 4),
-                      child: Text('اضغط على الشعار لمشاهدة القصص', style: TextStyle(color: Color(0xFFF59E0B), fontSize: 11)),
+                      child: Text('اضغط على الشعار لمشاهدة القصص',
+                          style: TextStyle(color: Color(0xFFF59E0B), fontSize: 11)),
                     ),
                 ]),
               ),
@@ -266,7 +265,8 @@ class _InstitutionPublicScreenState extends State<InstitutionPublicScreen> {
         Wrap(spacing: 6, runSpacing: 6, children: [
           InstitutionUi.chip(p.typeLabel, InstitutionUi.accent),
           if (place.isNotEmpty) InstitutionUi.chip(place, const Color(0xFF38BDF8)),
-          if ((p.yearsOfExperience ?? 0) > 0) InstitutionUi.chip('${p.yearsOfExperience} سنة خبرة', const Color(0xFFF59E0B)),
+          if ((p.yearsOfExperience ?? 0) > 0)
+            InstitutionUi.chip('${p.yearsOfExperience} سنة خبرة', const Color(0xFFF59E0B)),
         ]),
         if ((p.description ?? '').isNotEmpty) ...[
           const SizedBox(height: 10),
@@ -323,7 +323,8 @@ class _InstitutionPublicScreenState extends State<InstitutionPublicScreen> {
         const SizedBox(width: 10),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(r['student_name']?.toString() ?? '', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+            Text(r['student_name']?.toString() ?? '',
+                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
             Text(r['exam']?.toString() ?? '', style: InstitutionUi.muted),
             if ((r['testimonial'] ?? '').toString().isNotEmpty)
               Text('« ${r['testimonial']} »', style: const TextStyle(color: Colors.white70, fontSize: 12, height: 1.5)),
