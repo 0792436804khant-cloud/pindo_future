@@ -416,3 +416,37 @@ class InstitutionEarnings {
     );
   }
 }
+
+/// One institution in the administration's review queue (GET /admin/institutions).
+class AdminInstitutionEntry {
+  final InstitutionProfile profile;
+  final String ownerName;
+  final String? ownerEmail;
+  final String? ownerPhone;
+  final String? createdAt;
+
+  const AdminInstitutionEntry({
+    required this.profile,
+    required this.ownerName,
+    this.ownerEmail,
+    this.ownerPhone,
+    this.createdAt,
+  });
+
+  /// Approve needs the ID card and a pending or rejected file (backend InstitutionReviewService).
+  bool get canApprove => profile.hasIdDocument && (profile.isPending || profile.isRejected);
+  bool get canReject => profile.isPending;
+  bool get canSuspend => profile.isApproved;
+  bool get canReinstate => profile.isSuspended;
+
+  factory AdminInstitutionEntry.fromJson(Map<String, dynamic> json) {
+    final owner = _map(json['owner']);
+    return AdminInstitutionEntry(
+      profile: InstitutionProfile.fromJson(json),
+      ownerName: owner['name']?.toString() ?? '',
+      ownerEmail: _str(owner['email']),
+      ownerPhone: _str(owner['phone']),
+      createdAt: _str(json['created_at']),
+    );
+  }
+}

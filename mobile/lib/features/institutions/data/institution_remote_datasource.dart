@@ -124,6 +124,25 @@ class InstitutionRemoteDataSource {
     return _list(_map(res)['data']).map(TeacherMembership.fromJson).toList();
   }
 
+  // ---------------------------------------------------------------- administration
+
+  Future<List<AdminInstitutionEntry>> fetchAdminInstitutions({String? status}) async {
+    final query = status == null ? '' : '?status=${Uri.encodeComponent(status)}';
+    final res = await apiClient.get('/admin/institutions$query', token: await tokenProvider());
+    return _list(_map(res)['data']).map(AdminInstitutionEntry.fromJson).toList();
+  }
+
+  /// action: approve | reject | suspend | reinstate. Reject and suspend need a reason.
+  Future<String> decide(int institutionId, String action, {String? reason}) async {
+    assert(const {'approve', 'reject', 'suspend', 'reinstate'}.contains(action));
+    final res = await apiClient.post(
+      '/admin/institutions/$institutionId/$action',
+      body: {if (reason != null) 'reason': reason},
+      token: await tokenProvider(),
+    );
+    return _map(res)['message']?.toString() ?? 'تم.';
+  }
+
   // ---------------------------------------------------------------- public
 
   Future<TracksCatalog> fetchCatalog() async {
