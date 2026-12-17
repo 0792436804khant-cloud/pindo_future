@@ -181,6 +181,12 @@ class InstitutionRemoteDataSource {
     await apiClient.post('/student/cohorts/$cohortId/join', body: const {'package_type': 'full_bundle'}, token: await tokenProvider());
   }
 
+  /// Public page of one approved institution (anyone can open it).
+  Future<InstitutionPublicPage> fetchInstitutionPage(String slug) async {
+    final res = await apiClient.get('/institutions/$slug', token: await tokenProvider());
+    return InstitutionPublicPage.fromJson(_map(_map(res)['data']));
+  }
+
   Future<List<InstitutionSummary>> fetchDirectory({String? type}) async {
     final query = type == null ? '' : '?type=${Uri.encodeComponent(type)}';
     final res = await apiClient.get('/institutions$query');

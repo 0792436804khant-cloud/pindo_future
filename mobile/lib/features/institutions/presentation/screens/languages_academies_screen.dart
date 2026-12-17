@@ -7,6 +7,7 @@ import '../../../student/presentation/widgets/modals/subscription_package_modal.
 import '../../data/institution_remote_datasource.dart';
 import '../../domain/institution_entities.dart';
 import '../widgets/institution_ui.dart';
+import 'institution_public_screen.dart';
 
 /// Student: the «اللغات والأكاديميات» branch. Language cohorts by language and CEFR level,
 /// academy cohorts by field, from independent teachers and approved institutions.
@@ -122,6 +123,55 @@ class _LanguagesAcademiesScreenState extends State<LanguagesAcademiesScreen> {
     );
   }
 
+  /// Opens the institution's page; coming back with «التسجيل في أفواجها» shows only its cohorts.
+  Future<void> _openInstitution(InstitutionSummary i) async {
+    final showCohorts = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(builder: (_) => InstitutionPublicScreen(api: _api, slug: i.slug)),
+    );
+    if (showCohorts == true && mounted) {
+      setState(() => _institution = i);
+      _load();
+    }
+  }
+
+  Widget _institutionCard(InstitutionSummary i) {
+    final selected = _institution?.id == i.id;
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(end: 10),
+      child: InkWell(
+        key: Key('institution_filter_${i.id}'),
+        borderRadius: BorderRadius.circular(16),
+        onTap: () => _openInstitution(i),
+        child: Container(
+          width: 128,
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: InstitutionUi.card,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: selected ? InstitutionUi.accent : Colors.white12, width: selected ? 1.5 : 1),
+          ),
+          child: Column(children: [
+            CircleAvatar(
+              radius: 24,
+              backgroundColor: InstitutionUi.accent.withValues(alpha: 0.18),
+              backgroundImage: i.logoUrl != null ? NetworkImage(i.logoUrl!) : null,
+              child: i.logoUrl == null
+                  ? Icon(i.track == 'languages' ? Icons.translate_rounded : Icons.school_rounded,
+                      color: InstitutionUi.accent, size: 22)
+                  : null,
+            ),
+            const SizedBox(height: 6),
+            Text(i.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 12.5)),
+            Text('${i.activeCohorts} فوج', style: const TextStyle(color: Colors.white54, fontSize: 11)),
+          ]),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Directionality(
@@ -154,25 +204,24 @@ class _LanguagesAcademiesScreenState extends State<LanguagesAcademiesScreen> {
                     style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 6),
                 SizedBox(
-                  height: 40,
+                  height: 118,
                   child: ListView(
                     scrollDirection: Axis.horizontal,
-                    children: _institutions
-                        .map((i) => Padding(
-                              padding: const EdgeInsets.only(left: 8),
-                              child: FilterChip(
-                                key: Key('institution_filter_${i.id}'),
-                                label: Text('${i.name} (${i.activeCohorts})'),
-                                selected: _institution?.id == i.id,
-                                onSelected: (sel) {
-                                  setState(() => _institution = sel ? i : null);
-                                  _load();
-                                },
-                              ),
-                            ))
-                        .toList(),
+                    children: _institutions.map(_institutionCard).toList(),
                   ),
                 ),
+                if (_institution != null)
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: InputChip(
+                      key: const Key('institution_filter_clear'),
+                      label: Text('أفواج ${_institution!.name} فقط'),
+                      onDeleted: () {
+                        setState(() => _institution = null);
+                        _load();
+                      },
+                    ),
+                  ),
               ],
               const SizedBox(height: 16),
               if (_loading)

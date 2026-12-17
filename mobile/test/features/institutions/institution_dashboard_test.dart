@@ -16,6 +16,7 @@ import 'package:pindo_future_mobile/features/auth/presentation/controllers/auth_
 import 'package:pindo_future_mobile/features/institutions/data/institution_remote_datasource.dart';
 import 'package:pindo_future_mobile/features/institutions/domain/institution_entities.dart';
 import 'package:pindo_future_mobile/features/institutions/presentation/screens/institution_dashboard_screen.dart';
+import 'package:pindo_future_mobile/features/institutions/presentation/screens/institution_public_screen.dart';
 
 class _NoAuthRepository implements AuthRepository {
   @override
@@ -155,5 +156,76 @@ void main() {
     expect(updated.coverUrl, 'https://cdn.test/cover.jpg');
     expect(updated.facebookUrl, 'https://facebook.com/lingua');
     expect(updated.yearsOfExperience, 6);
+  });
+
+  testWidgets('students see the school page and can go to its cohorts', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(420, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final api = InstitutionRemoteDataSource(
+      apiClient: ApiClient(
+        baseUrl: 'http://api.test/api/v1',
+        client: MockClient((req) async {
+          final body = req.url.path.endsWith('/institutions/lingua')
+              ? {
+                  'data': {
+                    ..._institution(headline: 'تعلّم الفرنسية بثقة'),
+                    'teachers': [
+                      {'id': 9, 'name': 'سارة'}
+                    ],
+                    'cohorts': [
+                      {'id': 1, 'name': 'Français B1', 'subject': 'French', 'track': 'languages', 'monthly_price': 3000}
+                    ],
+                    'stories': [
+                      {'id': 4, 'media_type': 'text', 'text': 'التسجيلات مفتوحة'}
+                    ],
+                    'student_results': [
+                      {'id': 2, 'student_name': 'ياسمين', 'exam': 'DELF', 'grade_label': 'B2'}
+                    ],
+                    'gallery': [],
+                  }
+                }
+              : {'status': 'success', 'data': {}};
+          return http.Response.bytes(utf8.encode(jsonEncode(body)), 200,
+              headers: {'content-type': 'application/json; charset=utf-8'});
+        }),
+      ),
+      tokenProvider: () async => 'token',
+    );
+
+    bool? popped;
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: Center(
+            child: TextButton(
+              onPressed: () async {
+                popped = await Navigator.of(context).push<bool>(
+                  MaterialPageRoute(builder: (_) => InstitutionPublicScreen(api: api, slug: 'lingua')),
+                );
+              },
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('open'));
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 400));
+    }
+
+    expect(find.text('تعلّم الفرنسية بثقة'), findsOneWidget);
+    expect(find.text('اضغط على الشعار لمشاهدة القصص'), findsOneWidget);
+    await tester.dragFrom(const Offset(200, 600), const Offset(0, -400));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('ياسمين'), findsOneWidget);
+    expect(find.text('سارة'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('institution_show_cohorts')));
+    for (var i = 0; i < 3; i++) {
+      await tester.pump(const Duration(milliseconds: 400));
+    }
+    expect(popped, isTrue);
   });
 }

@@ -344,6 +344,8 @@ class InstitutionSummary {
   final int? wilaya;
   final String? city;
   final int activeCohorts;
+  final String? logoUrl;
+  final String? headline;
 
   const InstitutionSummary({
     required this.id,
@@ -356,6 +358,8 @@ class InstitutionSummary {
     this.wilaya,
     this.city,
     this.activeCohorts = 0,
+    this.logoUrl,
+    this.headline,
   });
 
   factory InstitutionSummary.fromJson(Map<String, dynamic> json) => InstitutionSummary(
@@ -369,7 +373,41 @@ class InstitutionSummary {
         wilaya: _intOrNull(json['wilaya']),
         city: _str(json['city']),
         activeCohorts: _int(json['active_cohorts']),
+        logoUrl: _str(json['logo_url']),
+        headline: _str(json['headline']),
       );
+}
+
+/// The public page of an institution: its profile, teachers, open cohorts and showcase.
+class InstitutionPublicPage {
+  final InstitutionProfile profile;
+  final List<Map<String, dynamic>> teachers;
+  final List<InstitutionCohortEntry> cohorts;
+  final List<Map<String, dynamic>> stories;
+  final List<Map<String, dynamic>> results;
+  final List<Map<String, dynamic>> gallery;
+
+  const InstitutionPublicPage({
+    required this.profile,
+    this.teachers = const [],
+    this.cohorts = const [],
+    this.stories = const [],
+    this.results = const [],
+    this.gallery = const [],
+  });
+
+  factory InstitutionPublicPage.fromJson(Map<String, dynamic> json) {
+    List<Map<String, dynamic>> list(String key) =>
+        (json[key] as List? ?? const []).whereType<Map<String, dynamic>>().toList();
+    return InstitutionPublicPage(
+      profile: InstitutionProfile.fromJson({'status': InstitutionStatus.approved, ...json}),
+      teachers: list('teachers'),
+      cohorts: list('cohorts').map(InstitutionCohortEntry.fromJson).toList(),
+      stories: list('stories'),
+      results: list('student_results'),
+      gallery: list('gallery'),
+    );
+  }
 }
 
 /// A value and its Arabic label (languages, CEFR levels, academy fields).
