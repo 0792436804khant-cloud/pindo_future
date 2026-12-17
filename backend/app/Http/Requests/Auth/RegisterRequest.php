@@ -59,6 +59,19 @@ class RegisterRequest extends FormRequest
                 'string',
                 'max:50',
             ],
+            'institution_type' => [
+                'nullable',
+                Rule::requiredIf(fn () => $this->input('role') === Role::INSTITUTION),
+                Rule::in(\App\Models\Institution::TYPES),
+            ],
+            'institution_name' => [
+                'nullable',
+                Rule::requiredIf(fn () => $this->input('role') === Role::INSTITUTION),
+                'string',
+                'min:2',
+                'max:120',
+            ],
+            'city' => ['nullable', 'string', 'max:80'],
             'wilaya' => ['nullable', 'integer', 'min:1', 'max:69'],
             'academic_level' => ['nullable', 'string', 'max:100'],
             'stream' => ['nullable', 'string', 'max:180'],
@@ -72,7 +85,10 @@ class RegisterRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'role.in' => 'The selected role must be one of: teacher, student, or parent.',
+            'role.in' => 'The selected role must be one of: teacher, student, parent or institution.',
+            'institution_type.required' => 'اختر نوع المؤسسة: مدرسة لغات أو أكاديمية.',
+            'institution_type.in' => 'نوع المؤسسة غير معروف.',
+            'institution_name.required' => 'اكتب اسم المؤسسة.',
             'password.min' => 'Password must contain at least 8 characters.',
             'student_id.required' => 'Student ID is strictly required to create a parent account.',
         ];

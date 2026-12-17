@@ -15,6 +15,8 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Illuminate\Support\Facades\DB;
+use App\Services\Institutions\InstitutionService;
 
 class AuthController extends Controller
 {
@@ -58,6 +60,11 @@ class AuthController extends Controller
                 : (isset($validated['teaching_subjects']) ? array_values(array_filter(array_map('trim', explode(',', (string) $validated['teaching_subjects'])))) : []);
         }
 
+        $isInstitution = $validated['role'] === Role::INSTITUTION;
+        if ($isInstitution) {
+            DB::beginTransaction();
+        }
+
         $user = User::create([
             'name' => $validated['name'],
             'email' => $validated['email'],
@@ -93,6 +100,18 @@ class AuthController extends Controller
         $role = Role::where('name', $validated['role'])->first();
         if ($role) {
             $user->roles()->syncWithoutDetaching([$role->id]);
+        }
+
+        // A language school / academy account comes with its institution, waiting for the owner's
+        // ID card and the administration's review.
+        if ($isInstitution) {
+            try {
+                app(InstitutionService::class)->createForOwner($user, $validated);
+                DB::commit();
+            } catch (\Throwable $e) {
+                DB::rollBack();
+                throw $e;
+            }
         }
 
         $deviceName = $validated['device_name'] ?? 'Flutter Mobile Client';

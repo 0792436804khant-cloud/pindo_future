@@ -3,6 +3,7 @@ import '../../../auth/domain/entities/user.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../../auth/presentation/screens/dashboards/admin_dashboard_screen.dart';
 import '../../../auth/presentation/screens/dashboards/parent_dashboard_screen.dart';
+import '../../../institutions/presentation/screens/institution_dashboard_screen.dart';
 import '../../../auth/presentation/screens/dashboards/student_dashboard_screen.dart';
 import '../../../auth/presentation/screens/dashboards/teacher_dashboard_screen.dart';
 import '../../../auth/presentation/screens/login_screen.dart';
@@ -129,6 +130,8 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
           return StudentDashboardScreen(user: user, authController: controller);
         case UserRole.parent:
           return ParentDashboardScreen(user: user, authController: controller);
+        case UserRole.institution:
+          return InstitutionDashboardScreen(user: user, authController: controller);
       }
     }
 

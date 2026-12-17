@@ -43,6 +43,12 @@ class StudyCohort extends Model
         'schedule',
         'is_active',
         'description',
+        'track',
+        'institution_id',
+        'language',
+        'cefr_level',
+        'field',
+        'level_label',
     ];
 
     protected $casts = [
@@ -107,6 +113,31 @@ class StudyCohort extends Model
     /**
      * Classroom sessions bound to this cohort.
      */
+    /** The language school or academy this cohort belongs to; null for a teacher's own cohort. */
+    public function institution(): BelongsTo
+    {
+        return $this->belongsTo(Institution::class);
+    }
+
+    /** The money of an institution's cohort goes to the institution, otherwise to its teacher. */
+    public function belongsToInstitution(): bool
+    {
+        return $this->institution_id !== null;
+    }
+
+    /** The account that receives this cohort's money: the institution owner, or the teacher. */
+    public function earningRecipientId(): ?int
+    {
+        if ($this->institution_id !== null) {
+            $ownerId = $this->institution?->owner_id;
+            if ($ownerId !== null) {
+                return $ownerId;
+            }
+        }
+
+        return $this->teacher_id;
+    }
+
     public function sessions(): HasMany
     {
         return $this->hasMany(ClassroomSession::class, 'cohort_id');

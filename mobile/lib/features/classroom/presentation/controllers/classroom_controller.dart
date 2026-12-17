@@ -136,6 +136,10 @@ class ClassroomController extends ChangeNotifier {
     )..addListener(_onRoomServiceUpdated);
     _speaking = speaking;
     unawaited(speaking.refresh());
+    speaking.startMeasuring(() => [
+          for (final p in remoteParticipants)
+            if (isStudentIdentity(p.identity) && p.isSpeaking) p.identity,
+        ]);
   }
 
   void _stopSpeakingMode() {
@@ -369,6 +373,11 @@ class ClassroomController extends ChangeNotifier {
   Future<void> leaveClassroom() async {
     _state = ClassroomUiState.leaving;
     notifyListeners();
+
+    // Last batch of speaking time before the room closes.
+    try {
+      await _speaking?.stopMeasuring().timeout(const Duration(seconds: 4));
+    } catch (_) {}
 
     await roomService.disconnect();
 

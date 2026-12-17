@@ -52,6 +52,7 @@ class _TwoFactorRepo implements AuthRepository {
     List<String>? teachingLevels,
     List<String>? teachingYears,
     List<String>? teachingSubjects,
+    Map<String, dynamic>? institution,
   }) async =>
       throw UnimplementedError();
 }

@@ -119,7 +119,12 @@ Route::middleware(['auth:sanctum', 'teacher'])->prefix('teacher')->group(functio
             ->name('api.v1.teacher.sessions.speaking.revoke');
         Route::post('/open-all', [\App\Http\Controllers\Api\SpeakingModeController::class, 'openAll'])->name('api.v1.teacher.sessions.speaking.open_all');
         Route::post('/close-all', [\App\Http\Controllers\Api\SpeakingModeController::class, 'closeAll'])->name('api.v1.teacher.sessions.speaking.close_all');
+        Route::post('/activity', [\App\Http\Controllers\Api\SpeakingReportController::class, 'activity'])->name('api.v1.teacher.sessions.speaking.activity');
+        Route::get('/report', [\App\Http\Controllers\Api\SpeakingReportController::class, 'session'])->name('api.v1.teacher.sessions.speaking.report');
     });
+    Route::get('/cohorts/{cohortId}/speaking-report', [\App\Http\Controllers\Api\SpeakingReportController::class, 'cohort'])
+        ->whereNumber('cohortId')
+        ->name('api.v1.teacher.cohorts.speaking_report');
 
     // Phase 1: Study Cohorts & Groups Engine (Independent Teacher Space)
     Route::get('/cohorts', [CohortController::class, 'index'])->name('api.v1.teacher.cohorts.index');
@@ -203,6 +208,57 @@ Route::get('/media/receipts/{orderId}', [\App\Http\Controllers\Api\ReceiptMediaC
     ->name('api.v1.media.receipts.view');
 
 // Phase 5: Public Teacher Showcase, Deep Links & Course Discovery
+// Languages & Academies: tracks catalog and the approved language schools / academies.
+Route::get('/tracks', [\App\Http\Controllers\Api\InstitutionPublicController::class, 'catalog'])->name('api.v1.tracks.catalog');
+Route::get('/institutions', [\App\Http\Controllers\Api\InstitutionPublicController::class, 'index'])->name('api.v1.institutions.index');
+Route::get('/institutions/{slug}', [\App\Http\Controllers\Api\InstitutionPublicController::class, 'show'])
+    ->where('slug', '[a-z0-9-]+')
+    ->name('api.v1.institutions.show');
+Route::get('/media/institution-documents/{institutionId}', [\App\Http\Controllers\Api\InstitutionDocumentController::class, 'show'])
+    ->middleware('signed')
+    ->whereNumber('institutionId')
+    ->name('api.v1.media.institution_documents.view');
+
+// Institution owner accounts (language schools and academies).
+Route::middleware(['auth:sanctum', 'institution'])->prefix('institution')->group(function () {
+    Route::get('/', [\App\Http\Controllers\Api\Institution\InstitutionController::class, 'show'])->name('api.v1.institution.show');
+    Route::patch('/', [\App\Http\Controllers\Api\Institution\InstitutionController::class, 'update'])->name('api.v1.institution.update');
+    Route::post('/id-document', [\App\Http\Controllers\Api\Institution\InstitutionController::class, 'uploadIdDocument'])
+        ->middleware('throttle:10,60')
+        ->name('api.v1.institution.id_document');
+
+    Route::get('/members', [\App\Http\Controllers\Api\Institution\InstitutionMembersController::class, 'index'])->name('api.v1.institution.members.index');
+    Route::post('/members', [\App\Http\Controllers\Api\Institution\InstitutionMembersController::class, 'store'])
+        ->middleware('throttle:30,60')
+        ->name('api.v1.institution.members.store');
+    Route::patch('/members/{memberId}', [\App\Http\Controllers\Api\Institution\InstitutionMembersController::class, 'update'])
+        ->whereNumber('memberId')->name('api.v1.institution.members.update');
+    Route::delete('/members/{memberId}', [\App\Http\Controllers\Api\Institution\InstitutionMembersController::class, 'destroy'])
+        ->whereNumber('memberId')->name('api.v1.institution.members.destroy');
+
+    Route::get('/cohorts', [\App\Http\Controllers\Api\Institution\InstitutionCohortsController::class, 'index'])->name('api.v1.institution.cohorts.index');
+    Route::post('/cohorts', [\App\Http\Controllers\Api\Institution\InstitutionCohortsController::class, 'store'])->name('api.v1.institution.cohorts.store');
+    Route::patch('/cohorts/{cohortId}', [\App\Http\Controllers\Api\Institution\InstitutionCohortsController::class, 'update'])
+        ->whereNumber('cohortId')->name('api.v1.institution.cohorts.update');
+    Route::get('/cohorts/{cohortId}/speaking-report', [\App\Http\Controllers\Api\Institution\InstitutionCohortsController::class, 'speakingReport'])
+        ->whereNumber('cohortId')->name('api.v1.institution.cohorts.speaking_report');
+
+    Route::get('/earnings', [\App\Http\Controllers\Api\Institution\InstitutionEarningsController::class, 'index'])->name('api.v1.institution.earnings.index');
+    Route::put('/payout-accounts', [\App\Http\Controllers\Api\Institution\InstitutionEarningsController::class, 'savePayoutAccounts'])->name('api.v1.institution.payout_accounts.save');
+    Route::post('/payouts/request', [\App\Http\Controllers\Api\Institution\InstitutionEarningsController::class, 'requestPayout'])->name('api.v1.institution.payouts.request');
+});
+
+// A teacher's invitations from, and memberships in, institutions.
+Route::middleware(['auth:sanctum', 'teacher'])->prefix('teacher/institutions')->group(function () {
+    Route::get('/', [\App\Http\Controllers\Api\Teacher\TeacherInstitutionsController::class, 'index'])->name('api.v1.teacher.institutions.index');
+    Route::post('/{membershipId}/accept', [\App\Http\Controllers\Api\Teacher\TeacherInstitutionsController::class, 'accept'])
+        ->whereNumber('membershipId')->name('api.v1.teacher.institutions.accept');
+    Route::post('/{membershipId}/decline', [\App\Http\Controllers\Api\Teacher\TeacherInstitutionsController::class, 'decline'])
+        ->whereNumber('membershipId')->name('api.v1.teacher.institutions.decline');
+    Route::post('/{membershipId}/leave', [\App\Http\Controllers\Api\Teacher\TeacherInstitutionsController::class, 'leave'])
+        ->whereNumber('membershipId')->name('api.v1.teacher.institutions.leave');
+});
+
 Route::get('/teachers', [TeacherPublicController::class, 'index'])->name('api.v1.teachers.index');
 Route::get('/teachers/{teacherId}/public', [TeacherPublicController::class, 'show'])->name('api.v1.teachers.public');
 Route::get('/courses', [PublicCourseController::class, 'index'])->name('api.v1.courses.index');
@@ -302,6 +358,11 @@ Route::middleware(['auth:sanctum', 'admin'])->prefix('admin')->group(function ()
     Route::get('/teachers/verifications', [TeacherVerificationAdminController::class, 'index'])->name('api.v1.admin.teachers.verifications')->middleware('admin.can:teachers.view');
     Route::post('/teachers/{id}/verify', [TeacherVerificationAdminController::class, 'approve'])->name('api.v1.admin.teachers.verify')->middleware('admin.can:teachers.approve');
     Route::post('/teachers/{id}/reject', [TeacherVerificationAdminController::class, 'reject'])->name('api.v1.admin.teachers.reject')->middleware('admin.can:teachers.approve');
+    Route::get('/institutions', [\App\Http\Controllers\Api\Admin\InstitutionAdminController::class, 'index'])->name('api.v1.admin.institutions.index')->middleware('admin.can:institutions.view');
+    Route::post('/institutions/{id}/approve', [\App\Http\Controllers\Api\Admin\InstitutionAdminController::class, 'approve'])->whereNumber('id')->name('api.v1.admin.institutions.approve')->middleware('admin.can:institutions.approve');
+    Route::post('/institutions/{id}/reject', [\App\Http\Controllers\Api\Admin\InstitutionAdminController::class, 'reject'])->whereNumber('id')->name('api.v1.admin.institutions.reject')->middleware('admin.can:institutions.approve');
+    Route::post('/institutions/{id}/suspend', [\App\Http\Controllers\Api\Admin\InstitutionAdminController::class, 'suspend'])->whereNumber('id')->name('api.v1.admin.institutions.suspend')->middleware('admin.can:institutions.suspend');
+    Route::post('/institutions/{id}/reinstate', [\App\Http\Controllers\Api\Admin\InstitutionAdminController::class, 'reinstate'])->whereNumber('id')->name('api.v1.admin.institutions.reinstate')->middleware('admin.can:institutions.suspend');
     Route::get('/payouts', [\App\Http\Controllers\Api\Admin\AdminDashboardController::class, 'payouts'])->name('api.v1.admin.payouts.index')->middleware('admin.can:payouts.view');
     Route::post('/payouts/{id}/approve', [\App\Http\Controllers\Api\Admin\AdminDashboardController::class, 'approvePayout'])->name('api.v1.admin.payouts.approve')->middleware('admin.can:payouts.approve');
     Route::post('/payouts/{id}/reject', [\App\Http\Controllers\Api\Admin\AdminDashboardController::class, 'rejectPayout'])->name('api.v1.admin.payouts.reject')->middleware('admin.can:payouts.approve');

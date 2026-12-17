@@ -1,4 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:pindo_future_mobile/core/network/api_client.dart';
+import 'package:pindo_future_mobile/features/auth/data/datasources/auth_local_datasource.dart';
+import 'package:pindo_future_mobile/features/classroom/data/datasources/speaking_mode_remote_datasource.dart';
+import 'package:pindo_future_mobile/features/classroom/presentation/widgets/speaking_report_dialog.dart';
 import 'package:pindo_future_mobile/features/teachers/data/models/teacher_dashboard_model.dart';
 import '../modals/create_cohort_modal.dart';
 import '../modals/attendance_excel_sheet_modal.dart';
@@ -408,6 +412,28 @@ class _TeacherGroupsTabState extends State<TeacherGroupsTab> {
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              key: Key('cohort-speaking-report-${cohort.id}'),
+              onPressed: () => SpeakingReportDialog.show(
+                context,
+                heading: 'المشاركة الشفهية • ${cohort.name}',
+                load: () => SpeakingModeRemoteDataSourceImpl(
+                  apiClient: ApiClient(),
+                  tokenProvider: () => AuthLocalDataSourceImpl().getToken(),
+                ).fetchCohortReport(cohort.id),
+              ),
+              icon: const Icon(Icons.record_voice_over_rounded, size: 16, color: Color(0xFF10B981)),
+              label: const Text('المشاركة الشفهية (من تكلّم وكم)', style: TextStyle(color: Colors.white, fontSize: 12)),
+              style: OutlinedButton.styleFrom(
+                side: const BorderSide(color: Color(0xFF10B981)),
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+            ),
           ),
           const SizedBox(height: 8),
           SizedBox(

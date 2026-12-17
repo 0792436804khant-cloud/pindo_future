@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../../../../institutions/presentation/screens/teacher_institutions_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:pindo_future_mobile/core/network/api_client.dart';
 import 'package:pindo_future_mobile/core/utils/session_window_helper.dart';
@@ -512,6 +513,9 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
                 ),
               ),
             ),
+
+          // Language schools / academies: invitations and memberships
+          const TeacherInstitutionsButton(),
 
           // Cohort Chats Button
           Padding(

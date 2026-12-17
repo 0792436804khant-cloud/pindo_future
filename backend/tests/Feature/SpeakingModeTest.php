@@ -33,6 +33,9 @@ class SpeakingModeTest extends TestCase
 
     private int $events = 0;
 
+    /** How LiveKit answers UpdateParticipant: 'ok', 'down' (HTTP 500) or 'absent' (Twirp not_found). */
+    private string $livekit = 'ok';
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -43,6 +46,14 @@ class SpeakingModeTest extends TestCase
                     $this->inRoom,
                     array_keys($this->inRoom),
                 )]);
+            }
+
+            if (str_ends_with($request->url(), '/twirp/livekit.RoomService/UpdateParticipant')) {
+                return match ($this->livekit) {
+                    'down' => Http::response(['code' => 'internal', 'msg' => 'boom'], 500),
+                    'absent' => Http::response(['code' => 'not_found', 'msg' => 'participant not found'], 404),
+                    default => Http::response([]),
+                };
             }
 
             return Http::response([]);
@@ -299,5 +310,65 @@ class SpeakingModeTest extends TestCase
             ->assertJsonPath('session.speaking.enabled', true)
             ->assertJsonPath('session.speaking.max_open_mics', 6)
             ->assertJsonPath('session.speaking.open_all_max_students', 30);
+    }
+
+    public function test_a_livekit_failure_keeps_the_previous_state_and_says_so(): void
+    {
+        $student = $this->students[0];
+        $this->livekit = 'down';
+
+        $this->grant($student)->assertStatus(502)->assertJsonPath('code', 'livekit_failed');
+        $this->assertSame(0, SessionSpeakingGrant::count());
+        $this->assertFalse(AdminAuditLog::where('action', 'speaking.grant')->exists());
+
+        $this->livekit = 'ok';
+        $this->grant($student)->assertOk();
+        $this->livekit = 'down';
+        $this->as($this->teacher)->deleteJson("/api/v1/teacher/sessions/SES_TALK/speaking/grants/{$student->id}")
+            ->assertStatus(502);
+        // Still open on both sides: the teacher can try again.
+        $this->assertSame(1, SessionSpeakingGrant::active()->count());
+    }
+
+    public function test_a_student_not_connected_yet_gets_the_microphone_on_arrival(): void
+    {
+        $student = $this->students[0];
+        $this->livekit = 'absent';
+
+        $this->grant($student)->assertOk()->assertJsonPath('speaking.open_count', 1);
+
+        $this->livekit = 'ok';
+        $before = count($this->permissionCalls());
+        $this->webhook('participant_joined', ['participant' => ['identity' => "student_{$student->id}", 'sid' => 'PA_1']]);
+        $this->assertCount($before + 1, $this->permissionCalls());
+    }
+
+    public function test_an_admin_who_is_not_the_teacher_cannot_open_microphones(): void
+    {
+        $admin = User::create(['name' => 'A', 'email' => 'a@example.com', 'password' => 'Password123!', 'role' => 'admin']);
+
+        $this->grant($this->students[0], $admin)->assertForbidden();
+    }
+
+    public function test_the_teacher_rejoining_changes_no_permission(): void
+    {
+        $this->grant($this->students[0]);
+        $before = count($this->permissionCalls());
+
+        $this->webhook('participant_joined', ['participant' => ['identity' => "teacher_{$this->teacher->id}", 'sid' => 'PA_T']]);
+
+        $this->assertCount($before, $this->permissionCalls());
+    }
+
+    public function test_open_all_leaves_already_open_microphones_alone(): void
+    {
+        $this->grant($this->students[0]);
+        $this->inRoom = array_map(fn (User $s) => "student_{$s->id}", array_slice($this->students, 0, 3));
+
+        $this->as($this->teacher)->postJson('/api/v1/teacher/sessions/SES_TALK/speaking/open-all')
+            ->assertOk()
+            ->assertJsonPath('speaking.open_count', 3)
+            ->assertJsonPath('speaking.opened', [$this->students[1]->id, $this->students[2]->id]);
+        $this->assertSame(3, SessionSpeakingGrant::count());
     }
 }

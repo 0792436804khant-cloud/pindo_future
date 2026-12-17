@@ -10,6 +10,7 @@ import 'package:pindo_future_mobile/features/classroom/data/datasources/speaking
 import 'package:pindo_future_mobile/features/classroom/data/models/room_connection_details_model.dart';
 import 'package:pindo_future_mobile/features/classroom/domain/entities/hand_raise_request.dart';
 import 'package:pindo_future_mobile/features/classroom/domain/entities/speaking_mode_state.dart';
+import 'package:pindo_future_mobile/features/classroom/domain/entities/speaking_report.dart';
 import 'package:pindo_future_mobile/features/classroom/presentation/controllers/speaking_mode_controller.dart';
 import 'package:pindo_future_mobile/features/classroom/presentation/widgets/classroom_controls_bar.dart';
 import 'package:pindo_future_mobile/features/classroom/presentation/widgets/raised_hands_dialog.dart';
@@ -106,6 +107,26 @@ class FakeSpeakingDataSource implements SpeakingModeRemoteDataSource {
     calls.add('sync');
     return false;
   }
+
+  final List<Map<int, int>> activity = [];
+  Object? failActivityWith;
+  SpeakingReport report = const SpeakingReport(title: 'حصة');
+
+  @override
+  Future<void> recordActivity(String sessionId, Map<int, int> secondsByStudent) async {
+    final f = failActivityWith;
+    if (f != null) throw f;
+    activity.add(Map.of(secondsByStudent));
+  }
+
+  @override
+  Future<SpeakingReport> fetchSessionReport(String sessionId) async {
+    calls.add('report');
+    return report;
+  }
+
+  @override
+  Future<SpeakingReport> fetchCohortReport(int cohortId) async => report;
 }
 
 List<SpeakingStudentRow> _rows(int count, {Set<int> hands = const {}, Set<int> speaking = const {}}) => [

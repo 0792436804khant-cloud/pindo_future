@@ -106,7 +106,8 @@ class PaymentGatewayService
 
             // B. Create Teacher Earning Record
             TeacherEarning::create([
-                'teacher_id' => $course->teacher_id,
+                'teacher_id' => $course->earningRecipientId(),
+                'institution_id' => $course->institution_id,
                 'order_id' => $order->id,
                 'course_id' => $course->id,
                 'gross_amount' => $amount,
@@ -197,7 +198,8 @@ class PaymentGatewayService
             ]);
 
             TeacherEarning::create([
-                'teacher_id' => $course->teacher_id,
+                'teacher_id' => $course->earningRecipientId(),
+                'institution_id' => $course->institution_id,
                 'order_id' => $order->id,
                 'course_id' => $course->id,
                 'gross_amount' => $amount,

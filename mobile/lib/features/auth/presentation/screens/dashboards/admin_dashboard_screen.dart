@@ -10,6 +10,8 @@ import 'package:pindo_future_mobile/features/auth/data/models/admin_dashboard_mo
 import 'package:pindo_future_mobile/features/auth/domain/entities/user.dart';
 import 'package:pindo_future_mobile/features/auth/presentation/controllers/auth_controller.dart';
 import 'package:pindo_future_mobile/features/auth/presentation/widgets/user_account_settings_modal.dart';
+import 'package:pindo_future_mobile/features/institutions/data/institution_remote_datasource.dart';
+import 'package:pindo_future_mobile/features/institutions/presentation/widgets/admin_institutions_panel.dart';
 
 class AdminDashboardScreen extends StatefulWidget {
   final User user;
@@ -440,6 +442,13 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   if (_selectedTab == 2) _buildReceiptsTab(),
                   if (_selectedTab == 3) _buildPayoutsTab(),
                   if (_selectedTab == 4) _buildClusterMonitoringTab(),
+                  if (_selectedTab == 5)
+                    AdminInstitutionsPanel(
+                      api: InstitutionRemoteDataSource(
+                        apiClient: ApiClient(),
+                        tokenProvider: () => AuthLocalDataSourceImpl().getToken(),
+                      ),
+                    ),
 
                   const SizedBox(height: 40),
                 ],
@@ -552,6 +561,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       {'title': 'إيصالات الدفع (${_dashboard.pendingReceipts.length})', 'icon': Icons.receipt_long_rounded},
       {'title': 'طلبات السحب (${_dashboard.pendingPayouts.length})', 'icon': Icons.payments_rounded},
       {'title': 'مراقبة البث SFU', 'icon': Icons.speed_rounded},
+      {'title': 'المدارس والأكاديميات', 'icon': Icons.apartment_rounded},
     ];
 
     return SingleChildScrollView(

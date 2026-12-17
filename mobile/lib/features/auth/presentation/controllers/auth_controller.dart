@@ -139,6 +139,7 @@ class AuthController extends ChangeNotifier {
     List<String>? teachingLevels,
     List<String>? teachingYears,
     List<String>? teachingSubjects,
+    Map<String, dynamic>? institution,
   }) async {
     _status = AuthStatus.authenticating;
     _errorMessage = null;
@@ -158,6 +159,7 @@ class AuthController extends ChangeNotifier {
         teachingLevels: teachingLevels,
         teachingYears: teachingYears,
         teachingSubjects: teachingSubjects,
+        institution: institution,
       );
 
       _currentUser = user;

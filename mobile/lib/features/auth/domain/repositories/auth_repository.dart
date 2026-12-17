@@ -23,6 +23,7 @@ abstract class AuthRepository {
     List<String>? teachingLevels,
     List<String>? teachingYears,
     List<String>? teachingSubjects,
+    Map<String, dynamic>? institution,
   });
 
   /// Fetch currently authenticated user profile

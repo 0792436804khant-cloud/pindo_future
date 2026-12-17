@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Course;
 use App\Models\Enrollment;
 use App\Models\User;
+use App\Support\TeachingTracks;
 use App\Services\BilingualTaxonomyService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -35,6 +36,18 @@ class TeacherPublicController extends Controller
                 $q->whereRaw('LOWER(name) LIKE ?', [$term])
                   ->orWhereRaw('LOWER(email) LIKE ?', [$term])
                   ->orWhereRaw('LOWER(COALESCE(teacher_id, \'\')) LIKE ?', [$term]);
+            });
+        }
+
+        // Languages & Academies: teachers with an open cohort in that track (and language).
+        $track = $request->query('track');
+        if (in_array($track, [TeachingTracks::LANGUAGES, TeachingTracks::ACADEMY], true)) {
+            $language = $request->query('language');
+            $query->whereHas('cohorts', function ($q) use ($track, $language) {
+                $q->where('is_active', true)->where('track', $track);
+                if (is_string($language) && $language !== '') {
+                    $q->where('language', $language);
+                }
             });
         }
 

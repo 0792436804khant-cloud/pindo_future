@@ -38,7 +38,12 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
   final _registerConfirmPasswordController = TextEditingController();
   final _registerTeacherIdController = TextEditingController();
   final _registerStudentIdController = TextEditingController();
-  final _registerSubjectsController = TextEditingController(text: 'Advanced Mathematics, Physics & Chemistry');
+  final _registerSubjectsController = TextEditingController();
+
+  // Language school / academy registration
+  final _registerInstitutionNameController = TextEditingController();
+  String _institutionType = 'language_school';
+  int? _institutionWilaya;
 
   // Teacher Classification Form State
   final List<String> _teacherAvailableLevels = [
@@ -48,6 +53,14 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
     'University & Higher Ed',
   ];
   final Set<String> _teacherSelectedLevels = {'High School (Secondary)'};
+
+  /// Arabic labels of the levels (the stored values stay as the server already knows them).
+  static const Map<String, String> _teacherLevelLabels = {
+    'Primary School (Primaire)': 'الابتدائي',
+    'Middle School (CEM)': 'المتوسط',
+    'High School (Secondary)': 'الثانوي',
+    'University & Higher Ed': 'الجامعي والتعليم العالي',
+  };
 
   final List<String> _teacherAvailableYears = [
     '1AP', '2AP', '3AP', '4AP', '5AP',
@@ -102,6 +115,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
     _registerTeacherIdController.dispose();
     _registerStudentIdController.dispose();
     _registerSubjectsController.dispose();
+    _registerInstitutionNameController.dispose();
     super.dispose();
   }
 
@@ -120,19 +134,19 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
   String _getPasswordStrengthLabel(int score) {
     switch (score) {
       case 0:
-        return 'No Password Entered';
+        return 'لم تُكتب كلمة سر';
       case 1:
-        return 'Very Weak';
+        return 'ضعيفة جداً';
       case 2:
-        return 'Weak';
+        return 'ضعيفة';
       case 3:
-        return 'Moderate';
+        return 'متوسطة';
       case 4:
-        return 'Strong';
+        return 'قوية';
       case 5:
-        return 'Bulletproof Security';
+        return 'قوية جداً';
       default:
-        return 'Moderate';
+        return 'متوسطة';
     }
   }
 
@@ -219,7 +233,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
     if (!_agreedToSecurityPolicy) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Please accept the Security & Acceptable Use Policy to proceed.'),
+          content: Text('وافق على سياسة الاستخدام والأمان للمتابعة.'),
           backgroundColor: Color(0xFFEF4444),
         ),
       );
@@ -230,7 +244,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
       if (_teacherSelectedLevels.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Please select at least one Educational Level you teach.'),
+            content: Text('اختر طوراً تعليمياً واحداً على الأقل تدرّسه.'),
             backgroundColor: Color(0xFFEF4444),
           ),
         );
@@ -239,7 +253,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
       if (_teacherSelectedYears.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Please select at least one Academic Year / Grade you teach.'),
+            content: Text('اختر سنة دراسية واحدة على الأقل تدرّسها.'),
             backgroundColor: Color(0xFFEF4444),
           ),
         );
@@ -248,7 +262,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
       if (_registerSubjectsController.text.trim().isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Please specify the Subject(s) you teach.'),
+            content: Text('اكتب المادة أو المواد التي تدرّسها.'),
             backgroundColor: Color(0xFFEF4444),
           ),
         );
@@ -279,6 +293,13 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
                 .where((s) => s.isNotEmpty)
                 .toList()
             : null,
+        institution: _registerRole == UserRole.institution
+            ? {
+                'institution_type': _institutionType,
+                'institution_name': _registerInstitutionNameController.text.trim(),
+                if (_institutionWilaya != null) 'wilaya': _institutionWilaya,
+              }
+            : null,
       );
 
       if (success && mounted) {
@@ -292,7 +313,9 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
   Widget build(BuildContext context) {
     final authController = widget.authController;
 
-    return Scaffold(
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
       backgroundColor: const Color(0xFF070B14),
       body: Stack(
         children: [
@@ -406,7 +429,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
                                               SizedBox(width: 6),
                                               Flexible(
                                                 child: Text(
-                                                  'عرض مميزات المنصة • Platform Intro',
+                                                  'عرض مميزات المنصة',
                                                   overflow: TextOverflow.ellipsis,
                                                   style: TextStyle(
                                                     color: Color(0xFF5EEAD4),
@@ -434,6 +457,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
           ),
         ],
       ),
+    ),
     );
   }
 
@@ -460,7 +484,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
               ),
             ),
             icon: const Text(
-              'تخطي • Skip',
+              'تخطي',
               style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
             ),
             label: const Icon(Icons.arrow_forward_rounded, size: 15),
@@ -499,7 +523,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
                 SizedBox(width: 10),
                 Flexible(
                   child: Text(
-                    'ابدأ الآن • إنشاء حساب أو الدخول',
+                    'ابدأ الآن: إنشاء حساب أو الدخول',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: Colors.white,
@@ -526,7 +550,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
               _showMobileShowcaseIntro = false;
             }),
             child: const Text(
-              'لديك حساب بالفعل؟ تسجيل الدخول • Sign In',
+              'لديك حساب بالفعل؟ تسجيل الدخول',
               style: TextStyle(
                 color: Color(0xFF5EEAD4),
                 fontSize: 13,
@@ -637,7 +661,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
                   fit: BoxFit.scaleDown,
                   alignment: Alignment.centerLeft,
                   child: Text(
-                    'SYSTEM SECURE • 30,000 CAPACITY LIVE SFU',
+                    'منصة آمنة • حصص مباشرة لآلاف التلاميذ',
                     style: TextStyle(
                       color: Color(0xFF34D399),
                       fontSize: 11,
@@ -665,9 +689,9 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
               fontFamily: 'Roboto',
             ),
             children: const [
-              TextSpan(text: 'Next-Generation\n', style: TextStyle(color: Colors.white)),
+              TextSpan(text: 'تعلّم مباشر\n', style: TextStyle(color: Colors.white)),
               TextSpan(
-                text: 'Livestreaming & Learning',
+                text: 'مع أفضل الأساتذة',
                 style: TextStyle(
                   color: Color(0xFF2DD4BF),
                 ),
@@ -681,7 +705,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
         const SizedBox(height: 14),
 
         Text(
-          'Empowering educators and students with high-concurrency WebRTC masterclasses, interactive whiteboards, Algerian Dinar (DZD) payments, and zero-trust account security.',
+          'حصص مباشرة تفاعلية، سبورة مشتركة، دعم مدرسي ولغات وأكاديميات، دفع بالدينار الجزائري، وحسابات محمية.',
           style: TextStyle(
             color: const Color(0xFF94A3B8),
             fontSize: isCompactMobile ? 13.5 : 14,
@@ -696,8 +720,8 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
         _buildFeatureItem(
           icon: Icons.security,
           iconColor: const Color(0xFF10B981),
-          title: 'Zero-Trust Account Defense',
-          subtitle: 'Sanctum token hashing & active anti-brute force rate limiting.',
+          title: 'حسابات محمية',
+          subtitle: 'تشفير الجلسات وحماية من محاولات التخمين المتكررة.',
         )
             .animate()
             .fadeIn(delay: 260.ms, duration: 380.ms)
@@ -706,8 +730,8 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
         _buildFeatureItem(
           icon: Icons.draw,
           iconColor: const Color(0xFF38BDF8),
-          title: 'Interactive Vector Whiteboard',
-          subtitle: 'Sub-50ms synchronized drawing, geometric tools & saved snapshots.',
+          title: 'سبورة تفاعلية',
+          subtitle: 'رسم متزامن فوري، أدوات هندسية، وحفظ لقطات السبورة.',
         )
             .animate()
             .fadeIn(delay: 340.ms, duration: 380.ms)
@@ -716,8 +740,8 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
         _buildFeatureItem(
           icon: Icons.payments,
           iconColor: const Color(0xFFF59E0B),
-          title: 'Algerian Dinar (DZD) Monetization',
-          subtitle: 'Teachers keep 85% of live sessions and 90% of library sales, paid out by CCP.',
+          title: 'الدفع بالدينار الجزائري',
+          subtitle: 'يحتفظ الأستاذ بـ 85% من الحصص المباشرة و90% من المكتبة، والسحب عبر CCP.',
         )
             .animate()
             .fadeIn(delay: 420.ms, duration: 380.ms)
@@ -726,8 +750,8 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
         _buildFeatureItem(
           icon: Icons.family_restroom,
           iconColor: const Color(0xFFA855F7),
-          title: 'Guardian Oversight Engine',
-          subtitle: 'Real-time parent portal tracking attendance and academic milestones.',
+          title: 'متابعة الأولياء',
+          subtitle: 'يتابع الولي الحضور والنتائج لحظة بلحظة.',
         )
             .animate()
             .fadeIn(delay: 500.ms, duration: 380.ms)
@@ -826,7 +850,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
         ),
         const SizedBox(height: 6),
         const Text(
-          'Zero-Trust Secured Educational Workspace',
+          'منصة تعليمية آمنة',
           style: TextStyle(color: Color(0xFF94A3B8), fontSize: 13),
         ),
       ],
@@ -921,7 +945,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
                     SizedBox(width: 6),
                     Flexible(
                       child: Text(
-                        'Privacy Policy & Terms of Service',
+                        'سياسة الخصوصية وشروط الاستخدام',
                         style: TextStyle(
                           color: Color(0xFF2DD4BF),
                           fontSize: 12,
@@ -956,7 +980,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
         children: [
           Expanded(
             child: _tabPill(
-              title: 'Sign In',
+              title: 'تسجيل الدخول',
               icon: Icons.login,
               isSelected: _activeTabIndex == 0,
               onTap: () => setState(() => _activeTabIndex = 0),
@@ -964,7 +988,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
           ),
           Expanded(
             child: _tabPill(
-              title: 'Create Account',
+              title: 'إنشاء حساب',
               icon: Icons.person_add_alt_1,
               isSelected: _activeTabIndex == 1,
               onTap: () => setState(() => _activeTabIndex = 1),
@@ -1037,15 +1061,15 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
         children: [
           _buildGlassField(
             controller: _loginEmailController,
-            label: 'Email Address',
+            label: 'البريد الإلكتروني',
             hint: 'name@pindofuture.com',
             icon: Icons.email_outlined,
             keyboardType: TextInputType.emailAddress,
             autofillHints: const [AutofillHints.username, AutofillHints.email],
             textInputAction: TextInputAction.next,
             validator: (v) {
-              if (v == null || v.trim().isEmpty) return 'Email is required';
-              if (!v.contains('@') || !v.contains('.')) return 'Enter a valid email address';
+              if (v == null || v.trim().isEmpty) return 'البريد الإلكتروني مطلوب';
+              if (!v.contains('@') || !v.contains('.')) return 'أدخل بريداً إلكترونياً صحيحاً';
               return null;
             },
           ),
@@ -1053,7 +1077,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
 
           _buildGlassField(
             controller: _loginPasswordController,
-            label: 'Password',
+            label: 'كلمة السر',
             hint: '••••••••••••',
             icon: Icons.lock_outline,
             obscureText: _loginObscurePassword,
@@ -1069,7 +1093,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
               onPressed: () => setState(() => _loginObscurePassword = !_loginObscurePassword),
             ),
             validator: (v) {
-              if (v == null || v.isEmpty) return 'Password is required';
+              if (v == null || v.isEmpty) return 'كلمة السر مطلوبة';
               return null;
             },
           ),
@@ -1089,7 +1113,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
                 SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'Protected by Sanctum Token Encryption & Anti-Brute-Force Rate Limiting.',
+                    'حسابك محمي بتشفير الجلسات وبحد لمحاولات الدخول الخاطئة.',
                     style: TextStyle(color: Color(0xFF94A3B8), fontSize: 11),
                   ),
                 ),
@@ -1100,7 +1124,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
 
           // Dynamic Animated Submit Button
           _buildDynamicSubmitButton(
-            label: 'Sign In to Workspace',
+            label: 'دخول',
             icon: Icons.login,
             isLoading: authController.isAuthenticating,
             onPressed: _submitSignIn,
@@ -1137,17 +1161,19 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
         children: [
           // Role Selection Cards
           const Text(
-            'Select Workspace Role',
+            'نوع الحساب',
             style: TextStyle(color: Color(0xFFCBD5E1), fontSize: 12, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 8),
           Row(
             children: [
-              _rolePill(UserRole.student, 'Student', Icons.school),
+              _rolePill(UserRole.student, 'تلميذ', Icons.school),
               const SizedBox(width: 6),
-              _rolePill(UserRole.teacher, 'Teacher', Icons.cast_for_education),
+              _rolePill(UserRole.teacher, 'أستاذ', Icons.cast_for_education),
               const SizedBox(width: 6),
-              _rolePill(UserRole.parent, 'Parent', Icons.family_restroom),
+              _rolePill(UserRole.parent, 'ولي', Icons.family_restroom),
+              const SizedBox(width: 6),
+              _rolePill(UserRole.institution, 'مؤسسة', Icons.apartment_rounded, key: const Key('role_institution')),
             ],
           ),
           const SizedBox(height: 16),
@@ -1155,23 +1181,23 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
           _buildGlassField(
             controller: _registerNameController,
             autofillHints: const [AutofillHints.name],
-            label: 'Full Legal Name',
-            hint: 'e.g. Ada Lovelace',
+            label: _registerRole == UserRole.institution ? 'الاسم الكامل لمالك المؤسسة' : 'الاسم الكامل',
+            hint: 'مثال: أمين بن علي',
             icon: Icons.person_outline,
-            validator: (v) => (v == null || v.trim().length < 2) ? 'Full name is required (min 2 chars)' : null,
+            validator: (v) => (v == null || v.trim().length < 2) ? 'الاسم مطلوب (حرفان على الأقل)' : null,
           ),
           const SizedBox(height: 14),
 
           _buildGlassField(
             controller: _registerEmailController,
             autofillHints: const [AutofillHints.username, AutofillHints.email],
-            label: 'Email Address',
+            label: 'البريد الإلكتروني',
             hint: 'name@domain.com',
             icon: Icons.email_outlined,
             keyboardType: TextInputType.emailAddress,
             validator: (v) {
-              if (v == null || v.trim().isEmpty) return 'Email is required';
-              if (!v.contains('@') || !v.contains('.')) return 'Enter a valid email';
+              if (v == null || v.trim().isEmpty) return 'البريد الإلكتروني مطلوب';
+              if (!v.contains('@') || !v.contains('.')) return 'أدخل بريداً إلكترونياً صحيحاً';
               return null;
             },
           ),
@@ -1180,17 +1206,17 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
           _buildGlassField(
             controller: _registerPhoneController,
             autofillHints: const [AutofillHints.telephoneNumber],
-            label: 'Phone Number / رقم الهاتف (للتواصل معك)',
-            hint: 'e.g. 0550 12 34 56',
+            label: 'رقم الهاتف (للتواصل معك)',
+            hint: 'مثال: 0550 12 34 56',
             icon: Icons.phone_outlined,
             keyboardType: TextInputType.phone,
             validator: (v) {
               final cleaned = (v ?? '').trim();
               if (cleaned.isEmpty) {
-                return 'رقم الهاتف مطلوب للتواصل معك (Phone number is required)';
+                return 'رقم الهاتف مطلوب للتواصل معك';
               }
               if (!RegExp(r'^[0-9+\s()-]{8,25}$').hasMatch(cleaned)) {
-                return 'يرجى إدخال رقم هاتف صحيح (Enter a valid phone number)';
+                return 'أدخل رقم هاتف صحيحاً';
               }
               return null;
             },
@@ -1200,8 +1226,8 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
           if (_registerRole == UserRole.teacher) ...[
             _buildGlassField(
               controller: _registerTeacherIdController,
-              label: 'Instructor Profile ID (Optional Deep Link)',
-              hint: 'e.g. TCH_ALAN_2026',
+              label: 'رمز صفحة الأستاذ (اختياري)',
+              hint: 'مثال: TCH_AMINE_2026',
               icon: Icons.badge_outlined,
             ),
             const SizedBox(height: 14),
@@ -1210,15 +1236,20 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
             const SizedBox(height: 14),
           ],
 
+          if (_registerRole == UserRole.institution) ...[
+            _buildInstitutionSection(),
+            const SizedBox(height: 14),
+          ],
+
           if (_registerRole == UserRole.parent) ...[
             _buildGlassField(
               controller: _registerStudentIdController,
-              label: "Child's Student ID / Family Code (Mandatory)",
-              hint: 'e.g. PINDO-FAM-0002, PINDO-STU-..., STU_... or Student Email',
+              label: 'رمز التلميذ أو رمز العائلة (إجباري)',
+              hint: 'مثال: PINDO-FAM-0002 أو PINDO-STU-... أو بريد التلميذ',
               icon: Icons.family_restroom,
               validator: (v) {
                 if (v == null || v.trim().isEmpty) {
-                  return 'Student ID is strictly required to create a parent account';
+                  return 'رمز التلميذ إجباري لإنشاء حساب ولي';
                 }
                 return null;
               },
@@ -1237,7 +1268,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
                   SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Security Rule: Guardian accounts require a verified Student ID to link parental oversight and protect student privacy.',
+                      'لحماية خصوصية التلميذ، يُربط حساب الولي برمز تلميذ موجود فقط.',
                       style: TextStyle(color: Color(0xFF99F6E4), fontSize: 11),
                     ),
                   ),
@@ -1250,8 +1281,8 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
           _buildGlassField(
             controller: _registerPasswordController,
             autofillHints: const [AutofillHints.newPassword],
-            label: 'Create Master Password',
-            hint: 'Min 8 chars, uppercase, number & symbol',
+            label: 'كلمة السر',
+            hint: '8 أحرف على الأقل، حرف كبير، رقم ورمز',
             icon: Icons.lock_outline,
             obscureText: _registerObscurePassword,
             suffixIcon: IconButton(
@@ -1263,9 +1294,9 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
               onPressed: () => setState(() => _registerObscurePassword = !_registerObscurePassword),
             ),
             validator: (v) {
-              if (v == null || v.length < 8) return 'Password must be at least 8 characters';
-              if (!v.contains(RegExp(r'[A-Z]'))) return 'Must include at least 1 uppercase letter';
-              if (!v.contains(RegExp(r'[0-9]'))) return 'Must include at least 1 number';
+              if (v == null || v.length < 8) return 'كلمة السر 8 أحرف على الأقل';
+              if (!v.contains(RegExp(r'[A-Z]'))) return 'أضف حرفاً لاتينياً كبيراً واحداً على الأقل';
+              if (!v.contains(RegExp(r'[0-9]'))) return 'أضف رقماً واحداً على الأقل';
               return null;
             },
           ),
@@ -1276,7 +1307,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text('Password Strength:', style: TextStyle(color: Color(0xFF94A3B8), fontSize: 11)),
+                const Text('قوة كلمة السر:', style: TextStyle(color: Color(0xFF94A3B8), fontSize: 11)),
                 Text(
                   strengthLabel,
                   style: TextStyle(color: strengthColor, fontSize: 11, fontWeight: FontWeight.bold),
@@ -1305,15 +1336,15 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
               ),
               child: Column(
                 children: [
-                  _ruleCheck('At least 8 characters long', hasLength),
+                  _ruleCheck('8 أحرف على الأقل', hasLength),
                   const SizedBox(height: 4),
-                  _ruleCheck('Uppercase letter (A-Z)', hasUpper),
+                  _ruleCheck('حرف لاتيني كبير (A-Z)', hasUpper),
                   const SizedBox(height: 4),
-                  _ruleCheck('Lowercase letter (a-z)', hasLower),
+                  _ruleCheck('حرف لاتيني صغير (a-z)', hasLower),
                   const SizedBox(height: 4),
-                  _ruleCheck('Numeric digit (0-9)', hasNumber),
+                  _ruleCheck('رقم (0-9)', hasNumber),
                   const SizedBox(height: 4),
-                  _ruleCheck('Special symbol (!@#\$%^&*)', hasSpecial),
+                  _ruleCheck('رمز خاص (!@#\$%^&*)', hasSpecial),
                 ],
               ),
             ),
@@ -1323,8 +1354,8 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
           _buildGlassField(
             controller: _registerConfirmPasswordController,
             autofillHints: const [AutofillHints.newPassword],
-            label: 'Confirm Master Password',
-            hint: 'Re-enter your password',
+            label: 'تأكيد كلمة السر',
+            hint: 'أعد كتابة كلمة السر',
             icon: Icons.lock_reset,
             obscureText: _registerObscureConfirmPassword,
             suffixIcon: IconButton(
@@ -1336,7 +1367,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
               onPressed: () => setState(() => _registerObscureConfirmPassword = !_registerObscureConfirmPassword),
             ),
             validator: (v) {
-              if (v != _registerPasswordController.text) return 'Passwords do not match';
+              if (v != _registerPasswordController.text) return 'كلمتا السر غير متطابقتين';
               return null;
             },
           ),
@@ -1351,7 +1382,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
                 ),
                 const SizedBox(width: 6),
                 Text(
-                  passwordsMatch ? 'Passwords match securely' : 'Passwords do not match yet',
+                  passwordsMatch ? 'كلمتا السر متطابقتان' : 'كلمتا السر غير متطابقتين بعد',
                   style: TextStyle(
                     fontSize: 11,
                     color: passwordsMatch ? const Color(0xFF34D399) : const Color(0xFFF87171),
@@ -1371,7 +1402,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
             dense: true,
             activeColor: const Color(0xFF0D9488),
             title: const Text(
-              'I agree to Zero-Trust Security Policies & Sanctum Encryption Standards.',
+              'أوافق على سياسة الاستخدام والخصوصية والأمان.',
               style: TextStyle(color: Color(0xFF94A3B8), fontSize: 11),
             ),
             controlAffinity: ListTileControlAffinity.leading,
@@ -1380,13 +1411,124 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
 
           // Dynamic Animated Register Button
           _buildDynamicSubmitButton(
-            label: 'Create Secure Account',
+            label: _registerRole == UserRole.institution ? 'إنشاء حساب المؤسسة' : 'إنشاء الحساب',
             icon: Icons.person_add_alt_1,
             isLoading: authController.isAuthenticating,
             onPressed: _submitRegister,
           ),
         ],
       ),
+      ),
+    );
+  }
+
+  /// Language school / academy: type, name and wilaya. The owner's ID card is sent after
+  /// registration from the institution dashboard.
+  Widget _buildInstitutionSection() {
+    Widget typeOption(String value, String title, String subtitle, IconData icon) {
+      final selected = _institutionType == value;
+      return Expanded(
+        child: InkWell(
+          key: Key('institution_type_$value'),
+          onTap: () => setState(() => _institutionType = value),
+          borderRadius: BorderRadius.circular(12),
+          child: Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: selected ? const Color(0xFF0D9488).withValues(alpha: 0.22) : Colors.white.withValues(alpha: 0.05),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: selected ? const Color(0xFF2DD4BF) : Colors.white24, width: 1.2),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(icon, size: 18, color: selected ? const Color(0xFF2DD4BF) : Colors.white60),
+                const SizedBox(height: 6),
+                Text(title, style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 2),
+                Text(subtitle, style: const TextStyle(color: Colors.white60, fontSize: 10.5)),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFF0F766E).withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFF2DD4BF).withValues(alpha: 0.35)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'نوع المؤسسة',
+            style: TextStyle(color: Color(0xFFCBD5E1), fontSize: 12, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              typeOption('language_school', 'مدرسة لغات', 'لغات بمستويات A1 إلى C2', Icons.translate_rounded),
+              const SizedBox(width: 8),
+              typeOption('academy', 'أكاديمية', 'برمجة، تصميم، قرآن، موسيقى...', Icons.workspace_premium_outlined),
+            ],
+          ),
+          const SizedBox(height: 14),
+          _buildGlassField(
+            controller: _registerInstitutionNameController,
+            label: 'اسم المؤسسة',
+            hint: _institutionType == 'academy' ? 'مثال: أكاديمية المبرمج الصغير' : 'مثال: مدرسة النجاح للغات',
+            icon: Icons.apartment_rounded,
+            validator: (v) => (_registerRole == UserRole.institution && (v == null || v.trim().length < 2))
+                ? 'اكتب اسم المؤسسة'
+                : null,
+          ),
+          const SizedBox(height: 14),
+          const Text(
+            'الولاية',
+            style: TextStyle(color: Color(0xFFCBD5E1), fontSize: 12, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 6),
+          DropdownButtonFormField<int>(
+            key: const Key('institution_wilaya'),
+            initialValue: _institutionWilaya,
+            isExpanded: true,
+            dropdownColor: const Color(0xFF0F172A),
+            style: const TextStyle(color: Colors.white, fontSize: 13),
+            hint: const Text('اختر الولاية', style: TextStyle(color: Color(0xFF64748B), fontSize: 12)),
+            decoration: InputDecoration(
+              isDense: true,
+              filled: true,
+              fillColor: Colors.white.withValues(alpha: 0.07),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.16)),
+              ),
+            ),
+            items: AlgerianEducationConstants.wilayas.entries
+                .map((e) => DropdownMenuItem(value: e.key, child: Text('${e.key} - ${e.value}', overflow: TextOverflow.ellipsis)))
+                .toList(),
+            onChanged: (v) => setState(() => _institutionWilaya = v),
+          ),
+          const SizedBox(height: 12),
+          const Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.badge_outlined, size: 15, color: Color(0xFF5EEAD4)),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'بعد إنشاء الحساب ترفع صورة بطاقة هوية المالك من لوحة المؤسسة. تراجعها الإدارة، وبعد القبول تدعو أساتذتك وتفتح أفواجك.',
+                  style: TextStyle(color: Color(0xFF99F6E4), fontSize: 11, height: 1.5),
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -1422,7 +1564,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Teacher Teaching Specialization',
+                      'تخصص الأستاذ',
                       style: TextStyle(
                         color: Colors.white,
                         fontSize: 13.5,
@@ -1431,7 +1573,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
                       ),
                     ),
                     Text(
-                      'تصنيف الأستاذ: حدد الأطوار، السنوات، والمواد لتصنيفك للطلاب',
+                      'حدد الأطوار والسنوات والمواد ليجدك التلاميذ',
                       style: TextStyle(
                         color: Colors.white60,
                         fontSize: 11,
@@ -1446,7 +1588,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
 
           // 1. Levels Taught (Multi-select)
           const Text(
-            '1. Educational Levels You Teach (الأطوار التعليمية):',
+            '1. الأطوار التي تدرّسها:',
             style: TextStyle(
               color: Color(0xFFCBD5E1),
               fontSize: 12,
@@ -1492,7 +1634,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
                       const SizedBox(width: 6),
                       Flexible(
                         child: Text(
-                          lvl,
+                          _teacherLevelLabels[lvl] ?? lvl,
                           style: TextStyle(
                             color: isSelected ? Colors.white : Colors.white70,
                             fontSize: 11.5,
@@ -1510,7 +1652,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
 
           // 2. Years / Grades Taught (Multi-select)
           const Text(
-            '2. Academic Years / Grades You Teach (السنوات الدراسية):',
+            '2. السنوات الدراسية:',
             style: TextStyle(
               color: Color(0xFFCBD5E1),
               fontSize: 12,
@@ -1575,8 +1717,8 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
           // 3. Subjects Taught
           _buildGlassField(
             controller: _registerSubjectsController,
-            label: '3. Subjects You Teach (المواد المدرسة - مفصولة بفواصل):',
-            hint: 'e.g. Advanced Mathematics, Physics & Chemistry',
+            label: '3. المواد التي تدرّسها (افصل بينها بفاصلة ,):',
+            hint: 'مثال: الرياضيات, العلوم الفيزيائية',
             icon: Icons.menu_book_rounded,
           ),
           const SizedBox(height: 6),
@@ -1585,18 +1727,18 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
             spacing: 6,
             runSpacing: 6,
             children: [
-              'Advanced Mathematics',
-              'Physics & Chemistry',
-              'Natural Sciences',
-              'Arabic Literature',
-              'History & Geography (الاجتماعيات)',
-              'Islamic Sciences (العلوم الإسلامية)',
-              'Computer Science & Algorithms',
-              'Philosophy',
-              'French Language',
-              'English Language',
-              'Economics & Accounting',
-              'Engineering (Civil/Elec/Mech)',
+              'الرياضيات',
+              'العلوم الفيزيائية',
+              'العلوم الطبيعية',
+              'اللغة العربية وآدابها',
+              'التاريخ والجغرافيا',
+              'العلوم الإسلامية',
+              'الإعلام الآلي',
+              'الفلسفة',
+              'اللغة الفرنسية',
+              'اللغة الإنجليزية',
+              'الاقتصاد والمحاسبة',
+              'الهندسة',
             ].map((sub) {
               return GlassmorphicScaleButton(
                 onPressed: () {
@@ -1742,11 +1884,12 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
     );
   }
 
-  Widget _rolePill(UserRole role, String label, IconData icon) {
+  Widget _rolePill(UserRole role, String label, IconData icon, {Key? key}) {
     final isSelected = _registerRole == role;
 
     return Expanded(
       child: InkWell(
+        key: key,
         onTap: () => setState(() => _registerRole = role),
         borderRadius: BorderRadius.circular(10),
         child: Container(
@@ -1911,7 +2054,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
                       ),
                       SizedBox(width: 12),
                       Text(
-                        'Authenticating...',
+                        'لحظة من فضلك...',
                         style: TextStyle(
                           color: Colors.white,
                           fontSize: 14,

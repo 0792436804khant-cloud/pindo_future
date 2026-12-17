@@ -16,6 +16,7 @@ class TeacherEarning extends Model
 
     protected $fillable = [
         'teacher_id',
+        'institution_id',
         'order_id',
         'course_id',
         'cohort_id',

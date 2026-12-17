@@ -9,7 +9,9 @@ class ClassroomSessionPolicy
 {
     /**
      * Open and close students' microphones, and turn speaking mode on or off: only the session's
-     * teacher. (Institution owners and managers will be added with the Languages & Academies branch.)
+     * teacher, who is in the room. In an institution's cohort that is the teacher the institution
+     * assigned; the owner and managers follow participation through the cohort speaking report
+     * (StudyCohortPolicy::viewSpeakingReport) and never control a class they are not in.
      */
     public function manageSpeaking(User $user, ClassroomSession $session): bool
     {

@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../../../../core/errors/exceptions.dart';
 import '../../data/datasources/speaking_mode_remote_datasource.dart';
 import '../../domain/entities/speaking_mode_state.dart';
+import '../../domain/speaking_time_tracker.dart';
 
 /// One student in the room, as the teacher's microphones panel shows them.
 class SpeakingStudentRow {
@@ -34,6 +37,13 @@ class SpeakingModeController extends ChangeNotifier {
   bool _bulkBusy = false;
   final Set<int> _pending = {};
   bool _disposed = false;
+
+  // Speaking time: read once a second, uploaded every [uploadEvery].
+  final SpeakingTimeTracker tracker = SpeakingTimeTracker();
+  Timer? _measureTimer;
+  int _ticksSinceUpload = 0;
+  bool _uploading = false;
+  static const int uploadEvery = 30;
 
   SpeakingModeController({
     required this.dataSource,
@@ -135,6 +145,55 @@ class SpeakingModeController extends ChangeNotifier {
     return e.message;
   }
 
+  /// Starts adding up how long each student with an open microphone is heard.
+  /// [speakingNow] returns the identities LiveKit currently detects as speaking.
+  void startMeasuring(Iterable<String> Function() speakingNow, {DateTime Function()? clock}) {
+    _measureTimer?.cancel();
+    final now = clock ?? DateTime.now;
+    tracker.tick(now(), const []);
+    _measureTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      measureOnce(speakingNow(), now());
+    });
+  }
+
+  /// One reading (exposed for tests). Only students whose microphone is open are counted.
+  void measureOnce(Iterable<String> speaking, DateTime now) {
+    tracker.tick(now, speaking.where(isGranted));
+    if (++_ticksSinceUpload >= uploadEvery) {
+      _ticksSinceUpload = 0;
+      unawaited(uploadSpeakingTime());
+    }
+  }
+
+  /// Sends the seconds measured so far; kept for the next batch if the upload fails.
+  Future<void> uploadSpeakingTime() async {
+    if (_uploading) return;
+    final batch = tracker.takeWholeSeconds();
+    final byStudent = <int, int>{};
+    batch.forEach((identity, seconds) {
+      final id = studentIdFromIdentity(identity);
+      if (id != null) byStudent[id] = (byStudent[id] ?? 0) + seconds;
+    });
+    if (byStudent.isEmpty) return;
+    _uploading = true;
+    try {
+      await dataSource.recordActivity(sessionId, byStudent);
+    } catch (e) {
+      tracker.restore(batch);
+      debugPrint('Speaking time upload failed: $e');
+    } finally {
+      _uploading = false;
+    }
+  }
+
+  /// Stops measuring and sends what is left (when the teacher leaves the class).
+  Future<void> stopMeasuring() async {
+    _measureTimer?.cancel();
+    _measureTimer = null;
+    tracker.pause();
+    await uploadSpeakingTime();
+  }
+
   void _notify() {
     if (!_disposed) notifyListeners();
   }
@@ -142,6 +201,7 @@ class SpeakingModeController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _measureTimer?.cancel();
     super.dispose();
   }
 }

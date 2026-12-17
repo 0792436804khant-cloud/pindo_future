@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../controllers/speaking_mode_controller.dart';
+import 'speaking_report_dialog.dart';
 
 const _bg = Color(0xFF1E293B);
 const _card = Color(0xFF0F172A);
@@ -101,6 +102,20 @@ class SpeakingPanel extends StatelessWidget {
             '${speaking.openCount}/${speaking.maxOpenMics}',
             textDirection: TextDirection.ltr,
             style: TextStyle(color: full ? _amber : _green, fontWeight: FontWeight.bold, fontSize: 13),
+          ),
+        ),
+        IconButton(
+          key: const Key('speaking-report-button'),
+          tooltip: 'تقرير المشاركة في هذه الحصة',
+          icon: const Icon(Icons.insights_rounded, color: Colors.white70, size: 20),
+          onPressed: () => SpeakingReportDialog.show(
+            context,
+            heading: 'المشاركة في هذه الحصة',
+            load: () async {
+              // Send the seconds measured since the last batch first, so the report is current.
+              await speaking.uploadSpeakingTime();
+              return speaking.dataSource.fetchSessionReport(speaking.sessionId);
+            },
           ),
         ),
         IconButton(

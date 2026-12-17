@@ -39,6 +39,7 @@ class _FakeAuthRepository implements AuthRepository {
     List<String>? teachingLevels,
     List<String>? teachingYears,
     List<String>? teachingSubjects,
+    Map<String, dynamic>? institution,
   }) async {
     lastRegisteredPhone = phone;
     lastRegisteredRole = role;
@@ -96,9 +97,9 @@ void main() {
 
       // Step 1: Mobile animated showcase appears BEFORE the auth card
       expect(find.byKey(const Key('mobile_showcase_intro')), findsOneWidget);
-      expect(find.text('SYSTEM SECURE • 30,000 CAPACITY LIVE SFU'), findsOneWidget);
-      expect(find.text('Zero-Trust Account Defense'), findsOneWidget);
-      expect(find.text('Guardian Oversight Engine'), findsOneWidget);
+      expect(find.text('منصة آمنة • حصص مباشرة لآلاف التلاميذ'), findsOneWidget);
+      expect(find.text('حسابات محمية'), findsOneWidget);
+      expect(find.text('متابعة الأولياء'), findsOneWidget);
       expect(find.byKey(const Key('mobile_auth_workspace')), findsNothing);
 
       // Tap CTA to open Create Account workspace
@@ -110,19 +111,19 @@ void main() {
       expect(find.byKey(const Key('mobile_auth_workspace')), findsOneWidget);
 
       // Student role shows phone field
-      expect(find.text('Phone Number / رقم الهاتف (للتواصل معك)'), findsOneWidget);
+      expect(find.text('رقم الهاتف (للتواصل معك)'), findsOneWidget);
 
       // Switch to Teacher role -> phone field remains visible
-      await tester.ensureVisible(find.text('Teacher'));
-      await tester.tap(find.text('Teacher'));
+      await tester.ensureVisible(find.text('أستاذ'));
+      await tester.tap(find.text('أستاذ'));
       await tester.pump(const Duration(milliseconds: 200));
-      expect(find.text('Phone Number / رقم الهاتف (للتواصل معك)'), findsOneWidget);
+      expect(find.text('رقم الهاتف (للتواصل معك)'), findsOneWidget);
 
       // Switch to Parent role -> phone field remains visible
-      await tester.ensureVisible(find.text('Parent'));
-      await tester.tap(find.text('Parent'));
+      await tester.ensureVisible(find.text('ولي'));
+      await tester.tap(find.text('ولي'));
       await tester.pump(const Duration(milliseconds: 200));
-      expect(find.text('Phone Number / رقم الهاتف (للتواصل معك)'), findsOneWidget);
+      expect(find.text('رقم الهاتف (للتواصل معك)'), findsOneWidget);
     },
   );
 }
