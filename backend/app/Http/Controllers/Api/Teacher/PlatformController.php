@@ -42,6 +42,9 @@ class PlatformController extends Controller
         if (array_key_exists('teaching_subjects', $validated)) {
             $userUpdates['teaching_subjects'] = $validated['teaching_subjects'];
         }
+        if (! empty($validated['name'])) {
+            $userUpdates['name'] = $validated['name'];
+        }
         if (!empty($userUpdates)) {
             $teacher->update($userUpdates);
         }
@@ -49,8 +52,13 @@ class PlatformController extends Controller
         // 2. Fetch existing platform settings and merge new credentials
         $existingPlatform = $teacher->teacherPlatform;
         $currentSettings = $existingPlatform?->settings ?? [];
-        if (isset($validated['settings']) && is_array($validated['settings'])) {
-            $currentSettings = array_merge($currentSettings, $validated['settings']);
+        // validated() keeps only the settings keys that have their own rules, so read the whole
+        // (already validated) settings map from the input.
+        $settingsInput = $request->input('settings');
+        if (is_array($settingsInput)) {
+            // Payout details and stored file paths are managed by their own services only.
+            $incoming = array_diff_key($settingsInput, array_flip(\App\Models\TeacherPlatform::PRIVATE_SETTING_KEYS));
+            $currentSettings = array_merge($currentSettings, $incoming);
         }
         if (array_key_exists('avatar_url', $validated)) {
             $currentSettings['avatar_url'] = $validated['avatar_url'];

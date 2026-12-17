@@ -214,6 +214,26 @@ Route::get('/institutions', [\App\Http\Controllers\Api\InstitutionPublicControll
 Route::get('/institutions/{slug}', [\App\Http\Controllers\Api\InstitutionPublicController::class, 'show'])
     ->where('slug', '[a-z0-9-]+')
     ->name('api.v1.institutions.show');
+
+// Public showcase of teachers and institutions: stories, photo, cover, results, gallery
+Route::post('/stories/{storyId}/view', [\App\Http\Controllers\Api\ProfileShowcaseController::class, 'recordView'])
+    ->whereNumber('storyId')->middleware('throttle:120,1')->name('api.v1.stories.view');
+
+Route::get('/stories/feed', [\App\Http\Controllers\Api\ProfileShowcaseController::class, 'feed'])
+    ->middleware(['auth:sanctum', 'throttle:60,1'])->name('api.v1.stories.feed');
+
+Route::middleware(['auth:sanctum'])->prefix('profile')->group(function () {
+    Route::get('/showcase', [\App\Http\Controllers\Api\ProfileShowcaseController::class, 'show'])->name('api.v1.profile.showcase');
+    Route::post('/images', [\App\Http\Controllers\Api\ProfileShowcaseController::class, 'uploadImage'])
+        ->middleware('throttle:30,60')->name('api.v1.profile.images.store');
+    Route::delete('/images/{slot}', [\App\Http\Controllers\Api\ProfileShowcaseController::class, 'removeImage'])->name('api.v1.profile.images.destroy');
+    Route::post('/stories', [\App\Http\Controllers\Api\ProfileShowcaseController::class, 'storeStory'])
+        ->middleware('throttle:40,60')->name('api.v1.profile.stories.store');
+    Route::delete('/stories/{storyId}', [\App\Http\Controllers\Api\ProfileShowcaseController::class, 'destroyStory'])->whereNumber('storyId')->name('api.v1.profile.stories.destroy');
+    Route::post('/items', [\App\Http\Controllers\Api\ProfileShowcaseController::class, 'storeItem'])
+        ->middleware('throttle:60,60')->name('api.v1.profile.items.store');
+    Route::delete('/items/{itemId}', [\App\Http\Controllers\Api\ProfileShowcaseController::class, 'destroyItem'])->whereNumber('itemId')->name('api.v1.profile.items.destroy');
+});
 Route::get('/media/institution-documents/{institutionId}', [\App\Http\Controllers\Api\InstitutionDocumentController::class, 'show'])
     ->middleware('signed')
     ->whereNumber('institutionId')

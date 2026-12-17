@@ -9,7 +9,8 @@ import 'package:pindo_future_mobile/features/chat/presentation/widgets/cohort_ch
 import 'package:pindo_future_mobile/features/chat/presentation/widgets/cohort_chats_hub_modal.dart';
 import 'package:pindo_future_mobile/features/chat/services/cohort_chat_service.dart';
 import 'package:pindo_future_mobile/features/teachers/presentation/widgets/modals/teacher_story_viewer_modal.dart';
-import 'package:pindo_future_mobile/features/teachers/data/models/teacher_dashboard_model.dart';
+import 'package:pindo_future_mobile/features/profile_showcase/data/profile_showcase_api.dart';
+import 'package:pindo_future_mobile/features/profile_showcase/domain/story_feed.dart';
 
 class StudentHomeTab extends StatefulWidget {
   final StudentDashboardData dashboardData;
@@ -22,6 +23,9 @@ class StudentHomeTab extends StatefulWidget {
   final VoidCallback onOpenAccountSettings;
   final Function(String teacherId)? onOpenTeacherShowcase;
 
+  /// Loads the stories bar (injected in tests).
+  final ProfileShowcaseApi? storiesApi;
+
   const StudentHomeTab({
     super.key,
     required this.dashboardData,
@@ -33,6 +37,7 @@ class StudentHomeTab extends StatefulWidget {
     required this.onManageSubscriptions,
     required this.onOpenAccountSettings,
     this.onOpenTeacherShowcase,
+    this.storiesApi,
   });
 
   @override
@@ -98,9 +103,31 @@ class _StudentHomeTabState extends State<StudentHomeTab> {
     },
   ];
 
+  late final ProfileShowcaseApi _storiesApi = widget.storiesApi ?? ProfileShowcaseApi();
+  List<StoryFeedGroup> _storyGroups = const [];
+
+  Future<void> _loadStories() async {
+    try {
+      final groups = await _storiesApi.fetchFeed();
+      if (mounted) setState(() => _storyGroups = groups);
+    } catch (_) {
+      // The stories bar stays hidden when it cannot load.
+    }
+  }
+
+  void _openStoryGroup(StoryFeedGroup group) {
+    TeacherStoryViewerModal.show(
+      context,
+      stories: group.stories,
+      teacherProfile: group.toProfile(),
+      onViewed: (story) => _storiesApi.recordView(story.id),
+    );
+  }
+
   @override
   void initState() {
     super.initState();
+    _loadStories();
     _cycleTimer = Timer.periodic(const Duration(seconds: 4), (timer) {
       if (mounted) {
         setState(() {
@@ -137,52 +164,6 @@ class _StudentHomeTabState extends State<StudentHomeTab> {
     }
 
     widget.onJoinLiveClassroom(cleanCode);
-  }
-
-  void _openTeacherStory(String teacherName, String subject) {
-    final mockProfile = TeacherProfileInfo(
-      id: 1,
-      name: teacherName,
-      email: 'teacher@pindofuture.com',
-      teacherId: 'TCH_DZ_STORY',
-      avatarUrl: null,
-      coverImageUrl: 'https://images.unsplash.com/photo-1509062522246-3755977927d7?w=1200&q=80',
-      isVerified: true,
-      yearsOfExperience: 10,
-      headline: 'أستاذ رئيسي لمادة $subject ومعد دورات المتفوقين',
-      wilaya: 'الجزائر العاصمة',
-      bio: 'أستاذ معتمد في منصة Pindo Future للتعليم التفاعلي عن بعد.',
-      subjects: [subject],
-      levels: const ['ثالثة ثانوي', 'ثانية ثانوي'],
-      stories: [
-        TeacherStoryItem(
-          id: 'story_1',
-          text: '🔴 تنبيه هام لجميع طلاب فوج $subject:\nالحصة التفاعلية المباشرة لمراجعة حل المسائل النموذجية تبدأ اليوم عند الساعة 18:00 مساءً. يرجى الاستعداد وتحضير كراس التمارين!',
-          imageUrl: 'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?w=800&q=80',
-          mediaType: 'video',
-          timeAgo: 'منذ ساعتين',
-          viewsCount: 310,
-          isLiveAlert: true,
-          tag: '🔴 بث مباشر اليوم',
-          actionButtonText: 'الانتقال لقاعة البث المباشر',
-        ),
-        TeacherStoryItem(
-          id: 'story_2',
-          text: '💡 نصيحة منهجية لطلاب البكالوريا:\nفي مسائل $subject، احرصوا على تدوين الخطوات المنهجية بدقة لأن سلم التنقيط الوزاري يمنح درجات تفصيلية لكل مرحلة!',
-          imageUrl: 'https://images.unsplash.com/photo-1606326608606-aa0b62935f2b?w=800&q=80',
-          mediaType: 'image',
-          timeAgo: 'منذ 4 ساعات',
-          viewsCount: 450,
-          tag: '💡 نصيحة تفوق',
-        ),
-      ],
-    );
-
-    TeacherStoryViewerModal.show(
-      context,
-      stories: mockProfile.stories,
-      teacherProfile: mockProfile,
-    );
   }
 
   void _toggleScheduleAlarm(String time) {
@@ -398,13 +379,12 @@ class _StudentHomeTabState extends State<StudentHomeTab> {
     );
   }
 
-  // 1. Teacher Stories Tray (شريط القصص والبيانات الرسمية)
+  // 1. Teacher Stories Tray: real 24-hour stories of the student's teachers and schools first.
   Widget _buildTeacherStoriesTray() {
-    final teachersWithStories = [
-      {'name': 'منصة Pindo Future الرسمية', 'shortName': 'إعلانات المنصة', 'subject': 'قناة الإدارة الرسمية', 'avatar': 'P', 'hasLive': false},
-    ];
+    if (_storyGroups.isEmpty) return const SizedBox.shrink();
 
     return Column(
+      key: const Key('student_stories_tray'),
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Row(
@@ -412,7 +392,7 @@ class _StudentHomeTabState extends State<StudentHomeTab> {
             Icon(Icons.auto_stories_rounded, color: _brightCyan, size: 16),
             SizedBox(width: 6),
             Text(
-              'قصص ومستجدات الأساتذة (Teacher Stories)',
+              'قصص الأساتذة والمدارس',
               style: TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.bold),
             ),
           ],
@@ -422,15 +402,17 @@ class _StudentHomeTabState extends State<StudentHomeTab> {
           height: 94,
           child: ListView.builder(
             scrollDirection: Axis.horizontal,
-            itemCount: teachersWithStories.length,
+            itemCount: _storyGroups.length,
             itemBuilder: (context, index) {
-              final t = teachersWithStories[index];
-              final hasLive = t['hasLive'] as bool;
+              final group = _storyGroups[index];
+              final hasLive = group.hasLiveAlert;
+              final initial = group.name.isNotEmpty ? group.name.characters.first : 'أ';
 
               return Padding(
                 padding: const EdgeInsets.only(left: 14),
                 child: InkWell(
-                  onTap: () => _openTeacherStory(t['name'] as String, t['subject'] as String),
+                  key: Key('story_group_${group.ownerType}_${group.ownerId}'),
+                  onTap: () => _openStoryGroup(group),
                   borderRadius: BorderRadius.circular(36),
                   child: Column(
                     children: [
@@ -444,7 +426,9 @@ class _StudentHomeTabState extends State<StudentHomeTab> {
                               gradient: LinearGradient(
                                 colors: hasLive
                                     ? [const Color(0xFFEF4444), const Color(0xFFF59E0B)]
-                                    : [_brightCyan, _electricPurple],
+                                    : group.isInstitution
+                                        ? [const Color(0xFFF59E0B), const Color(0xFF10B981)]
+                                        : [_brightCyan, _electricPurple],
                                 begin: Alignment.topLeft,
                                 end: Alignment.bottomRight,
                               ),
@@ -459,14 +443,15 @@ class _StudentHomeTabState extends State<StudentHomeTab> {
                             child: CircleAvatar(
                               radius: 26,
                               backgroundColor: const Color(0xFF0F172A),
-                              child: Text(
-                                t['avatar'] as String,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 16,
-                                ),
-                              ),
+                              backgroundImage: group.avatarUrl != null ? NetworkImage(group.avatarUrl!) : null,
+                              child: group.avatarUrl == null
+                                  ? (group.isInstitution
+                                      ? const Icon(Icons.apartment_rounded, color: Colors.white, size: 22)
+                                      : Text(
+                                          initial,
+                                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
+                                        ))
+                                  : null,
                             ),
                           ),
                           if (hasLive)
@@ -482,7 +467,7 @@ class _StudentHomeTabState extends State<StudentHomeTab> {
                                     borderRadius: BorderRadius.circular(6),
                                   ),
                                   child: const Text(
-                                    'LIVE 🔴',
+                                    'مباشر',
                                     style: TextStyle(color: Colors.white, fontSize: 8, fontWeight: FontWeight.bold),
                                   ),
                                 ),
@@ -494,7 +479,7 @@ class _StudentHomeTabState extends State<StudentHomeTab> {
                       SizedBox(
                         width: 68,
                         child: Text(
-                          t['shortName'] as String,
+                          group.name,
                           style: const TextStyle(color: Colors.white70, fontSize: 11),
                           textAlign: TextAlign.center,
                           overflow: TextOverflow.ellipsis,
@@ -736,11 +721,7 @@ class _StudentHomeTabState extends State<StudentHomeTab> {
                                 ),
                                 OutlinedButton(
                                   onPressed: () {
-                                    if (widget.onOpenTeacherShowcase != null) {
-                                      widget.onOpenTeacherShowcase!(t['id']!);
-                                    } else {
-                                      _openTeacherStory(t['name']!, t['subject']!);
-                                    }
+                                    widget.onOpenTeacherShowcase?.call(t['id']!);
                                   },
                                   style: OutlinedButton.styleFrom(
                                     foregroundColor: _brightCyan,

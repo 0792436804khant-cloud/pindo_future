@@ -249,7 +249,14 @@ class TeacherDashboardController extends Controller
                         'levels' => $teacher->teaching_levels ?? [],
                         'teaching_years' => $teacher->teaching_years ?? [],
                         'payout_accounts' => $payoutAccounts,
-                    ],
+                        'bio' => $teacher->teacherPlatform?->bio ?? '',
+                        'cover_image_url' => $platformSettings['cover_image_url'] ?? null,
+                        'wilaya' => $platformSettings['wilaya_label'] ?? null,
+                        'facebook_url' => $platformSettings['facebook_url'] ?? null,
+                        'telegram_url' => $platformSettings['telegram_url'] ?? null,
+                        'youtube_url' => $platformSettings['youtube_url'] ?? null,
+                    ] + app(\App\Services\Profiles\ProfileShowcaseService::class)
+                        ->showcase(\App\Services\Profiles\ProfileOwner::teacher($teacher)),
                     'stats' => [
                         'enrolled_students_count' => $enrolledStudentsCount,
                         'active_cohorts_count' => $activeCohortsCount,

@@ -67,6 +67,16 @@ class InstitutionProfile {
   final bool hasIdDocument;
   final String? idDocumentUrl;
   final InstitutionStats stats;
+  final String? logoUrl;
+  final String? coverUrl;
+  final String? headline;
+  final int? yearsOfExperience;
+  final String? address;
+  final String? websiteUrl;
+  final String? facebookUrl;
+  final String? instagramUrl;
+  final String? youtubeUrl;
+  final String? telegramUrl;
 
   const InstitutionProfile({
     required this.id,
@@ -85,7 +95,50 @@ class InstitutionProfile {
     this.hasIdDocument = false,
     this.idDocumentUrl,
     this.stats = const InstitutionStats(),
+    this.logoUrl,
+    this.coverUrl,
+    this.headline,
+    this.yearsOfExperience,
+    this.address,
+    this.websiteUrl,
+    this.facebookUrl,
+    this.instagramUrl,
+    this.youtubeUrl,
+    this.telegramUrl,
   });
+
+  /// Same institution with a new logo or cover (after an upload).
+  InstitutionProfile withImages({String? logoUrl, String? coverUrl, bool clearLogo = false}) => InstitutionProfile(
+        id: id,
+        slug: slug,
+        type: type,
+        typeLabel: typeLabel,
+        track: track,
+        name: name,
+        description: description,
+        wilaya: wilaya,
+        city: city,
+        phone: phone,
+        status: status,
+        statusLabel: statusLabel,
+        reviewNote: reviewNote,
+        hasIdDocument: hasIdDocument,
+        idDocumentUrl: idDocumentUrl,
+        stats: stats,
+        logoUrl: clearLogo ? null : (logoUrl ?? this.logoUrl),
+        coverUrl: coverUrl ?? this.coverUrl,
+        headline: headline,
+        yearsOfExperience: yearsOfExperience,
+        address: address,
+        websiteUrl: websiteUrl,
+        facebookUrl: facebookUrl,
+        instagramUrl: instagramUrl,
+        youtubeUrl: youtubeUrl,
+        telegramUrl: telegramUrl,
+      );
+
+  /// How far the owner is in setting up the institution (for the steps guide).
+  bool get hasShowcase => logoUrl != null && (description ?? '').isNotEmpty;
 
   bool get isApproved => status == InstitutionStatus.approved;
   bool get isPending => status == InstitutionStatus.pending;
@@ -113,6 +166,16 @@ class InstitutionProfile {
         hasIdDocument: json['has_id_document'] == true,
         idDocumentUrl: _str(json['id_document_url']),
         stats: InstitutionStats.fromJson(_map(json['stats'])),
+        logoUrl: _str(json['logo_url']),
+        coverUrl: _str(json['cover_url']),
+        headline: _str(json['headline']),
+        yearsOfExperience: _intOrNull(json['years_of_experience']),
+        address: _str(json['address']),
+        websiteUrl: _str(json['website_url']),
+        facebookUrl: _str(json['facebook_url']),
+        instagramUrl: _str(json['instagram_url']),
+        youtubeUrl: _str(json['youtube_url']),
+        telegramUrl: _str(json['telegram_url']),
       );
 }
 
@@ -281,6 +344,8 @@ class InstitutionSummary {
   final int? wilaya;
   final String? city;
   final int activeCohorts;
+  final String? logoUrl;
+  final String? headline;
 
   const InstitutionSummary({
     required this.id,
@@ -293,6 +358,8 @@ class InstitutionSummary {
     this.wilaya,
     this.city,
     this.activeCohorts = 0,
+    this.logoUrl,
+    this.headline,
   });
 
   factory InstitutionSummary.fromJson(Map<String, dynamic> json) => InstitutionSummary(
@@ -306,7 +373,41 @@ class InstitutionSummary {
         wilaya: _intOrNull(json['wilaya']),
         city: _str(json['city']),
         activeCohorts: _int(json['active_cohorts']),
+        logoUrl: _str(json['logo_url']),
+        headline: _str(json['headline']),
       );
+}
+
+/// The public page of an institution: its profile, teachers, open cohorts and showcase.
+class InstitutionPublicPage {
+  final InstitutionProfile profile;
+  final List<Map<String, dynamic>> teachers;
+  final List<InstitutionCohortEntry> cohorts;
+  final List<Map<String, dynamic>> stories;
+  final List<Map<String, dynamic>> results;
+  final List<Map<String, dynamic>> gallery;
+
+  const InstitutionPublicPage({
+    required this.profile,
+    this.teachers = const [],
+    this.cohorts = const [],
+    this.stories = const [],
+    this.results = const [],
+    this.gallery = const [],
+  });
+
+  factory InstitutionPublicPage.fromJson(Map<String, dynamic> json) {
+    List<Map<String, dynamic>> list(String key) =>
+        (json[key] as List? ?? const []).whereType<Map<String, dynamic>>().toList();
+    return InstitutionPublicPage(
+      profile: InstitutionProfile.fromJson({'status': InstitutionStatus.approved, ...json}),
+      teachers: list('teachers'),
+      cohorts: list('cohorts').map(InstitutionCohortEntry.fromJson).toList(),
+      stories: list('stories'),
+      results: list('student_results'),
+      gallery: list('gallery'),
+    );
+  }
 }
 
 /// A value and its Arabic label (languages, CEFR levels, academy fields).

@@ -47,6 +47,7 @@ class _AddTeacherStoryModalState extends State<AddTeacherStoryModal> {
   Uint8List? _pickedImageBytes;
   String? _pickedImageName;
   String? _pickedVideoName;
+  Uint8List? _pickedMediaBytes;
   String? _pickedFileName;
   int? _pickedFileSize;
 
@@ -115,6 +116,7 @@ class _AddTeacherStoryModalState extends State<AddTeacherStoryModal> {
           _pickedImageBytes = bytes;
           _pickedImageName = image.name;
           _pickedVideoName = null;
+          _pickedMediaBytes = null;
           _activeMode = _StoryMode.gallery;
           _isEditingText = true;
         });
@@ -135,6 +137,7 @@ class _AddTeacherStoryModalState extends State<AddTeacherStoryModal> {
               _pickedImageBytes = file.bytes;
               _pickedImageName = file.name;
               _pickedVideoName = null;
+              _pickedMediaBytes = null;
               _activeMode = _StoryMode.gallery;
               _isEditingText = true;
             });
@@ -159,6 +162,7 @@ class _AddTeacherStoryModalState extends State<AddTeacherStoryModal> {
           _pickedImageBytes = captureResult.bytes;
           _pickedImageName = captureResult.name;
           _pickedVideoName = null;
+          _pickedMediaBytes = null;
           _activeMode = _StoryMode.camera;
           _isEditingText = true;
         });
@@ -177,7 +181,9 @@ class _AddTeacherStoryModalState extends State<AddTeacherStoryModal> {
         maxDuration: const Duration(seconds: 60),
       );
       if (video != null) {
+        final videoBytes = await video.readAsBytes();
         setState(() {
+          _pickedMediaBytes = videoBytes;
           _pickedVideoName = video.name;
           _pickedImageBytes = null;
           _activeMode = _StoryMode.video;
@@ -196,6 +202,7 @@ class _AddTeacherStoryModalState extends State<AddTeacherStoryModal> {
         if (result != null && result.files.isNotEmpty) {
           final file = result.files.first;
           setState(() {
+            _pickedMediaBytes = file.bytes;
             _pickedVideoName = file.name;
             _pickedImageBytes = null;
             _activeMode = _StoryMode.video;
@@ -225,6 +232,7 @@ class _AddTeacherStoryModalState extends State<AddTeacherStoryModal> {
         setState(() {
           _pickedFileName = file.name;
           _pickedFileSize = file.size;
+          _pickedMediaBytes = file.bytes;
           if (file.bytes != null && (file.extension == 'jpg' || file.extension == 'png')) {
             _pickedImageBytes = file.bytes;
           }
@@ -349,6 +357,7 @@ class _AddTeacherStoryModalState extends State<AddTeacherStoryModal> {
       id: 'story_${DateTime.now().millisecondsSinceEpoch}',
       text: defaultText,
       imageBytes: _pickedImageBytes,
+      mediaBytes: _pickedMediaBytes,
       videoUrl: _pickedVideoName,
       fileName: _pickedFileName,
       fileSizeBytes: _pickedFileSize,

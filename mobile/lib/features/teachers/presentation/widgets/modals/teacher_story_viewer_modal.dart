@@ -14,13 +14,23 @@ class TeacherStoryViewerModal extends StatefulWidget {
     required this.stories,
     required this.teacherProfile,
     this.initialIndex = 0,
+    this.onDelete,
+    this.onViewed,
   });
+
+  /// Shown to the owner only: deletes the story on screen.
+  final ValueChanged<TeacherStoryItem>? onDelete;
+
+  /// Called once for each story shown (students' views are counted on the server).
+  final ValueChanged<TeacherStoryItem>? onViewed;
 
   static Future<void> show(
     BuildContext context, {
     required List<TeacherStoryItem> stories,
     required TeacherProfileInfo teacherProfile,
     int initialIndex = 0,
+    ValueChanged<TeacherStoryItem>? onDelete,
+    ValueChanged<TeacherStoryItem>? onViewed,
   }) {
     if (stories.isEmpty) return Future.value();
     return showDialog(
@@ -32,6 +42,8 @@ class TeacherStoryViewerModal extends StatefulWidget {
         stories: stories,
         teacherProfile: teacherProfile,
         initialIndex: initialIndex,
+        onDelete: onDelete,
+        onViewed: onViewed,
       ),
     );
   }
@@ -119,9 +131,21 @@ class _TeacherStoryViewerModalState extends State<TeacherStoryViewerModal>
     super.dispose();
   }
 
+  final Set<String> _viewed = {};
+
+  Future<void> _openUrl(String? url) async {
+    if (url == null || url.isEmpty) return;
+    final uri = Uri.tryParse(url);
+    if (uri == null || !uri.hasScheme) return;
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
+
   @override
   Widget build(BuildContext context) {
     final story = widget.stories[_currentIndex];
+    if (widget.onViewed != null && _viewed.add(story.id)) {
+      widget.onViewed!(story);
+    }
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -356,9 +380,27 @@ class _TeacherStoryViewerModalState extends State<TeacherStoryViewerModal>
                               ],
 
                               // Real Attached File Badge
-                              if (story.fileName != null) ...[
+                              if (story.mediaType == 'video' && (story.videoUrl ?? '').startsWith('http')) ...[
                                 const SizedBox(height: 16),
-                                Container(
+                                ElevatedButton.icon(
+                                  key: const Key('story_play_video'),
+                                  onPressed: () => _openUrl(story.videoUrl),
+                                  icon: const Icon(Icons.play_circle_fill_rounded, size: 22),
+                                  label: const Text('تشغيل الفيديو', style: TextStyle(fontWeight: FontWeight.bold)),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: Colors.redAccent,
+                                    foregroundColor: Colors.white,
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                                  ),
+                                ),
+                              ],
+                              if (story.fileName != null && story.mediaType == 'file') ...[
+                                const SizedBox(height: 16),
+                                InkWell(
+                                  key: const Key('story_open_file'),
+                                  onTap: story.fileUrl == null ? null : () => _openUrl(story.fileUrl),
+                                  borderRadius: BorderRadius.circular(16),
+                                  child: Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                                   decoration: BoxDecoration(
                                     color: const Color(0xFF0F172A).withValues(alpha: 0.85),
@@ -377,8 +419,13 @@ class _TeacherStoryViewerModalState extends State<TeacherStoryViewerModal>
                                           overflow: TextOverflow.ellipsis,
                                         ),
                                       ),
+                                      if (story.fileUrl != null) ...[
+                                        const SizedBox(width: 8),
+                                        const Icon(Icons.download_rounded, color: _brightCyan, size: 20),
+                                      ],
                                     ],
                                   ),
+                                ),
                                 ),
                               ],
 
@@ -533,6 +580,16 @@ class _TeacherStoryViewerModalState extends State<TeacherStoryViewerModal>
                             ],
                           ),
                         ),
+                        if (widget.onDelete != null)
+                          IconButton(
+                            key: const Key('story_delete'),
+                            tooltip: 'حذف الستوري',
+                            onPressed: () {
+                              Navigator.of(context).pop();
+                              widget.onDelete!(story);
+                            },
+                            icon: const Icon(Icons.delete_outline_rounded, color: Colors.white70, size: 22),
+                          ),
                         IconButton(
                           onPressed: () => Navigator.of(context).pop(),
                           icon: const Icon(Icons.close_rounded, color: Colors.white, size: 24),

@@ -19,6 +19,14 @@ class UpdateInstitutionRequest extends FormRequest
             'wilaya' => ['nullable', 'integer', 'min:1', 'max:69'],
             'city' => ['nullable', 'string', 'max:80'],
             'phone' => ['nullable', 'string', 'min:8', 'max:25'],
+            'headline' => ['nullable', 'string', 'max:160'],
+            'years_of_experience' => ['nullable', 'integer', 'min:0', 'max:150'],
+            'address' => ['nullable', 'string', 'max:255'],
+            'website_url' => ['nullable', 'url', 'max:255'],
+            'facebook_url' => ['nullable', 'url', 'max:255'],
+            'instagram_url' => ['nullable', 'url', 'max:255'],
+            'youtube_url' => ['nullable', 'url', 'max:255'],
+            'telegram_url' => ['nullable', 'url', 'max:255'],
         ];
     }
 }

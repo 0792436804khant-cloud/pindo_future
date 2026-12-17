@@ -47,9 +47,15 @@ class InstitutionService
         ]);
     }
 
+    /** Fields the owner edits on the public profile. */
+    public const PROFILE_FIELDS = [
+        'name', 'description', 'headline', 'years_of_experience', 'wilaya', 'city', 'address', 'phone',
+        'website_url', 'facebook_url', 'instagram_url', 'youtube_url', 'telegram_url',
+    ];
+
     public function updateProfile(Institution $institution, array $data): Institution
     {
-        $institution->update(array_intersect_key($data, array_flip(['name', 'description', 'wilaya', 'city', 'phone'])));
+        $institution->update(array_intersect_key($data, array_flip(self::PROFILE_FIELDS)));
 
         return $institution->refresh();
     }
@@ -114,6 +120,15 @@ class InstitutionService
             'wilaya' => $institution->wilaya,
             'city' => $institution->city,
             'logo_url' => $institution->logo_path ? Storage::disk('public')->url($institution->logo_path) : null,
+            'cover_url' => $institution->cover_path ? Storage::disk('public')->url($institution->cover_path) : null,
+            'headline' => $institution->headline,
+            'years_of_experience' => $institution->years_of_experience,
+            'address' => $institution->address,
+            'website_url' => $institution->website_url,
+            'facebook_url' => $institution->facebook_url,
+            'instagram_url' => $institution->instagram_url,
+            'youtube_url' => $institution->youtube_url,
+            'telegram_url' => $institution->telegram_url,
         ];
     }
 
