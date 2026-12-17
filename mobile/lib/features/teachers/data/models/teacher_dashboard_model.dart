@@ -619,7 +619,11 @@ class TeacherStoryItem {
   final String? imageUrl;
   final String? videoUrl;
   final Uint8List? imageBytes;
+
+  /// Picked video or document bytes, kept only until the story is uploaded.
+  final Uint8List? mediaBytes;
   final String? fileName;
+  final String? fileUrl;
   final int? fileSizeBytes;
   final String? customLinkUrl;
   final String? customLinkTitle;
@@ -637,7 +641,9 @@ class TeacherStoryItem {
     this.imageUrl,
     this.videoUrl,
     this.imageBytes,
+    this.mediaBytes,
     this.fileName,
+    this.fileUrl,
     this.fileSizeBytes,
     this.customLinkUrl,
     this.customLinkTitle,
@@ -657,6 +663,7 @@ class TeacherStoryItem {
       imageUrl: json['image_url']?.toString(),
       videoUrl: json['video_url']?.toString(),
       fileName: json['file_name']?.toString(),
+      fileUrl: json['file_url']?.toString(),
       fileSizeBytes: json['file_size_bytes'] is num ? (json['file_size_bytes'] as num).toInt() : null,
       customLinkUrl: json['custom_link_url']?.toString(),
       customLinkTitle: json['custom_link_title']?.toString(),

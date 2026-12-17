@@ -12,6 +12,7 @@ import '../modals/add_student_result_modal.dart';
 import '../modals/add_cohort_schedule_modal.dart';
 import '../modals/edit_teacher_profile_modal.dart';
 import '../modals/live_camera_capture_modal.dart';
+import '../../../../profile_showcase/data/profile_showcase_api.dart';
 
 class TeacherAccountTab extends StatefulWidget {
   final TeacherDashboardModel dashboard;
@@ -20,6 +21,9 @@ class TeacherAccountTab extends StatefulWidget {
   final VoidCallback onSignOut;
   final VoidCallback onPreviewShowcase;
 
+  /// Saves the showcase on the server (injected in tests).
+  final ProfileShowcaseApi? showcaseApi;
+
   const TeacherAccountTab({
     super.key,
     required this.dashboard,
@@ -27,6 +31,7 @@ class TeacherAccountTab extends StatefulWidget {
     required this.onOpenAccountSettings,
     required this.onSignOut,
     required this.onPreviewShowcase,
+    this.showcaseApi,
   });
 
   @override
@@ -48,6 +53,208 @@ class _TeacherAccountTabState extends State<TeacherAccountTab> {
   String? _customCoverUrl;
   Uint8List? _customAvatarBytes;
   String? _customAvatarUrl;
+  late final ProfileShowcaseApi _api = widget.showcaseApi ?? ProfileShowcaseApi();
+
+  void _toast(String message, {bool error = false, Color? color}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(message),
+      backgroundColor: error ? Colors.redAccent : (color ?? const Color(0xFF10B981)),
+    ));
+  }
+
+  String _fileNameFor(String prefix, Uint8List bytes) {
+    // PNG starts with 0x89 'P'; everything else from the pickers is JPEG.
+    final isPng = bytes.length > 3 && bytes[0] == 0x89 && bytes[1] == 0x50;
+    return '$prefix.${isPng ? 'png' : 'jpg'}';
+  }
+
+  /// Uploads the profile photo or the cover; reverts the preview when it fails.
+  Future<void> _saveImage(String slot, Uint8List bytes) async {
+    try {
+      final url = await _api.uploadImage(slot, bytes, _fileNameFor(slot, bytes));
+      if (!mounted) return;
+      setState(() {
+        if (slot == 'avatar') {
+          _customAvatarUrl = url;
+          _currentProfile = _currentProfile.copyWith(avatarUrl: url);
+        } else {
+          _customCoverUrl = url;
+        }
+      });
+      _toast(slot == 'avatar' ? 'حُفظت صورة الملف الشخصي.' : 'حُفظت صورة الغلاف.');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        if (slot == 'avatar') {
+          _customAvatarBytes = null;
+        } else {
+          _customCoverBytes = null;
+        }
+      });
+      _toast(showcaseErrorMessage(e), error: true);
+    }
+  }
+
+  Future<void> _savePresetCover(String url) async {
+    final previous = _customCoverUrl;
+    try {
+      await _api.setTeacherCoverUrl(url);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _customCoverUrl = previous);
+      _toast(showcaseErrorMessage(e), error: true);
+    }
+  }
+
+  Future<void> _removeAvatar() async {
+    try {
+      await _api.removeImage('avatar');
+    } catch (e) {
+      _toast(showcaseErrorMessage(e), error: true);
+    }
+  }
+
+  static Map<String, dynamic> _workplaceFields(TeacherWorkplaceItem w) => {
+        'name': w.name,
+        'type': w.type,
+        'wilaya': w.wilaya,
+        'role': w.role,
+        'period': w.period,
+        'is_current': w.isCurrent,
+      };
+
+  static Map<String, dynamic> _scheduleFields(TeacherCohortScheduleItem c) => {
+        'cohort_name': c.cohortName,
+        'subject': c.subject,
+        'level_and_stream': c.levelAndStream,
+        'days_and_times': c.daysAndTimes,
+        'location': c.location,
+        'enrolled_count': c.enrolledCount,
+        'max_capacity': c.maxCapacity,
+        'monthly_price': c.monthlyPrice,
+        'status': c.status,
+      };
+
+  static Map<String, dynamic> _resultFields(TeacherStudentResultItem r) => {
+        'student_name': r.studentName,
+        'exam': r.exam,
+        'stream': r.stream,
+        'mark': r.mark,
+        if (r.generalAverage != null) 'general_average': r.generalAverage,
+        'appreciation': r.appreciation,
+        'wilaya': r.wilaya,
+        if (r.school != null && r.school!.isNotEmpty) 'school': r.school,
+        'testimonial': r.testimonial,
+      };
+
+  /// Saves an item; shows it at once, swaps in the saved copy, or removes it when saving fails.
+  Future<void> _persistItem<T>({
+    required String kind,
+    required T local,
+    required List<T> list,
+    required Map<String, dynamic> fields,
+    required T Function(Map<String, dynamic>) fromJson,
+  }) async {
+    try {
+      final saved = fromJson(await _api.addItem(kind, fields));
+      if (!mounted) return;
+      setState(() {
+        final i = list.indexOf(local);
+        if (i >= 0) list[i] = saved;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => list.remove(local));
+      _toast(showcaseErrorMessage(e), error: true);
+    }
+  }
+
+  /// Deletes a saved item; puts it back when the server refuses.
+  Future<void> _deleteItem<T>(List<T> list, T item, String id, String doneMessage) async {
+    final index = list.indexOf(item);
+    setState(() => list.remove(item));
+    try {
+      if (int.tryParse(id) != null) await _api.deleteItem(id);
+      _toast(doneMessage, color: Colors.orangeAccent);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => list.insert(index.clamp(0, list.length), item));
+      _toast(showcaseErrorMessage(e), error: true);
+    }
+  }
+
+  Future<void> _persistStory(TeacherStoryItem local) async {
+    final type = local.mediaType;
+    final bytes = type == 'image' ? local.imageBytes : local.mediaBytes;
+    if (type != 'text' && (bytes == null || bytes.isEmpty)) {
+      setState(() => _stories.remove(local));
+      _toast('تعذر قراءة الملف المختار، اختره مرة أخرى.', error: true);
+      return;
+    }
+    try {
+      final data = await _api.addStory(
+        mediaType: type,
+        text: local.text,
+        media: type == 'text' ? null : bytes,
+        filename: type == 'image'
+            ? _fileNameFor('story', bytes!)
+            : (local.fileName ?? local.videoUrl ?? (type == 'video' ? 'story.mp4' : 'story.pdf')),
+        tag: local.tag,
+        linkUrl: local.customLinkUrl ?? local.actionLink,
+        linkTitle: local.customLinkTitle ?? local.actionButtonText,
+        isLiveAlert: local.isLiveAlert,
+      );
+      if (!mounted) return;
+      final saved = TeacherStoryItem.fromJson(data);
+      setState(() {
+        final i = _stories.indexOf(local);
+        if (i >= 0) _stories[i] = saved;
+      });
+      _toast('نُشرت الستوري، وتبقى ظاهرة 24 ساعة.');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _stories.remove(local));
+      _toast(showcaseErrorMessage(e), error: true);
+    }
+  }
+
+  Future<void> _deleteStory(TeacherStoryItem story) async {
+    final index = _stories.indexOf(story);
+    setState(() => _stories.remove(story));
+    try {
+      if (int.tryParse(story.id) != null) await _api.deleteStory(story.id);
+      _toast('حُذفت الستوري.', color: Colors.orangeAccent);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _stories.insert(index.clamp(0, _stories.length), story));
+      _toast(showcaseErrorMessage(e), error: true);
+    }
+  }
+
+  /// Name, headline, bio, years, wilaya and social links.
+  Future<void> _saveProfileDetails(TeacherProfileInfo updated, TeacherProfileInfo previous) async {
+    String? link(String? v) => (v == null || v.trim().isEmpty) ? null : v.trim();
+    try {
+      await _api.apiClient.put('/teacher/platform', body: {
+        'name': updated.name,
+        'headline': updated.headline,
+        'bio': updated.bio,
+        'years_of_experience': updated.yearsOfExperience,
+        'settings': {
+          'wilaya_label': updated.wilaya,
+          'facebook_url': link(updated.facebookUrl),
+          'telegram_url': link(updated.telegramUrl),
+          'youtube_url': link(updated.youtubeUrl),
+        },
+      }, token: await _api.tokenProvider());
+      _toast('حُفظت معلومات ملفك.');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _currentProfile = previous);
+      _toast(showcaseErrorMessage(e), error: true);
+    }
+  }
 
   @override
   void initState() {
@@ -71,6 +278,7 @@ class _TeacherAccountTabState extends State<TeacherAccountTab> {
       stories: _stories,
       teacherProfile: _currentProfile,
       initialIndex: initialIndex,
+      onDelete: _deleteStory,
     );
   }
 
@@ -81,6 +289,7 @@ class _TeacherAccountTabState extends State<TeacherAccountTab> {
         setState(() {
           _stories.insert(0, newStory);
         });
+        _persistStory(newStory);
       },
     );
   }
@@ -92,20 +301,21 @@ class _TeacherAccountTabState extends State<TeacherAccountTab> {
         setState(() {
           _workplaces.add(newWp);
         });
+        _persistItem<TeacherWorkplaceItem>(
+          kind: 'workplace',
+          local: newWp,
+          list: _workplaces,
+          fields: _workplaceFields(newWp),
+          fromJson: TeacherWorkplaceItem.fromJson,
+        );
       },
     );
   }
 
   void _deleteWorkplace(String id) {
-    setState(() {
-      _workplaces.removeWhere((wp) => wp.id == id);
-    });
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('تم حذف مكان العمل من ملفك بنجاح.'),
-        backgroundColor: Colors.orangeAccent,
-      ),
-    );
+    final item = _workplaces.where((wp) => wp.id == id).firstOrNull;
+    if (item == null) return;
+    _deleteItem(_workplaces, item, id, 'تم حذف مكان العمل من ملفك.');
   }
 
   void _openAddCohortScheduleModal() {
@@ -115,20 +325,21 @@ class _TeacherAccountTabState extends State<TeacherAccountTab> {
         setState(() {
           _cohortSchedules.add(newCs);
         });
+        _persistItem<TeacherCohortScheduleItem>(
+          kind: 'cohort_schedule',
+          local: newCs,
+          list: _cohortSchedules,
+          fields: _scheduleFields(newCs),
+          fromJson: TeacherCohortScheduleItem.fromJson,
+        );
       },
     );
   }
 
   void _deleteCohortSchedule(String id) {
-    setState(() {
-      _cohortSchedules.removeWhere((cs) => cs.id == id);
-    });
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('تم حذف موعد الفوج من جدولك بنجاح.'),
-        backgroundColor: Colors.orangeAccent,
-      ),
-    );
+    final item = _cohortSchedules.where((cs) => cs.id == id).firstOrNull;
+    if (item == null) return;
+    _deleteItem(_cohortSchedules, item, id, 'تم حذف موعد الفوج من جدولك.');
   }
 
   void _openAddStudentResultModal() {
@@ -138,20 +349,21 @@ class _TeacherAccountTabState extends State<TeacherAccountTab> {
         setState(() {
           _studentResults.insert(0, newRes);
         });
+        _persistItem<TeacherStudentResultItem>(
+          kind: 'student_result',
+          local: newRes,
+          list: _studentResults,
+          fields: _resultFields(newRes),
+          fromJson: TeacherStudentResultItem.fromJson,
+        );
       },
     );
   }
 
   void _deleteStudentResult(String id) {
-    setState(() {
-      _studentResults.removeWhere((sr) => sr.id == id);
-    });
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('تمت إزالة النتيجة من لوحة الشرف.'),
-        backgroundColor: Colors.orangeAccent,
-      ),
-    );
+    final item = _studentResults.where((sr) => sr.id == id).firstOrNull;
+    if (item == null) return;
+    _deleteItem(_studentResults, item, id, 'تمت إزالة النتيجة من لوحة الشرف.');
   }
 
   void _openEditProfileModal() {
@@ -161,12 +373,18 @@ class _TeacherAccountTabState extends State<TeacherAccountTab> {
         avatarBytes: _customAvatarBytes ?? _currentProfile.avatarBytes,
       ),
       onProfileSaved: (updated) {
+        final previous = _currentProfile;
+        final newAvatar = updated.avatarBytes != null && !identical(updated.avatarBytes, _customAvatarBytes)
+            ? updated.avatarBytes
+            : null;
         setState(() {
           _currentProfile = updated;
           if (updated.avatarBytes != null) {
             _customAvatarBytes = updated.avatarBytes;
           }
         });
+        _saveProfileDetails(updated, previous);
+        if (newAvatar != null) _saveImage('avatar', newAvatar);
       },
     );
   }
@@ -282,6 +500,7 @@ class _TeacherAccountTabState extends State<TeacherAccountTab> {
                     _customAvatarBytes = result.bytes;
                     _currentProfile = _currentProfile.copyWith(avatarBytes: result.bytes);
                   });
+                  _saveImage('avatar', result.bytes);
                   if (mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(
@@ -333,6 +552,7 @@ class _TeacherAccountTabState extends State<TeacherAccountTab> {
                       _customAvatarBytes = bytes;
                       _currentProfile = _currentProfile.copyWith(avatarBytes: bytes);
                     });
+                    _saveImage('avatar', bytes);
                     if (mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(
@@ -350,6 +570,7 @@ class _TeacherAccountTabState extends State<TeacherAccountTab> {
                       _customAvatarBytes = res.files.first.bytes;
                       _currentProfile = _currentProfile.copyWith(avatarBytes: res.files.first.bytes);
                     });
+                    _saveImage('avatar', res.files.first.bytes!);
                     if (mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(
@@ -436,6 +657,7 @@ class _TeacherAccountTabState extends State<TeacherAccountTab> {
                     _customAvatarUrl = null;
                     _currentProfile = _currentProfile.copyWith(avatarBytes: null, avatarUrl: null);
                   });
+                  _removeAvatar();
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(content: Text('تمت إزالة الصورة الشخصية بنجاح.'), backgroundColor: Colors.orangeAccent),
                   );
@@ -577,6 +799,7 @@ class _TeacherAccountTabState extends State<TeacherAccountTab> {
                     setState(() {
                       _customCoverBytes = result.bytes;
                     });
+                    _saveImage('cover', result.bytes);
                     if (mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(content: Text('تم تحديث صورة الغلاف بنجاح! 🎉'), backgroundColor: Color(0xFF10B981)),
@@ -598,6 +821,7 @@ class _TeacherAccountTabState extends State<TeacherAccountTab> {
                       setState(() {
                         _customCoverBytes = bytes;
                       });
+                      _saveImage('cover', bytes);
                       if (mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(content: Text('تم تحديث صورة الغلاف بنجاح! 🎉'), backgroundColor: Color(0xFF10B981)),
@@ -611,6 +835,7 @@ class _TeacherAccountTabState extends State<TeacherAccountTab> {
                       setState(() {
                         _customCoverBytes = res.files.first.bytes;
                       });
+                      _saveImage('cover', res.files.first.bytes!);
                       if (mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(content: Text('تم تحديث صورة الغلاف بنجاح! 🎉'), backgroundColor: Color(0xFF10B981)),
@@ -629,6 +854,7 @@ class _TeacherAccountTabState extends State<TeacherAccountTab> {
                     _customCoverBytes = null;
                     _customCoverUrl = 'https://images.unsplash.com/photo-1509062522246-3755977927d7?w=1200&q=80';
                   });
+                  _savePresetCover('https://images.unsplash.com/photo-1509062522246-3755977927d7?w=1200&q=80');
                   Navigator.of(context).pop();
                   ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تحديث صورة الغلاف بنجاح!'), backgroundColor: Color(0xFF10B981)));
                 },
@@ -641,6 +867,7 @@ class _TeacherAccountTabState extends State<TeacherAccountTab> {
                     _customCoverBytes = null;
                     _customCoverUrl = 'https://images.unsplash.com/photo-1524178232363-1fb2b075b655?w=1200&q=80';
                   });
+                  _savePresetCover('https://images.unsplash.com/photo-1524178232363-1fb2b075b655?w=1200&q=80');
                   Navigator.of(context).pop();
                   ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تحديث صورة الغلاف بنجاح!'), backgroundColor: Color(0xFF10B981)));
                 },
@@ -653,6 +880,7 @@ class _TeacherAccountTabState extends State<TeacherAccountTab> {
                     _customCoverBytes = null;
                     _customCoverUrl = 'https://images.unsplash.com/photo-1532094349884-543bc11b234d?w=1200&q=80';
                   });
+                  _savePresetCover('https://images.unsplash.com/photo-1532094349884-543bc11b234d?w=1200&q=80');
                   Navigator.of(context).pop();
                   ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تحديث صورة الغلاف بنجاح!'), backgroundColor: Color(0xFF10B981)));
                 },
