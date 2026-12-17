@@ -3,8 +3,12 @@
 namespace App\Services\Institutions;
 
 use App\Models\AppNotification;
+use App\Models\ClassroomAttendance;
+use App\Models\ClassroomSession;
+use App\Models\CohortMember;
 use App\Models\Institution;
 use App\Models\StudyCohort;
+use App\Models\TeacherEarning;
 use App\Models\User;
 use App\Services\CacheManagerService;
 use App\Services\Cohorts\CohortCreationService;
@@ -112,6 +116,78 @@ class InstitutionCohortService
                 'name' => $cohort->teacher->name,
                 'teacher_id' => $cohort->teacher->teacher_id,
             ] : null,
+        ];
+    }
+
+    /**
+     * Everything the institution follows in one of its cohorts: the teacher, the students and their
+     * subscriptions, the sessions the teacher planned with attendance and recordings, and the money.
+     * Read-only: the teacher keeps scheduling and running the sessions.
+     */
+    public function detail(Institution $institution, StudyCohort $cohort): array
+    {
+        $this->assertOwns($institution, $cohort);
+        $cohort->loadMissing('teacher:id,name,teacher_id,email,phone');
+
+        $students = CohortMember::where('cohort_id', $cohort->id)
+            ->with('student:id,name,email,phone')
+            ->orderByDesc('joined_at')
+            ->get()
+            ->map(fn (CohortMember $m) => [
+                'id' => $m->id,
+                'student_id' => $m->student_id,
+                'name' => $m->student?->name ?? 'تلميذ',
+                'email' => $m->student?->email,
+                'phone' => $m->student?->phone,
+                'status' => $m->status,
+                'package_type' => $m->package_type,
+                'price_paid_dzd' => (float) $m->price_paid_dzd,
+                'live_access' => (bool) $m->live_access,
+                'library_access' => (bool) $m->library_access,
+                'sessions_attended' => (int) $m->sessions_attended,
+                'sessions_quota' => (int) $m->sessions_quota,
+                'joined_at' => $m->joined_at?->toIso8601String(),
+                'ends_at' => $m->ends_at?->toIso8601String(),
+            ])->all();
+
+        $sessions = ClassroomSession::where('cohort_id', $cohort->id)
+            ->withCount('recordings')
+            ->orderByDesc('scheduled_at')
+            ->limit(100)
+            ->get();
+        $attendance = ClassroomAttendance::whereIn('session_id', $sessions->pluck('session_id'))
+            ->where('role', '!=', 'teacher')
+            ->selectRaw('session_id, count(distinct user_id) as students')
+            ->groupBy('session_id')
+            ->pluck('students', 'session_id');
+
+        $earnings = TeacherEarning::where('cohort_id', $cohort->id)->where('institution_id', $institution->id);
+
+        return $this->present($cohort) + [
+            'teacher_contact' => $cohort->teacher ? [
+                'email' => $cohort->teacher->email,
+                'phone' => $cohort->teacher->phone,
+            ] : null,
+            'students' => $students,
+            'sessions' => $sessions->map(fn (ClassroomSession $s) => [
+                'id' => $s->id,
+                'title' => $s->title,
+                'session_number' => $s->session_number,
+                'session_category' => $s->session_category ?? ClassroomSession::CATEGORY_REGULAR,
+                'status' => $s->status,
+                'scheduled_at' => $s->scheduled_at?->toIso8601String(),
+                'started_at' => $s->started_at?->toIso8601String(),
+                'ended_at' => $s->ended_at?->toIso8601String(),
+                'duration_minutes' => $s->getDurationMinutes(),
+                'attended_students' => (int) ($attendance[$s->session_id] ?? 0),
+                'recordings_count' => (int) $s->recordings_count,
+            ])->all(),
+            'money' => [
+                'gross_amount' => round((float) (clone $earnings)->sum('gross_amount'), 2),
+                'platform_fee' => round((float) (clone $earnings)->sum('platform_fee'), 2),
+                'net_amount' => round((float) (clone $earnings)->sum('net_amount'), 2),
+                'payments_count' => (clone $earnings)->count(),
+            ],
         ];
     }
 

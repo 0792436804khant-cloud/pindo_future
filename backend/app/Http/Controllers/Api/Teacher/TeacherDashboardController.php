@@ -35,6 +35,7 @@ class TeacherDashboardController extends Controller
 
                 // 1. Cohorts and Students Metrics
                 $cohorts = StudyCohort::where('teacher_id', $teacher->id)
+                    ->with('institution:id,name')
                     ->orderByDesc('created_at')
                     ->get();
         $cohortIds = $cohorts->pluck('id')->toArray();
@@ -188,6 +189,9 @@ class TeacherDashboardController extends Controller
                 'id' => $c->id,
                 'cohort_code' => $c->cohort_code,
                 'name' => $c->name,
+                // An institution's cohort: its money is paid to the institution, not to the teacher.
+                'institution_id' => $c->institution_id,
+                'institution_name' => $c->institution?->name,
                 'subject' => $c->subject,
                 'academic_level' => $c->academic_level,
                 'stream' => $c->stream,
@@ -206,7 +210,29 @@ class TeacherDashboardController extends Controller
             ];
         });
 
-        // 10. Recent Transactions
+        // 10. Money of the institutions' cohorts this teacher teaches. It is paid to each institution
+        // (which pays its teachers), so it is shown apart and never counted in the teacher's earnings.
+        $institutionCohorts = $cohorts->whereNotNull('institution_id');
+        $institutionIncome = TeacherEarning::whereIn('cohort_id', $institutionCohorts->pluck('id'))
+            ->whereNotNull('institution_id')
+            ->selectRaw('institution_id, sum(gross_amount) as gross, sum(net_amount) as net, count(*) as payments')
+            ->groupBy('institution_id')
+            ->get()
+            ->keyBy('institution_id');
+        $institutionIncomeList = $institutionCohorts->groupBy('institution_id')->map(function ($group, $institutionId) use ($institutionIncome) {
+            $row = $institutionIncome->get($institutionId);
+
+            return [
+                'institution_id' => (int) $institutionId,
+                'institution_name' => $group->first()->institution?->name ?? 'مؤسسة',
+                'cohorts_count' => $group->count(),
+                'gross_amount' => round((float) ($row->gross ?? 0), 2),
+                'net_amount' => round((float) ($row->net ?? 0), 2),
+                'payments_count' => (int) ($row->payments ?? 0),
+            ];
+        })->values();
+
+        // 11. Recent Transactions
         $recentTransactions = TeacherEarning::where('teacher_id', $teacher->id)
             ->with(['order.user', 'course'])
             ->orderBy('created_at', 'desc')
@@ -280,6 +306,7 @@ class TeacherDashboardController extends Controller
                     'notifications' => $notifications,
                     'cohorts' => $cohortsList,
                     'recent_transactions' => $recentTransactions,
+                    'institution_income' => $institutionIncomeList,
                     'payout_requests' => $payoutRequests,
                 ];
         };
