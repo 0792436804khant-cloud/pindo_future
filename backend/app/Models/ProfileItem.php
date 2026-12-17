@@ -15,11 +15,14 @@ class ProfileItem extends Model
 
     public const KINDS = [self::KIND_WORKPLACE, self::KIND_STUDENT_RESULT, self::KIND_COHORT_SCHEDULE, self::KIND_GALLERY];
 
-    protected $fillable = ['user_id', 'institution_id', 'kind', 'data', 'media_path', 'file_name', 'position'];
+    /** The most photos one entry can hold (a student's result with its certificate and ceremony). */
+    public const MAX_PHOTOS = 6;
+
+    protected $fillable = ['user_id', 'institution_id', 'kind', 'data', 'media_path', 'file_name', 'photo_paths', 'position'];
 
     protected function casts(): array
     {
-        return ['data' => 'array', 'position' => 'integer'];
+        return ['data' => 'array', 'photo_paths' => 'array', 'position' => 'integer'];
     }
 
     public function user(): BelongsTo

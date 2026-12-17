@@ -75,8 +75,14 @@ class ProfileShowcaseController extends Controller
 
     public function storeItem(StoreProfileItemRequest $request): JsonResponse
     {
-        $data = $request->safe()->except(['kind', 'media']);
-        $item = $this->showcase->addItem($this->owner($request), $request->validated('kind'), $data, $request->file('media'));
+        $data = $request->safe()->except(['kind', 'media', 'photos']);
+        $item = $this->showcase->addItem(
+            $this->owner($request),
+            $request->validated('kind'),
+            $data,
+            $request->file('media'),
+            array_values(array_filter((array) $request->file('photos', []))),
+        );
 
         return response()->json([
             'status' => 'success',

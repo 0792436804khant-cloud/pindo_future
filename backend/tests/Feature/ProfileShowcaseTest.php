@@ -227,6 +227,47 @@ class ProfileShowcaseTest extends TestCase
         $this->guest()->postJson("/api/v1/stories/{$story}/view")->assertOk()->assertJsonPath('data.views_count', 1);
     }
 
+    public function test_a_student_result_holds_several_photos_and_deleting_it_removes_them(): void
+    {
+        [$owner, $school] = $this->school();
+
+        $item = $this->as($owner)->post('/api/v1/profile/items', [
+            'kind' => 'student_result', 'student_name' => 'ليلى', 'exam' => 'IELTS', 'grade_label' => '7.5',
+            'photos' => [
+                UploadedFile::fake()->image('certificate.jpg', 800, 600),
+                UploadedFile::fake()->image('ceremony.png', 800, 600),
+            ],
+        ], ['Accept' => 'application/json'])->assertCreated()
+            ->assertJsonCount(2, 'data.photos')
+            ->json('data');
+
+        $paths = \App\Models\ProfileItem::findOrFail($item['id'])->photo_paths;
+        $this->assertCount(2, $paths);
+        foreach ($paths as $path) {
+            Storage::disk('public')->assertExists($path);
+        }
+        $this->guest()->getJson("/api/v1/institutions/{$school->slug}")->assertOk()
+            ->assertJsonCount(2, 'data.student_results.0.photos');
+
+        // Seven photos are too many, a PDF is not a photo, and other kinds take no photos.
+        $this->as($owner)->post('/api/v1/profile/items', [
+            'kind' => 'student_result', 'student_name' => 'x', 'exam' => 'y',
+            'photos' => array_map(fn ($i) => UploadedFile::fake()->image("p{$i}.jpg"), range(1, 7)),
+        ], ['Accept' => 'application/json'])->assertStatus(422)->assertJsonValidationErrors('photos');
+        $this->as($owner)->post('/api/v1/profile/items', [
+            'kind' => 'student_result', 'student_name' => 'x', 'exam' => 'y',
+            'photos' => [UploadedFile::fake()->create('a.pdf', 10, 'application/pdf')],
+        ], ['Accept' => 'application/json'])->assertStatus(422)->assertJsonValidationErrors('photos.0');
+        $this->as($owner)->post('/api/v1/profile/items', [
+            'kind' => 'workplace', 'name' => 'x', 'photos' => [UploadedFile::fake()->image('p.jpg')],
+        ], ['Accept' => 'application/json'])->assertStatus(422)->assertJsonValidationErrors('photos');
+
+        $this->as($owner)->deleteJson("/api/v1/profile/items/{$item['id']}")->assertOk();
+        foreach ($paths as $path) {
+            Storage::disk('public')->assertMissing($path);
+        }
+    }
+
     public function test_a_suspended_institution_cannot_edit_its_showcase(): void
     {
         [$owner] = $this->school(Institution::STATUS_SUSPENDED);
