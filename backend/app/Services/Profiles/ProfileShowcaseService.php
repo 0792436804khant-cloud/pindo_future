@@ -2,9 +2,14 @@
 
 namespace App\Services\Profiles;
 
+use App\Models\CohortMember;
+use App\Models\Institution;
 use App\Models\ProfileItem;
 use App\Models\ProfileStory;
+use App\Models\Role;
+use App\Models\StudyCohort;
 use App\Models\TeacherPlatform;
+use App\Models\User;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
@@ -204,6 +209,76 @@ class ProfileShowcaseService
         }
         $this->deleteFile($item->media_path);
         $item->delete();
+    }
+
+    /**
+     * Active stories grouped by who posted them (a teacher or an institution), for the students'
+     * stories bar. The viewer's own teachers and schools come first, then the most recent.
+     */
+    public function feed(?User $viewer, int $limit = 25): array
+    {
+        $stories = ProfileStory::active()
+            ->with(['user:id,name,role,teacher_id', 'user.teacherPlatform:id,user_id,settings', 'institution'])
+            ->orderByDesc('id')
+            ->limit(500)
+            ->get();
+
+        $mine = ['teachers' => [], 'institutions' => []];
+        if ($viewer && $viewer->role === Role::STUDENT) {
+            $cohortIds = CohortMember::where('student_id', $viewer->id)->pluck('cohort_id');
+            $cohorts = StudyCohort::whereIn('id', $cohortIds)->get(['id', 'teacher_id', 'institution_id']);
+            $mine['teachers'] = $cohorts->pluck('teacher_id')->filter()->unique()->all();
+            $mine['institutions'] = $cohorts->pluck('institution_id')->filter()->unique()->all();
+        }
+
+        $groups = [];
+        foreach ($stories as $story) {
+            $institution = $story->institution;
+            if ($story->institution_id) {
+                if (! $institution || $institution->status !== Institution::STATUS_APPROVED) {
+                    continue;
+                }
+                $key = 'i' . $institution->id;
+                $groups[$key] ??= [
+                    'owner_type' => 'institution',
+                    'owner_id' => $institution->id,
+                    'name' => $institution->name,
+                    'avatar_url' => $institution->logo_path ? $this->url($institution->logo_path) : null,
+                    'slug' => $institution->slug,
+                    'teacher_id' => null,
+                    'is_mine' => in_array($institution->id, $mine['institutions'], true),
+                    'stories' => [],
+                ];
+            } else {
+                $teacher = $story->user;
+                if (! $teacher || $teacher->role !== Role::TEACHER) {
+                    continue;
+                }
+                $key = 'u' . $teacher->id;
+                $groups[$key] ??= [
+                    'owner_type' => 'teacher',
+                    'owner_id' => $teacher->id,
+                    'name' => $teacher->name,
+                    'avatar_url' => $teacher->teacherPlatform?->settings['avatar_url'] ?? null,
+                    'slug' => null,
+                    'teacher_id' => $teacher->teacher_id,
+                    'is_mine' => in_array($teacher->id, $mine['teachers'], true),
+                    'stories' => [],
+                ];
+            }
+            $groups[$key]['stories'][] = $this->presentStory($story);
+        }
+
+        $groups = array_values($groups);
+        foreach ($groups as &$group) {
+            // Oldest first inside a group, like a story player.
+            $group['stories'] = array_reverse($group['stories']);
+            $group['has_live_alert'] = collect($group['stories'])->contains('is_live_alert', true);
+        }
+        unset($group);
+        usort($groups, fn ($a, $b) => [$b['is_mine'], $b['has_live_alert']] <=> [$a['is_mine'], $a['has_live_alert']]);
+
+        return array_slice($groups, 0, $limit);
     }
 
     // ------------------------------------------------------------------ presenters

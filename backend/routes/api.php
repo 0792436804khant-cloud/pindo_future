@@ -219,6 +219,9 @@ Route::get('/institutions/{slug}', [\App\Http\Controllers\Api\InstitutionPublicC
 Route::post('/stories/{storyId}/view', [\App\Http\Controllers\Api\ProfileShowcaseController::class, 'recordView'])
     ->whereNumber('storyId')->middleware('throttle:120,1')->name('api.v1.stories.view');
 
+Route::get('/stories/feed', [\App\Http\Controllers\Api\ProfileShowcaseController::class, 'feed'])
+    ->middleware(['auth:sanctum', 'throttle:60,1'])->name('api.v1.stories.feed');
+
 Route::middleware(['auth:sanctum'])->prefix('profile')->group(function () {
     Route::get('/showcase', [\App\Http\Controllers\Api\ProfileShowcaseController::class, 'show'])->name('api.v1.profile.showcase');
     Route::post('/images', [\App\Http\Controllers\Api\ProfileShowcaseController::class, 'uploadImage'])

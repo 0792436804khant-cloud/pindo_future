@@ -92,6 +92,12 @@ class ProfileShowcaseController extends Controller
         return response()->json(['status' => 'success', 'message' => 'تم الحذف.']);
     }
 
+    /** Stories bar of the home screen: active stories of teachers and institutions. */
+    public function feed(Request $request): JsonResponse
+    {
+        return response()->json(['status' => 'success', 'data' => $this->showcase->feed($request->user())]);
+    }
+
     /** Anyone watching a story (public, throttled). */
     public function recordView(int $storyId): JsonResponse
     {

@@ -294,4 +294,36 @@ class ProfileShowcaseTest extends TestCase
             ->assertJsonPath('data.teacher.wilaya', 'قسنطينة')
             ->assertJsonPath('data.teacher.facebook_url', 'https://facebook.com/samir');
     }
+
+    public function test_the_stories_feed_puts_the_students_own_teachers_first(): void
+    {
+        $mine = $this->teacher();
+        $other = $this->teacher('other@example.com', 'TCH_TWO');
+        [$owner, $school] = $this->school();
+        $pending = Institution::create([
+            'owner_id' => $this->user('p@example.com', Role::INSTITUTION)->id, 'type' => Institution::TYPE_ACADEMY,
+            'name' => 'Pending', 'status' => Institution::STATUS_PENDING,
+        ]);
+        $student = $this->user('kid@example.com', Role::STUDENT);
+        $cohort = StudyCohort::create(['teacher_id' => $mine->id, 'name' => 'Maths', 'subject' => 'Maths', 'academic_level' => '3AS',
+            'is_active' => true, 'monthly_price' => 2000, 'included_sessions_count' => 4]);
+        \App\Models\CohortMember::create(['cohort_id' => $cohort->id, 'student_id' => $student->id, 'status' => 'active']);
+
+        $this->as($mine)->postJson('/api/v1/profile/stories', ['media_type' => 'text', 'text' => 'mine 1'])->assertCreated();
+        $this->as($mine)->postJson('/api/v1/profile/stories', ['media_type' => 'text', 'text' => 'mine 2'])->assertCreated();
+        $this->as($owner)->postJson('/api/v1/profile/stories', ['media_type' => 'text', 'text' => 'school'])->assertCreated();
+        $this->as($other)->postJson('/api/v1/profile/stories', ['media_type' => 'text', 'text' => 'other', 'is_live_alert' => true])->assertCreated();
+        ProfileStory::create(['user_id' => $pending->owner_id, 'institution_id' => $pending->id, 'media_type' => 'text', 'text' => 'hidden', 'expires_at' => now()->addHour()]);
+
+        $feed = $this->as($student)->getJson('/api/v1/stories/feed')->assertOk()->json('data');
+
+        $this->assertCount(3, $feed);
+        $this->assertSame('teacher', $feed[0]['owner_type']);
+        $this->assertSame($mine->id, $feed[0]['owner_id']);
+        $this->assertTrue($feed[0]['is_mine']);
+        $this->assertSame(['mine 1', 'mine 2'], array_column($feed[0]['stories'], 'text'));
+        $this->assertSame($other->id, $feed[1]['owner_id'], 'live alerts come next');
+        $this->assertSame('institution', $feed[2]['owner_type']);
+        $this->assertSame($school->slug, $feed[2]['slug']);
+    }
 }
