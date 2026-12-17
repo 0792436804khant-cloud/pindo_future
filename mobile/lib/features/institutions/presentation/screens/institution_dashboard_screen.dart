@@ -14,6 +14,7 @@ import '../widgets/institution_money_tab.dart';
 import '../widgets/institution_showcase_tab.dart';
 import '../widgets/institution_teachers_tab.dart';
 import '../widgets/institution_ui.dart';
+import '../widgets/art_backdrop.dart';
 import '../widgets/language_motion.dart';
 
 export '../widgets/institution_profile_form.dart';
@@ -50,8 +51,8 @@ class _Section {
 class _InstitutionDashboardScreenState extends State<InstitutionDashboardScreen> {
   late final InstitutionRemoteDataSource _api = widget.dataSource ??
       InstitutionRemoteDataSource(apiClient: ApiClient(), tokenProvider: () => AuthLocalDataSourceImpl().getToken());
-  late final ProfileShowcaseApi _showcaseApi = widget.showcaseApi ??
-      ProfileShowcaseApi(apiClient: _api.apiClient, tokenProvider: _api.tokenProvider);
+  late final ProfileShowcaseApi _showcaseApi =
+      widget.showcaseApi ?? ProfileShowcaseApi(apiClient: _api.apiClient, tokenProvider: _api.tokenProvider);
 
   static const _sections = [
     _Section('الرئيسية', Icons.space_dashboard_outlined, Icons.space_dashboard_rounded, Key('tab_home')),
@@ -124,62 +125,76 @@ class _InstitutionDashboardScreenState extends State<InstitutionDashboardScreen>
     final wide = MediaQuery.sizeOf(context).width >= 840;
     return Directionality(
       textDirection: TextDirection.rtl,
-      child: Scaffold(
-        backgroundColor: InstitutionUi.bg,
-        appBar: _appBar(p),
-        body: _loading && p == null
-            ? const Center(child: CircularProgressIndicator())
-            : p == null
-                ? _errorView()
-                : Row(children: [
-                    if (wide)
-                      NavigationRail(
-                        backgroundColor: const Color(0xFF0B1220),
-                        selectedIndex: _index,
-                        onDestinationSelected: _go,
-                        labelType: NavigationRailLabelType.all,
-                        indicatorColor: InstitutionUi.accent.withValues(alpha: 0.18),
-                        selectedIconTheme: const IconThemeData(color: InstitutionUi.accent),
-                        unselectedIconTheme: const IconThemeData(color: Colors.white54),
-                        selectedLabelTextStyle: const TextStyle(color: InstitutionUi.accent, fontWeight: FontWeight.bold),
-                        unselectedLabelTextStyle: const TextStyle(color: Colors.white54),
-                        destinations: [
-                          for (final s in _sections)
-                            NavigationRailDestination(
-                                icon: Icon(s.icon), selectedIcon: Icon(s.selectedIcon), label: Text(s.label)),
-                        ],
+      child: Stack(children: [
+        Positioned.fill(
+          child: ArtBackdrop(
+            key: const Key('institution_backdrop'),
+            images: LanguageArt.forTrack(p?.isLanguageSchool ?? true),
+            languages: p?.isLanguageSchool ?? true,
+            dim: 0.78,
+            bubbleOpacity: 0.45,
+            slide: const Duration(seconds: 9),
+          ),
+        ),
+        Scaffold(
+          backgroundColor: Colors.transparent,
+          appBar: _appBar(p),
+          body: _loading && p == null
+              ? const Center(child: CircularProgressIndicator())
+              : p == null
+                  ? _errorView()
+                  : Row(children: [
+                      if (wide)
+                        NavigationRail(
+                          backgroundColor: const Color(0xCC0B1220),
+                          selectedIndex: _index,
+                          onDestinationSelected: _go,
+                          labelType: NavigationRailLabelType.all,
+                          indicatorColor: InstitutionUi.accent.withValues(alpha: 0.18),
+                          selectedIconTheme: const IconThemeData(color: InstitutionUi.accent),
+                          unselectedIconTheme: const IconThemeData(color: Colors.white54),
+                          selectedLabelTextStyle:
+                              const TextStyle(color: InstitutionUi.accent, fontWeight: FontWeight.bold),
+                          unselectedLabelTextStyle: const TextStyle(color: Colors.white54),
+                          destinations: [
+                            for (final s in _sections)
+                              NavigationRailDestination(
+                                  icon: Icon(s.icon), selectedIcon: Icon(s.selectedIcon), label: Text(s.label)),
+                          ],
+                        ),
+                      Expanded(
+                        child: IndexedStack(index: _index, children: [
+                          for (var i = 0; i < _sections.length; i++)
+                            _visited.contains(i) ? _page(i, p) : const SizedBox.shrink(),
+                        ]),
                       ),
-                    Expanded(
-                      child: IndexedStack(index: _index, children: [
-                        for (var i = 0; i < _sections.length; i++)
-                          _visited.contains(i) ? _page(i, p) : const SizedBox.shrink(),
-                      ]),
-                    ),
-                  ]),
-        bottomNavigationBar: p == null || wide
-            ? null
-            : NavigationBar(
-                backgroundColor: const Color(0xFF0B1220),
-                indicatorColor: InstitutionUi.accent.withValues(alpha: 0.18),
-                selectedIndex: _index,
-                onDestinationSelected: _go,
-                labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-                destinations: [
-                  for (final s in _sections)
-                    NavigationDestination(
-                      key: s.key,
-                      icon: Icon(s.icon, color: Colors.white54),
-                      selectedIcon: Icon(s.selectedIcon, color: InstitutionUi.accent),
-                      label: s.label,
-                    ),
-                ],
-              ),
-      ),
+                    ]),
+          bottomNavigationBar: p == null || wide
+              ? null
+              : NavigationBar(
+                  backgroundColor: const Color(0xE60B1220),
+                  indicatorColor: InstitutionUi.accent.withValues(alpha: 0.18),
+                  selectedIndex: _index,
+                  onDestinationSelected: _go,
+                  labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+                  destinations: [
+                    for (final s in _sections)
+                      NavigationDestination(
+                        key: s.key,
+                        icon: Icon(s.icon, color: Colors.white54),
+                        selectedIcon: Icon(s.selectedIcon, color: InstitutionUi.accent),
+                        label: s.label,
+                      ),
+                  ],
+                ),
+        ),
+      ]),
     );
   }
 
   PreferredSizeWidget _appBar(InstitutionProfile? p) => AppBar(
-        backgroundColor: const Color(0xFF0B1220),
+        backgroundColor: const Color(0xCC0B1220),
+        surfaceTintColor: Colors.transparent,
         foregroundColor: Colors.white,
         titleSpacing: 12,
         title: Row(children: [
@@ -203,7 +218,8 @@ class _InstitutionDashboardScreenState extends State<InstitutionDashboardScreen>
         ]),
         actions: [
           IconButton(tooltip: 'تحديث', onPressed: _load, icon: const Icon(Icons.refresh_rounded)),
-          IconButton(tooltip: 'خروج', onPressed: () => widget.authController.logout(), icon: const Icon(Icons.logout_rounded)),
+          IconButton(
+              tooltip: 'خروج', onPressed: () => widget.authController.logout(), icon: const Icon(Icons.logout_rounded)),
         ],
       );
 
@@ -268,52 +284,65 @@ class _InstitutionDashboardScreenState extends State<InstitutionDashboardScreen>
   }
 
   Widget _hero(InstitutionProfile p) {
-    final greeting = p.isLanguageSchool ? 'مرحباً · Welcome · Bienvenue' : 'مرحباً بك في أكاديميتك';
+    final greeting = p.isLanguageSchool ? 'مرحباً · Welcome · Bienvenue · Hola' : 'مرحباً بك في أكاديميتك';
     return ClipRRect(
-      borderRadius: BorderRadius.circular(22),
-      child: Container(
-        height: 190,
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            colors: [Color(0xFF134E4A), Color(0xFF1E1B4B), Color(0xFF3B0764)],
-            begin: Alignment.topRight,
-            end: Alignment.bottomLeft,
+      key: const Key('institution_hero'),
+      borderRadius: BorderRadius.circular(24),
+      child: SizedBox(
+        height: 240,
+        child: Stack(fit: StackFit.expand, children: [
+          ArtBackdrop(
+            images: p.coverUrl == null ? LanguageArt.forTrack(p.isLanguageSchool) : const [],
+            languages: p.isLanguageSchool,
+            dim: 0.55,
+            fadeTo: Alignment.bottomRight,
           ),
-        ),
-        child: Stack(children: [
           if (p.coverUrl != null)
-            Positioned.fill(
-              child: Opacity(
-                opacity: 0.35,
-                child: Image.network(p.coverUrl!, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox()),
-              ),
+            Opacity(
+              opacity: 0.55,
+              child: Image.network(p.coverUrl!, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox()),
             ),
-          Positioned.fill(child: LanguageMotionBackground(languages: p.isLanguageSchool, opacity: 0.9)),
-          const PositionedDirectional(
-            end: 4,
-            bottom: 0,
-            child: FloatingArt(asset: 'assets/images/languages/greetings_hands.webp', height: 150),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+            ),
           ),
           Padding(
             padding: const EdgeInsets.all(18),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.end, children: [
-              Text(greeting,
-                  style: TextStyle(color: Colors.white.withValues(alpha: 0.75), fontSize: 12, letterSpacing: 0.3)),
-              const SizedBox(height: 4),
-              SizedBox(
-                width: 210,
-                child: Text(p.name,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800, height: 1.25)),
-              ),
-              const SizedBox(height: 8),
-              InstitutionUi.chip(p.statusLabel, InstitutionUi.statusColor(p.status)),
-            ]),
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  Text(greeting,
+                      style:
+                          TextStyle(color: Colors.white.withValues(alpha: 0.85), fontSize: 12.5, letterSpacing: 0.3)),
+                  const SizedBox(height: 4),
+                  ShimmerText(
+                    p.name,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 26,
+                      fontWeight: FontWeight.w900,
+                      height: 1.2,
+                      shadows: [Shadow(color: Colors.black54, blurRadius: 12)],
+                    ),
+                  ),
+                  if ((p.headline ?? '').isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(p.headline!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Colors.white70, fontSize: 13)),
+                    ),
+                  const SizedBox(height: 10),
+                  InstitutionUi.chip(p.statusLabel, InstitutionUi.statusColor(p.status)),
+                ]),
           ),
         ]),
       ),
-    ).animate().fadeIn(duration: 450.ms).scaleXY(begin: 0.97, end: 1, curve: Curves.easeOutCubic);
+    ).animate().fadeIn(duration: 500.ms).scaleXY(begin: 0.96, end: 1, curve: Curves.easeOutCubic);
   }
 
   Widget _statusCard(InstitutionProfile p) {
@@ -341,7 +370,8 @@ class _InstitutionDashboardScreenState extends State<InstitutionDashboardScreen>
         const SizedBox(height: 8),
         if (p.isPending && !p.hasIdDocument)
           const Text('الخطوة التالية: ارفع صورة بطاقة هوية المالك لتبدأ الإدارة مراجعة المؤسسة.', style: text),
-        if (p.isPending && p.hasIdDocument) const Text('بطاقة الهوية عند الإدارة للمراجعة. سنعلمك بالنتيجة.', style: text),
+        if (p.isPending && p.hasIdDocument)
+          const Text('بطاقة الهوية عند الإدارة للمراجعة. سنعلمك بالنتيجة.', style: text),
         if (p.isRejected) Text('رُفض الطلب: ${p.reviewNote ?? ''}\nيمكنك إرسال بطاقة جديدة.', style: text),
         if (p.isSuspended) Text('المؤسسة موقوفة من الإدارة: ${p.reviewNote ?? ''}', style: text),
         if (p.isApproved) const Text('المؤسسة مقبولة وتظهر للتلاميذ. ادعُ أساتذتك وافتح أفواجك.', style: text),
@@ -375,9 +405,11 @@ class _InstitutionDashboardScreenState extends State<InstitutionDashboardScreen>
           const Icon(Icons.flag_rounded, color: InstitutionUi.accent, size: 20),
           const SizedBox(width: 8),
           const Expanded(
-            child: Text('خطوات الانطلاق', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15)),
+            child: Text('خطوات الانطلاق',
+                style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15)),
           ),
-          Text('$done / ${steps.length}', style: const TextStyle(color: InstitutionUi.accent, fontWeight: FontWeight.bold)),
+          Text('$done / ${steps.length}',
+              style: const TextStyle(color: InstitutionUi.accent, fontWeight: FontWeight.bold)),
         ]),
         const SizedBox(height: 10),
         TweenAnimationBuilder<double>(
@@ -433,7 +465,13 @@ class _InstitutionDashboardScreenState extends State<InstitutionDashboardScreen>
   Widget _statsGrid(InstitutionProfile p) {
     final stats = <(String, double, String, IconData, Color)>[
       ('الأساتذة', p.stats.teachers.toDouble(), '', Icons.groups_rounded, const Color(0xFF38BDF8)),
-      ('دعوات معلّقة', p.stats.pendingInvitations.toDouble(), '', Icons.mark_email_unread_outlined, const Color(0xFFF59E0B)),
+      (
+        'دعوات معلّقة',
+        p.stats.pendingInvitations.toDouble(),
+        '',
+        Icons.mark_email_unread_outlined,
+        const Color(0xFFF59E0B)
+      ),
       ('الأفواج النشطة', p.stats.activeCohorts.toDouble(), '', Icons.class_rounded, const Color(0xFFA78BFA)),
       ('التلاميذ', p.stats.students.toDouble(), '', Icons.school_rounded, const Color(0xFF34D399)),
       ('الرصيد المتاح', p.stats.availableBalance, ' دج', Icons.account_balance_wallet_rounded, InstitutionUi.accent),

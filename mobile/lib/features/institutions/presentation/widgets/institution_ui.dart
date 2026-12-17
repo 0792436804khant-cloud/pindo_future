@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 /// Small shared pieces for the institution screens (dark theme of the app).
 class InstitutionUi {
   static const bg = Color(0xFF070B14);
-  static const card = Color(0xFF111827);
+
+  /// Slightly see-through so the animated backdrop shows behind the cards.
+  static const card = Color(0xDB111827);
   static const accent = Color(0xFF2DD4BF);
   static const muted = TextStyle(color: Colors.white60, fontSize: 12, height: 1.5);
 
@@ -30,9 +32,22 @@ class InstitutionUi {
         child: child,
       );
 
-  static Widget empty(String text) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 28),
-        child: Center(child: Text(text, textAlign: TextAlign.center, style: muted)),
+  /// An empty state with a small illustration of the branch above the text.
+  static Widget empty(String text, {String art = 'assets/images/languages/language_lineart.webp'}) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 24),
+        child: Center(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Opacity(
+              opacity: 0.85,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(16),
+                child: Image.asset(art, height: 90, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox()),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(text, textAlign: TextAlign.center, style: muted),
+          ]),
+        ),
       );
 
   /// Asks for a written reason (reject, suspend). Returns null when cancelled.
@@ -50,7 +65,8 @@ class InstitutionUi {
           content: Text(body),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
-            FilledButton(key: const Key('confirm_ok'), onPressed: () => Navigator.pop(ctx, true), child: const Text('نعم')),
+            FilledButton(
+                key: const Key('confirm_ok'), onPressed: () => Navigator.pop(ctx, true), child: const Text('نعم')),
           ],
         ),
       ),
