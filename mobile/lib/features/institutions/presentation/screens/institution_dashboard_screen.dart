@@ -62,6 +62,8 @@ class _InstitutionDashboardScreenState extends State<InstitutionDashboardScreen>
     _Section('واجهتي', Icons.storefront_outlined, Icons.storefront_rounded, Key('tab_profile')),
   ];
 
+  static const _sectionArt = ['home', 'teachers', 'cohorts', 'money', 'showcase'];
+
   InstitutionProfile? _profile;
   String? _error;
   bool _loading = true;
@@ -127,13 +129,17 @@ class _InstitutionDashboardScreenState extends State<InstitutionDashboardScreen>
       textDirection: TextDirection.rtl,
       child: Stack(children: [
         Positioned.fill(
-          child: ArtBackdrop(
-            key: const Key('institution_backdrop'),
-            images: LanguageArt.forTrack(p?.isLanguageSchool ?? true),
-            languages: p?.isLanguageSchool ?? true,
-            dim: 0.78,
-            bubbleOpacity: 0.45,
-            slide: const Duration(seconds: 9),
+          // Each section has its own pictures; switching sections crossfades them.
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 900),
+            child: ArtBackdrop(
+              key: ValueKey('institution_backdrop_${_sectionArt[_index]}'),
+              images: LanguageArt.section(_sectionArt[_index], languages: p?.isLanguageSchool ?? true),
+              languages: p?.isLanguageSchool ?? true,
+              dim: 0.74,
+              bubbleOpacity: 0.4,
+              slide: const Duration(seconds: 9),
+            ),
           ),
         ),
         Scaffold(
@@ -294,7 +300,8 @@ class _InstitutionDashboardScreenState extends State<InstitutionDashboardScreen>
           ArtBackdrop(
             images: p.coverUrl == null ? LanguageArt.forTrack(p.isLanguageSchool) : const [],
             languages: p.isLanguageSchool,
-            dim: 0.55,
+            dim: 0.4,
+            scrim: true,
             fadeTo: Alignment.bottomRight,
           ),
           if (p.coverUrl != null)
@@ -316,16 +323,21 @@ class _InstitutionDashboardScreenState extends State<InstitutionDashboardScreen>
                 children: [
                   Text(greeting,
                       style:
-                          TextStyle(color: Colors.white.withValues(alpha: 0.85), fontSize: 12.5, letterSpacing: 0.3)),
+                          const TextStyle(
+                              color: Colors.white,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              letterSpacing: 0.3,
+                              shadows: LanguageArt.textShadows)),
                   const SizedBox(height: 4),
                   ShimmerText(
                     p.name,
                     style: const TextStyle(
                       color: Colors.white,
-                      fontSize: 26,
+                      fontSize: 28,
                       fontWeight: FontWeight.w900,
                       height: 1.2,
-                      shadows: [Shadow(color: Colors.black54, blurRadius: 12)],
+                      shadows: LanguageArt.textShadows,
                     ),
                   ),
                   if ((p.headline ?? '').isNotEmpty)
@@ -334,7 +346,11 @@ class _InstitutionDashboardScreenState extends State<InstitutionDashboardScreen>
                       child: Text(p.headline!,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: Colors.white70, fontSize: 13)),
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              shadows: LanguageArt.textShadows)),
                     ),
                   const SizedBox(height: 10),
                   InstitutionUi.chip(p.statusLabel, InstitutionUi.statusColor(p.status)),

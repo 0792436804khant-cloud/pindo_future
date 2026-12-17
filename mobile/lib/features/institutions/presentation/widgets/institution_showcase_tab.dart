@@ -316,9 +316,9 @@ class _InstitutionShowcaseTabState extends State<InstitutionShowcaseTab> {
                 Image.network(p.coverUrl!, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox())
               else
                 ArtBackdrop(
-                  images: LanguageArt.forTrack(p.isLanguageSchool),
+                  images: LanguageArt.section('showcase', languages: p.isLanguageSchool),
                   languages: p.isLanguageSchool,
-                  dim: 0.3,
+                  dim: 0.25,
                 ),
               Positioned(
                 top: 10,
@@ -391,7 +391,9 @@ class _InstitutionShowcaseTabState extends State<InstitutionShowcaseTab> {
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(p.name, style: const TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w800)),
+                Text(p.name,
+                    style: const TextStyle(
+                        color: Colors.white, fontSize: 20, fontWeight: FontWeight.w900, shadows: LanguageArt.textShadows)),
                 const SizedBox(height: 4),
                 Wrap(spacing: 6, children: [
                   InstitutionUi.chip(p.typeLabel, InstitutionUi.accent),

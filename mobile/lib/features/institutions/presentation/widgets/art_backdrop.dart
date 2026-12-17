@@ -11,10 +11,50 @@ class LanguageArt {
   static const school = 'assets/images/languages/online_school.webp';
   static const lineart = 'assets/images/languages/language_lineart.webp';
 
-  static const languages = [people, hands, school, lineart];
-  static const academies = [school, lineart, people, hands];
+  static const _dir = 'assets/images/languages/photo_';
+
+  /// Free Unsplash photos (commercial use allowed, no credit needed), mixed with the drawings.
+  static const languages = [
+    '${_dir}languages_1.webp',
+    people,
+    '${_dir}languages_3.webp',
+    hands,
+    '${_dir}languages_5.webp',
+    '${_dir}languages_2.webp',
+    '${_dir}languages_4.webp',
+  ];
+  static const academies = [
+    '${_dir}academies_1.webp',
+    '${_dir}academies_2.webp',
+    school,
+    '${_dir}academies_3.webp',
+    '${_dir}academies_5.webp',
+    '${_dir}academies_4.webp',
+  ];
 
   static List<String> forTrack(bool languages) => languages ? LanguageArt.languages : academies;
+
+  /// The pictures that fit one screen or section, so every place has its own mood.
+  static List<String> section(String name, {bool languages = true}) => switch (name) {
+        'home' => ['${_dir}home_1.webp', people, '${_dir}home_2.webp', '${_dir}home_3.webp'],
+        'teachers' => ['${_dir}teachers_1.webp', '${_dir}teachers_2.webp', hands, '${_dir}teachers_3.webp'],
+        'cohorts' => ['${_dir}cohorts_1.webp', '${_dir}cohorts_2.webp', school, '${_dir}cohorts_3.webp'],
+        'money' => ['${_dir}money_1.webp', '${_dir}money_2.webp', '${_dir}money_3.webp'],
+        'showcase' => ['${_dir}showcase_1.webp', '${_dir}showcase_2.webp', people, '${_dir}showcase_3.webp'],
+        'public' => [
+            '${_dir}public_3.webp',
+            '${_dir}public_1.webp',
+            languages ? hands : school,
+            '${_dir}public_2.webp',
+          ],
+        _ => forTrack(languages),
+      };
+
+  /// Shadows that keep white text readable on any picture.
+  static const textShadows = [
+    Shadow(color: Color(0xF0000000), blurRadius: 14),
+    Shadow(color: Color(0xCC000000), blurRadius: 3, offset: Offset(0, 1)),
+  ];
 }
 
 /// A living background: the branch's pictures crossfade one into the next while each slowly
@@ -30,6 +70,9 @@ class ArtBackdrop extends StatefulWidget {
   final Alignment fadeTo;
   final double bubbleOpacity;
 
+  /// A dark band rising from the bottom, for text placed on the picture.
+  final bool scrim;
+
   const ArtBackdrop({
     super.key,
     this.images = LanguageArt.languages,
@@ -39,6 +82,7 @@ class ArtBackdrop extends StatefulWidget {
     this.slide = const Duration(seconds: 7),
     this.fadeTo = Alignment.bottomCenter,
     this.bubbleOpacity = 0.9,
+    this.scrim = false,
   });
 
   @override
@@ -60,6 +104,15 @@ class _ArtBackdropState extends State<ArtBackdrop> with SingleTickerProviderStat
       _controller.stop();
     } else if (!_controller.isAnimating) {
       _controller.repeat();
+    }
+  }
+
+  @override
+  void didUpdateWidget(ArtBackdrop old) {
+    super.didUpdateWidget(old);
+    if (old.images.length != widget.images.length || old.slide != widget.slide) {
+      _controller.duration = widget.slide * math.max(1, widget.images.length);
+      if (!_still) _controller.repeat();
     }
   }
 
@@ -110,6 +163,17 @@ class _ArtBackdropState extends State<ArtBackdrop> with SingleTickerProviderStat
           ),
         ),
         if (widget.bubbles) LanguageMotionBackground(languages: widget.languages, opacity: widget.bubbleOpacity),
+        if (widget.scrim)
+          const DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                stops: [0.3, 1],
+                colors: [Color(0x00000000), Color(0xE0000000)],
+              ),
+            ),
+          ),
       ]),
     );
   }
