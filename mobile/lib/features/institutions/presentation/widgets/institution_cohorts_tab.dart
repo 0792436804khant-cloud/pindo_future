@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../classroom/presentation/widgets/speaking_report_dialog.dart';
 import '../../data/institution_remote_datasource.dart';
 import '../../domain/institution_entities.dart';
+import '../screens/institution_cohort_detail_screen.dart';
 import 'institution_ui.dart';
 
 /// Cohorts of the institution: open a cohort for one of its teachers (language and CEFR level,
@@ -148,6 +149,14 @@ class _InstitutionCohortsTabState extends State<InstitutionCohortsTab> {
             ),
             const SizedBox(height: 8),
             Wrap(spacing: 8, runSpacing: 6, children: [
+              FilledButton.tonalIcon(
+                key: Key('cohort_open_${c.id}'),
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                  builder: (_) => InstitutionCohortDetailScreen(api: widget.api, cohortId: c.id, title: c.name),
+                )),
+                icon: const Icon(Icons.visibility_outlined, size: 16),
+                label: const Text('التلاميذ والحصص'),
+              ),
               OutlinedButton.icon(
                 key: Key('cohort_edit_${c.id}'),
                 onPressed: () => _openForm(c),

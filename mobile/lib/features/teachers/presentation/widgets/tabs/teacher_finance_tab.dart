@@ -19,6 +19,58 @@ class TeacherFinanceTab extends StatelessWidget {
   static const Color _brightCyan = Color(0xFF00E5FF);
   static const Color _electricPurple = Color(0xFF7C4DFF);
 
+  Widget _buildInstitutionIncome(List<TeacherInstitutionIncome> items) {
+    return Container(
+      key: const Key('teacher_institution_income'),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: const Color(0xFF0F172A),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFF2DD4BF).withValues(alpha: 0.35)),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Row(children: [
+          Icon(Icons.apartment_rounded, color: Color(0xFF2DD4BF), size: 20),
+          SizedBox(width: 8),
+          Expanded(
+            child: Text('مداخيل أفواج المؤسسات',
+                style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15)),
+          ),
+        ]),
+        const SizedBox(height: 6),
+        const Text(
+          'هذه المبالغ لا تدخل في رصيدك: تدفعها المنصة للمؤسسة، والمؤسسة هي التي تعطيك نصيبك.',
+          style: TextStyle(color: Colors.white60, fontSize: 12, height: 1.5),
+        ),
+        const SizedBox(height: 10),
+        for (final i in items)
+          Container(
+            margin: const EdgeInsets.only(top: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.04),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Row(children: [
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(i.institutionName,
+                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 13.5)),
+                  Text('${i.cohortsCount} فوج • ${i.paymentsCount} اشتراك',
+                      style: const TextStyle(color: Colors.white54, fontSize: 11.5)),
+                ]),
+              ),
+              Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                Text('${i.grossAmount.toStringAsFixed(0)} دج',
+                    style: const TextStyle(color: Color(0xFF2DD4BF), fontWeight: FontWeight.bold)),
+                const Text('للمؤسسة', style: TextStyle(color: Colors.white38, fontSize: 11)),
+              ]),
+            ]),
+          ),
+      ]),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final stats = dashboard.stats;
@@ -68,6 +120,12 @@ class TeacherFinanceTab extends StatelessWidget {
           _buildEarningsHeroCard(context, stats),
 
           const SizedBox(height: 16),
+
+          // Institutions' cohorts: their money is the institution's, shown apart.
+          if (dashboard.institutionIncome.isNotEmpty) ...[
+            _buildInstitutionIncome(dashboard.institutionIncome),
+            const SizedBox(height: 16),
+          ],
 
           // Payout Accounts Card (CCP & Bank RIB)
           _buildPayoutAccountsCard(context),
