@@ -208,3 +208,58 @@ class CountUpText extends StatelessWidget {
     );
   }
 }
+
+/// A picture that slowly zooms and drifts (the "Ken Burns" effect); still when motion is reduced.
+class KenBurnsImage extends StatefulWidget {
+  final String asset;
+  final Alignment alignment;
+
+  const KenBurnsImage({super.key, required this.asset, this.alignment = Alignment.bottomCenter});
+
+  @override
+  State<KenBurnsImage> createState() => _KenBurnsImageState();
+}
+
+class _KenBurnsImageState extends State<KenBurnsImage> with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(vsync: this, duration: const Duration(seconds: 14));
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final reduce = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    if (reduce) {
+      _controller.stop();
+    } else if (!_controller.isAnimating) {
+      _controller.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRect(
+      child: AnimatedBuilder(
+        animation: _controller,
+        builder: (context, child) {
+          final v = Curves.easeInOut.transform(_controller.value);
+          return Transform.scale(
+            scale: 1.0 + v * 0.08,
+            alignment: Alignment(-0.4 + v * 0.8, 0.6),
+            child: child,
+          );
+        },
+        child: Image.asset(
+          widget.asset,
+          fit: BoxFit.cover,
+          alignment: widget.alignment,
+          errorBuilder: (_, __, ___) => const SizedBox(),
+        ),
+      ),
+    );
+  }
+}

@@ -315,6 +315,8 @@ class _InstitutionShowcaseTabState extends State<InstitutionShowcaseTab> {
             child: Stack(fit: StackFit.expand, children: [
               if (p.coverUrl != null)
                 Image.network(p.coverUrl!, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox())
+              else if (p.isLanguageSchool)
+                const KenBurnsImage(asset: 'assets/images/languages/greetings_people.webp')
               else ...[
                 LanguageMotionBackground(languages: p.isLanguageSchool),
                 const Align(

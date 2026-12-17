@@ -7,6 +7,7 @@ import '../../../student/presentation/widgets/modals/subscription_package_modal.
 import '../../data/institution_remote_datasource.dart';
 import '../../domain/institution_entities.dart';
 import '../widgets/institution_ui.dart';
+import '../widgets/language_motion.dart';
 import 'institution_public_screen.dart';
 
 /// Student: the «اللغات والأكاديميات» branch. Language cohorts by language and CEFR level,
@@ -134,6 +135,56 @@ class _LanguagesAcademiesScreenState extends State<LanguagesAcademiesScreen> {
     }
   }
 
+  /// Greeting people for languages, floating skill symbols for academies.
+  Widget _banner() {
+    final languages = _track == 'languages';
+    return ClipRRect(
+      key: const Key('languages_banner'),
+      borderRadius: BorderRadius.circular(20),
+      child: SizedBox(
+        height: 150,
+        child: Stack(fit: StackFit.expand, children: [
+          if (languages)
+            const KenBurnsImage(asset: 'assets/images/languages/greetings_people.webp')
+          else ...[
+            const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(colors: [Color(0xFF312E81), Color(0xFF0F766E)]),
+              ),
+            ),
+            const LanguageMotionBackground(languages: false),
+            const Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: Padding(
+                padding: EdgeInsetsDirectional.only(end: 8),
+                child: FloatingArt(asset: 'assets/images/languages/learning_doodles.webp', height: 110),
+              ),
+            ),
+          ],
+          const DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [Color(0xE6070B14), Color(0x00070B14)],
+                begin: AlignmentDirectional.centerStart,
+                end: AlignmentDirectional.centerEnd,
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.end, children: [
+              Text(languages ? 'تكلّم لغة جديدة بثقة' : 'تعلّم مهارة تفتح لك الأبواب',
+                  style: const TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 4),
+              Text(languages ? 'مدارس لغات وأساتذة معتمدون، من A1 إلى C2' : 'برمجة، تصميم، قرآن، موسيقى وأكثر',
+                  style: const TextStyle(color: Colors.white70, fontSize: 12.5)),
+            ]),
+          ),
+        ]),
+      ),
+    );
+  }
+
   Widget _institutionCard(InstitutionSummary i) {
     final selected = _institution?.id == i.id;
     return Padding(
@@ -188,6 +239,8 @@ class _LanguagesAcademiesScreenState extends State<LanguagesAcademiesScreen> {
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
+              _banner(),
+              const SizedBox(height: 14),
               SegmentedButton<String>(
                 segments: const [
                   ButtonSegment(value: 'languages', label: Text('مدارس اللغات'), icon: Icon(Icons.translate_rounded)),
