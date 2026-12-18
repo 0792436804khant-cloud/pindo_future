@@ -492,10 +492,20 @@ class InstitutionEarnings {
   /// Saved CCP / bank details, reused to prefill the withdrawal form.
   final String ccpAccount;
   final String accountHolderName;
+  final String bankName;
+  final String bankAccountRib;
+
+  /// 'ccp' or 'bank_transfer': how the last withdrawal was asked for.
+  final String preferredMethod;
+
+  bool get hasBankAccount => bankName.isNotEmpty && bankAccountRib.isNotEmpty;
 
   const InstitutionEarnings({
     this.ccpAccount = '',
     this.accountHolderName = '',
+    this.bankName = '',
+    this.bankAccountRib = '',
+    this.preferredMethod = 'ccp',
     this.availableBalance = 0,
     this.pendingPayout = 0,
     this.paidOut = 0,
@@ -509,6 +519,9 @@ class InstitutionEarnings {
     return InstitutionEarnings(
       ccpAccount: accounts['ccp_account']?.toString() ?? '',
       accountHolderName: accounts['account_holder_name']?.toString() ?? '',
+      bankName: accounts['bank_name']?.toString() ?? '',
+      bankAccountRib: accounts['bank_account_rib']?.toString() ?? '',
+      preferredMethod: accounts['preferred_method']?.toString() == 'bank_transfer' ? 'bank_transfer' : 'ccp',
       availableBalance: _double(summary['available_balance']),
       pendingPayout: _double(summary['pending_payout']),
       paidOut: _double(summary['paid_out']),

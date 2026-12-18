@@ -348,6 +348,34 @@ class InstitutionFlowTest extends TestCase
         $this->assertEqualsWithDelta(2000 * 0.85, (float) TeacherEarning::where('teacher_id', $teacher->id)->sum('net_amount'), 0.01);
     }
 
+    public function test_the_school_withdraws_to_its_bank_account(): void
+    {
+        [$owner, $school, $teacher] = $this->approvedSchool();
+        $cohort = $this->schoolCohort($school, $teacher);
+        $student = $this->user('kid@example.com', Role::STUDENT);
+        app(ReceiptReviewService::class)->approve(Order::create([
+            'order_number' => 'ORD-B', 'user_id' => $student->id, 'cohort_id' => $cohort->id, 'package_type' => 'live',
+            'amount' => 3000, 'currency' => 'DZD', 'status' => 'pending', 'payment_method' => 'baridimob',
+        ]), $this->admin);
+
+        // A bank withdrawal needs the bank's name and the RIB.
+        $this->as($owner)->postJson('/api/v1/institution/payouts/request', [
+            'amount' => 2000, 'payout_method' => 'bank_transfer', 'bank_name' => 'BNA', 'account_holder_name' => 'Lingua',
+        ])->assertStatus(422);
+
+        $this->as($owner)->postJson('/api/v1/institution/payouts/request', [
+            'amount' => 2000, 'payout_method' => 'bank_transfer', 'bank_name' => 'BNA',
+            'bank_account_rib' => '00100123456789012345', 'account_holder_name' => 'Lingua',
+        ])->assertSuccessful();
+
+        $this->assertDatabaseHas('teacher_payouts', [
+            'teacher_id' => $owner->id, 'payout_method' => 'bank_transfer', 'bank_account_rib' => '00100123456789012345',
+        ]);
+        $this->as($owner)->getJson('/api/v1/institution/earnings')->assertOk()
+            ->assertJsonPath('payout_accounts.bank_name', 'BNA')
+            ->assertJsonPath('payout_accounts.preferred_method', 'bank_transfer');
+    }
+
     public function test_the_teacher_sees_the_school_cohorts_income_apart_from_their_own(): void
     {
         [$owner, $school, $teacher] = $this->approvedSchool();

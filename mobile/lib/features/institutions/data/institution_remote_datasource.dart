@@ -104,13 +104,21 @@ class InstitutionRemoteDataSource {
     return InstitutionEarnings.fromJson(_map(res));
   }
 
-  Future<String> requestPayout({required double amount, required String ccpAccount, required String holderName}) async {
+  /// Asks for a withdrawal to CCP, or to a bank account when [bankName] and [bankRib] are given.
+  Future<String> requestPayout({
+    required double amount,
+    String ccpAccount = '',
+    required String holderName,
+    String? bankName,
+    String? bankRib,
+  }) async {
+    final bank = (bankName ?? '').isNotEmpty && (bankRib ?? '').isNotEmpty;
     final res = await apiClient.post(
       '/institution/payouts/request',
       body: {
         'amount': amount,
-        'payout_method': 'ccp',
-        'ccp_account': ccpAccount,
+        'payout_method': bank ? 'bank_transfer' : 'ccp',
+        if (bank) ...{'bank_name': bankName, 'bank_account_rib': bankRib} else 'ccp_account': ccpAccount,
         'account_holder_name': holderName,
       },
       token: await tokenProvider(),

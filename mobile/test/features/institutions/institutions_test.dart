@@ -99,6 +99,21 @@ void main() {
       expect(e.ccpAccount, '0021');
     });
 
+    test('earnings read the saved bank account and the last method', () {
+      final e = InstitutionEarnings.fromJson({
+        'summary': {'available_balance': 4250},
+        'payout_accounts': {
+          'bank_name': 'BNA',
+          'bank_account_rib': '00100123456789012345',
+          'preferred_method': 'bank_transfer',
+        },
+      });
+      expect(e.hasBankAccount, isTrue);
+      expect(e.bankName, 'BNA');
+      expect(e.preferredMethod, 'bank_transfer');
+      expect(InstitutionEarnings.fromJson(const {}).preferredMethod, 'ccp');
+    });
+
     test('cohort entry summarises language and level', () {
       final c = InstitutionCohortEntry.fromJson({
         'id': 1,
