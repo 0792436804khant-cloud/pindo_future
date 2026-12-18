@@ -27,17 +27,20 @@ class LanguageMotionBackground extends StatefulWidget {
     ('Azul', Color(0xFF22D3EE)),
   ];
 
+  /// The trades academies and training centres teach.
   static const skills = [
     ('</>', Color(0xFF38BDF8)),
-    ('♪', Color(0xFFF472B6)),
-    ('Σ', Color(0xFF2DD4BF)),
-    ('✎', Color(0xFFFBBF24)),
-    ('UI', Color(0xFFA78BFA)),
-    ('{ }', Color(0xFF34D399)),
-    ('﴿ ﴾', Color(0xFF4ADE80)),
-    ('Aa', Color(0xFFFB923C)),
-    ('π', Color(0xFF60A5FA)),
-    ('★', Color(0xFFFACC15)),
+    ('AutoCAD', Color(0xFFF87171)),
+    ('⚙', Color(0xFF94A3B8)),
+    ('محاسبة', Color(0xFF2DD4BF)),
+    ('PLC', Color(0xFFFBBF24)),
+    ('▶ Montage', Color(0xFFA78BFA)),
+    ('تسيير', Color(0xFF34D399)),
+    ('طبخ', Color(0xFFFB923C)),
+    ('ميكانيك', Color(0xFF60A5FA)),
+    ('Σ', Color(0xFF4ADE80)),
+    ('✎', Color(0xFFF472B6)),
+    ('UI', Color(0xFFE879F9)),
   ];
 
   @override
