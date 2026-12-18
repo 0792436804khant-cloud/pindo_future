@@ -109,7 +109,7 @@ class _PindoFutureAppState extends State<PindoFutureApp> {
           title: 'Pindo Future',
           navigatorKey: PindoFutureApp.navigatorKey,
           debugShowCheckedModeBanner: false,
-          theme: AppTheme.lightTheme,
+          theme: AppTheme.darkTheme,
           builder: (context, child) => AppUpdateOverlay(child: child ?? const SizedBox.shrink()),
           home: AnimatedSwitcher(
             duration: const Duration(milliseconds: 650),
