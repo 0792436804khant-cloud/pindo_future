@@ -23,19 +23,68 @@ class LanguageArt {
     '${_dir}languages_2.webp',
     '${_dir}languages_4.webp',
   ];
+
+  /// What academies and training centres teach: automation, accounting, management, video
+  /// editing, mechanics, AutoCAD and architecture, cooking, electricity, design and programming.
+  static const _skill = '${_dir}skill_';
   static const academies = [
-    '${_dir}academies_1.webp',
-    '${_dir}academies_2.webp',
-    school,
-    '${_dir}academies_3.webp',
-    '${_dir}academies_5.webp',
-    '${_dir}academies_4.webp',
+    '${_skill}automation.webp',
+    '${_skill}accounting_1.webp',
+    '${_skill}cooking_1.webp',
+    '${_skill}autocad_1.webp',
+    '${_skill}video.webp',
+    '${_skill}mechanics_1.webp',
+    '${_skill}management_1.webp',
+    '${_skill}design.webp',
+    '${_skill}electricity.webp',
+    '${_skill}coding.webp',
   ];
 
   static List<String> forTrack(bool languages) => languages ? LanguageArt.languages : academies;
 
-  /// The pictures that fit one screen or section, so every place has its own mood.
-  static List<String> section(String name, {bool languages = true}) => switch (name) {
+  /// The pictures that fit one screen or section, so every place has its own mood. An academy
+  /// shows the trades it teaches; a language school shows people speaking.
+  static List<String> section(String name, {bool languages = true}) =>
+      languages ? _languageSection(name) : _academySection(name);
+
+  static List<String> _academySection(String name) => switch (name) {
+        'home' => academies,
+        'teachers' => [
+            '${_skill}mechanics_2.webp',
+            '${_skill}design.webp',
+            '${_skill}electricity.webp',
+            '${_skill}cooking_2.webp',
+            '${_skill}management_2.webp',
+          ],
+        'cohorts' => [
+            '${_skill}autocad_2.webp',
+            '${_skill}coding.webp',
+            '${_skill}automation.webp',
+            '${_skill}cooking_1.webp',
+            '${_skill}video.webp',
+          ],
+        'money' => [
+            '${_skill}accounting_1.webp',
+            '${_skill}accounting_2.webp',
+            '${_skill}management_1.webp',
+            '${_dir}money_1.webp',
+          ],
+        'showcase' => [
+            '${_skill}cooking_2.webp',
+            '${_skill}autocad_1.webp',
+            '${_skill}mechanics_1.webp',
+            '${_skill}design.webp',
+          ],
+        'public' => [
+            '${_skill}management_2.webp',
+            '${_skill}autocad_1.webp',
+            '${_skill}cooking_1.webp',
+            '${_skill}automation.webp',
+          ],
+        _ => academies,
+      };
+
+  static List<String> _languageSection(String name) => switch (name) {
         'home' => ['${_dir}home_1.webp', people, '${_dir}home_2.webp', '${_dir}home_3.webp'],
         'teachers' => ['${_dir}teachers_1.webp', '${_dir}teachers_2.webp', hands, '${_dir}teachers_3.webp'],
         'cohorts' => ['${_dir}cohorts_1.webp', '${_dir}cohorts_2.webp', school, '${_dir}cohorts_3.webp'],
@@ -44,10 +93,10 @@ class LanguageArt {
         'public' => [
             '${_dir}public_3.webp',
             '${_dir}public_1.webp',
-            languages ? hands : school,
+            hands,
             '${_dir}public_2.webp',
           ],
-        _ => forTrack(languages),
+        _ => LanguageArt.languages,
       };
 
   /// Shadows that keep white text readable on any picture.

@@ -7,8 +7,8 @@ class InstitutionUi {
   /// Slightly see-through so the animated backdrop shows behind the cards.
   static const card = Color(0xE8111827);
   static const accent = Color(0xFF2DD4BF);
-  static const muted =
-      TextStyle(color: Colors.white70, fontSize: 12, height: 1.5, shadows: [Shadow(color: Colors.black, blurRadius: 6)]);
+  static const muted = TextStyle(
+      color: Colors.white70, fontSize: 12, height: 1.5, shadows: [Shadow(color: Colors.black, blurRadius: 6)]);
 
   static Color statusColor(String status) => switch (status) {
         'approved' || 'active' => const Color(0xFF22C55E),
@@ -21,6 +21,38 @@ class InstitutionUi {
         decoration: BoxDecoration(color: color.withValues(alpha: 0.18), borderRadius: BorderRadius.circular(8)),
         child: Text(text, style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w600)),
       );
+
+  /// The institution's specialties as bright tags, each with its own colour.
+  static Widget specialties(List<String> items, {Key? key}) => Wrap(
+        key: key,
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          for (var i = 0; i < items.length; i++)
+            Container(
+              key: Key('specialty_$i'),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: _tagColors[i % _tagColors.length].withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: _tagColors[i % _tagColors.length].withValues(alpha: 0.45)),
+              ),
+              child: Text(items[i],
+                  style:
+                      TextStyle(color: _tagColors[i % _tagColors.length], fontSize: 12.5, fontWeight: FontWeight.w700)),
+            ),
+        ],
+      );
+
+  static const _tagColors = [
+    Color(0xFF2DD4BF),
+    Color(0xFF38BDF8),
+    Color(0xFFFBBF24),
+    Color(0xFFF472B6),
+    Color(0xFFA78BFA),
+    Color(0xFF4ADE80),
+    Color(0xFFFB923C),
+  ];
 
   static Widget box({required Widget child, Key? key, Color? border}) => Container(
         key: key,

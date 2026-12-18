@@ -277,6 +277,13 @@ class _InstitutionPublicScreenState extends State<InstitutionPublicScreen> {
           if ((p.yearsOfExperience ?? 0) > 0)
             InstitutionUi.chip('${p.yearsOfExperience} سنة خبرة', const Color(0xFFF59E0B)),
         ]),
+        if (p.specialties.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Text(p.isLanguageSchool ? 'ما ندرّسه' : 'تخصصاتنا',
+              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 6),
+          InstitutionUi.specialties(p.specialties, key: const Key('public_specialties')),
+        ],
         if ((p.description ?? '').isNotEmpty) ...[
           const SizedBox(height: 10),
           Text(p.description!, style: const TextStyle(color: Colors.white70, height: 1.6)),

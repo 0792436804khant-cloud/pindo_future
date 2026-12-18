@@ -47,17 +47,46 @@ class InstitutionService
         ]);
     }
 
+    /** How many specialties an institution lists on its page. */
+    public const MAX_SPECIALTIES = 20;
+
     /** Fields the owner edits on the public profile. */
     public const PROFILE_FIELDS = [
-        'name', 'description', 'headline', 'years_of_experience', 'wilaya', 'city', 'address', 'phone',
+        'name', 'description', 'headline', 'specialties', 'years_of_experience', 'wilaya', 'city', 'address', 'phone',
         'website_url', 'facebook_url', 'instagram_url', 'youtube_url', 'telegram_url',
     ];
 
     public function updateProfile(Institution $institution, array $data): Institution
     {
-        $institution->update(array_intersect_key($data, array_flip(self::PROFILE_FIELDS)));
+        $fields = array_intersect_key($data, array_flip(self::PROFILE_FIELDS));
+        if (array_key_exists('specialties', $fields)) {
+            $fields['specialties'] = $this->cleanSpecialties($fields['specialties']);
+        }
+        $institution->update($fields);
 
         return $institution->refresh();
+    }
+
+    /**
+     * Trimmed, without blanks or repeats (case ignored), in the owner's order. Empty means none.
+     *
+     * @return list<string>|null
+     */
+    private function cleanSpecialties(?array $items): ?array
+    {
+        $seen = [];
+        $clean = [];
+        foreach ($items ?? [] as $item) {
+            $name = trim(preg_replace('/\s+/u', ' ', (string) $item));
+            $key = mb_strtolower($name);
+            if ($name === '' || isset($seen[$key])) {
+                continue;
+            }
+            $seen[$key] = true;
+            $clean[] = $name;
+        }
+
+        return $clean === [] ? null : $clean;
     }
 
     /**
@@ -122,6 +151,7 @@ class InstitutionService
             'logo_url' => $institution->logo_path ? Storage::disk('public')->url($institution->logo_path) : null,
             'cover_url' => $institution->cover_path ? Storage::disk('public')->url($institution->cover_path) : null,
             'headline' => $institution->headline,
+            'specialties' => array_values($institution->specialties ?? []),
             'years_of_experience' => $institution->years_of_experience,
             'address' => $institution->address,
             'website_url' => $institution->website_url,
