@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../../../../../core/theme/app_theme.dart';
 import '../../../../institutions/presentation/screens/languages_academies_screen.dart';
 import 'package:flutter/material.dart';
 import '../../../../../core/network/api_client.dart';
@@ -238,7 +239,8 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
     if (!mounted) return;
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => ExamBankExplorerScreen(controller: controller),
+        // The exam screens are drawn light.
+        builder: (_) => Theme(data: AppTheme.lightTheme, child: ExamBankExplorerScreen(controller: controller)),
       ),
     );
   }

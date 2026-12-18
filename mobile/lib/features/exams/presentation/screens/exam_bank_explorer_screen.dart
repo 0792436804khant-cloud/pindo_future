@@ -60,9 +60,13 @@ class _ExamBankExplorerScreenState extends State<ExamBankExplorerScreen> {
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => ExamSimulationScreen(
-          paper: paper,
-          controller: widget.controller,
+        // Drawn light, like the exam bank.
+        builder: (_) => Theme(
+          data: AppTheme.lightTheme,
+          child: ExamSimulationScreen(
+            paper: paper,
+            controller: widget.controller,
+          ),
         ),
       ),
     );
