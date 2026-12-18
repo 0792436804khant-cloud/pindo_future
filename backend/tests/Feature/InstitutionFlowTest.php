@@ -348,6 +348,31 @@ class InstitutionFlowTest extends TestCase
         $this->assertEqualsWithDelta(2000 * 0.85, (float) TeacherEarning::where('teacher_id', $teacher->id)->sum('net_amount'), 0.01);
     }
 
+    public function test_an_academy_lists_its_specialties_on_its_page(): void
+    {
+        [$owner, $school] = $this->approvedSchool();
+        $school->update(['type' => Institution::TYPE_ACADEMY, 'slug' => 'pipou']);
+
+        $this->as($owner)->patchJson('/api/v1/institution', [
+            'specialties' => ['  AutoCAD ', 'المحاسبة', 'autocad', '', 'الطبخ   الاحترافي'],
+        ])->assertOk();
+
+        // Trimmed, blanks and repeats dropped, order kept.
+        $this->assertSame(['AutoCAD', 'المحاسبة', 'الطبخ الاحترافي'], $school->fresh()->specialties);
+        $this->getJson('/api/v1/institutions/pipou')->assertOk()
+            ->assertJsonPath('data.specialties', ['AutoCAD', 'المحاسبة', 'الطبخ الاحترافي']);
+        $this->getJson('/api/v1/institutions')->assertOk()->assertJsonPath('data.0.specialties.0', 'AutoCAD');
+
+        $this->as($owner)->patchJson('/api/v1/institution', ['specialties' => array_fill(0, 21, 'Excel')])
+            ->assertStatus(422);
+        $this->as($owner)->patchJson('/api/v1/institution', ['specialties' => [str_repeat('x', 61)]])
+            ->assertStatus(422);
+
+        // Clearing the list leaves none.
+        $this->as($owner)->patchJson('/api/v1/institution', ['specialties' => []])->assertOk();
+        $this->assertNull($school->fresh()->specialties);
+    }
+
     public function test_the_school_withdraws_to_its_bank_account(): void
     {
         [$owner, $school, $teacher] = $this->approvedSchool();

@@ -32,6 +32,7 @@ class Institution extends Model
         'slug',
         'description',
         'headline',
+        'specialties',
         'years_of_experience',
         'address',
         'cover_path',
@@ -58,6 +59,7 @@ class Institution extends Model
     {
         return [
             'wilaya' => 'integer',
+            'specialties' => 'array',
             'reviewed_at' => 'datetime',
         ];
     }

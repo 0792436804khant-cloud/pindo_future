@@ -20,6 +20,8 @@ class UpdateInstitutionRequest extends FormRequest
             'city' => ['nullable', 'string', 'max:80'],
             'phone' => ['nullable', 'string', 'min:8', 'max:25'],
             'headline' => ['nullable', 'string', 'max:160'],
+            'specialties' => ['nullable', 'array', 'max:' . \App\Services\Institutions\InstitutionService::MAX_SPECIALTIES],
+            'specialties.*' => ['nullable', 'string', 'min:2', 'max:60'],
             'years_of_experience' => ['nullable', 'integer', 'min:0', 'max:150'],
             'address' => ['nullable', 'string', 'max:255'],
             'website_url' => ['nullable', 'url', 'max:255'],
@@ -27,6 +29,15 @@ class UpdateInstitutionRequest extends FormRequest
             'instagram_url' => ['nullable', 'url', 'max:255'],
             'youtube_url' => ['nullable', 'url', 'max:255'],
             'telegram_url' => ['nullable', 'url', 'max:255'],
+        ];
+    }
+
+    public function messages(): array
+    {
+        return [
+            'specialties.max' => 'يمكنك إضافة :max تخصصاً على الأكثر.',
+            'specialties.*.min' => 'اسم التخصص قصير جداً.',
+            'specialties.*.max' => 'اسم التخصص طويل جداً (60 حرفاً على الأكثر).',
         ];
     }
 }
