@@ -15,6 +15,7 @@ import 'art_backdrop.dart';
 import 'institution_profile_form.dart';
 import 'institution_ui.dart';
 import 'result_photos.dart';
+import 'specialties_editor.dart';
 
 /// «واجهتي»: what students see of the school or academy — cover, logo, 24-hour stories,
 /// students' results, a gallery of photos and files, and the profile details. Everything is
@@ -42,6 +43,7 @@ class _InstitutionShowcaseTabState extends State<InstitutionShowcaseTab> {
   List<Map<String, dynamic>> _results = [];
   List<Map<String, dynamic>> _gallery = [];
   bool _loading = true;
+  bool _editingSpecialties = false;
   String? _busySlot;
 
   ProfileShowcaseApi get _api => widget.showcaseApi;
@@ -250,11 +252,23 @@ class _InstitutionShowcaseTabState extends State<InstitutionShowcaseTab> {
               _section(
                 icon: Icons.auto_awesome_rounded,
                 title: p.isLanguageSchool ? 'ما ندرّسه' : 'تخصصاتنا',
-                child: p.specialties.isEmpty
-                    ? const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 8),
-                        child: Text('أضف التخصصات التي تدرّسها في «معلومات الواجهة» أسفل الصفحة، وستظهر هنا للتلاميذ.',
-                            style: InstitutionUi.muted),
+                action: _editingSpecialties || p.specialties.isEmpty
+                    ? null
+                    : TextButton.icon(
+                        key: const Key('showcase_edit_specialties'),
+                        onPressed: () => setState(() => _editingSpecialties = true),
+                        icon: const Icon(Icons.edit_rounded, size: 18),
+                        label: const Text('تعديل'),
+                      ),
+                child: _editingSpecialties || p.specialties.isEmpty
+                    ? SpecialtiesEditor(
+                        api: widget.api,
+                        profile: p,
+                        onCancel: p.specialties.isEmpty ? null : () => setState(() => _editingSpecialties = false),
+                        onSaved: (updated) {
+                          setState(() => _editingSpecialties = false);
+                          widget.onProfileChanged(updated);
+                        },
                       )
                     : InstitutionUi.specialties(p.specialties, key: const Key('showcase_specialties')),
               ),
@@ -407,7 +421,10 @@ class _InstitutionShowcaseTabState extends State<InstitutionShowcaseTab> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(p.name,
                     style: const TextStyle(
-                        color: Colors.white, fontSize: 20, fontWeight: FontWeight.w900, shadows: LanguageArt.textShadows)),
+                        color: Colors.white,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w900,
+                        shadows: LanguageArt.textShadows)),
                 const SizedBox(height: 4),
                 Wrap(spacing: 6, children: [
                   InstitutionUi.chip(p.typeLabel, InstitutionUi.accent),

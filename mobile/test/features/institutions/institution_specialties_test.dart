@@ -8,6 +8,7 @@ import 'package:pindo_future_mobile/core/network/api_client.dart';
 import 'package:pindo_future_mobile/features/institutions/data/institution_remote_datasource.dart';
 import 'package:pindo_future_mobile/features/institutions/domain/institution_entities.dart';
 import 'package:pindo_future_mobile/features/institutions/presentation/widgets/institution_profile_form.dart';
+import 'package:pindo_future_mobile/features/institutions/presentation/widgets/specialties_editor.dart';
 
 const _academy = <String, dynamic>{
   'id': 3,
@@ -56,7 +57,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
         body: SingleChildScrollView(
-          child: InstitutionProfileForm(
+          child: SpecialtiesEditor(
             api: api,
             profile: InstitutionProfile.fromJson(_academy),
             onSaved: (p) => saved = p,
@@ -85,12 +86,34 @@ void main() {
         find.descendant(of: find.byKey(const Key('profile_specialty_0')), matching: find.byIcon(Icons.close_rounded)));
     await tester.pump();
 
-    await tester.ensureVisible(find.byKey(const Key('profile_save')));
-    await tester.tap(find.byKey(const Key('profile_save')));
+    await tester.tap(find.byKey(const Key('specialties_save')));
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(sent?['specialties'], ['Excel avancé', 'AutoCAD والرسم المعماري']);
+    // Only the specialties are sent: the rest of the profile is untouched.
+    expect(sent, {
+      'specialties': ['Excel avancé', 'AutoCAD والرسم المعماري']
+    });
     expect(saved?.specialties, ['Excel avancé', 'AutoCAD والرسم المعماري']);
     await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('the form at the bottom of «واجهتي» no longer holds the specialties', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: InstitutionProfileForm(
+            api: InstitutionRemoteDataSource(
+              apiClient:
+                  ApiClient(baseUrl: 'http://test/api/v1', client: MockClient((_) async => http.Response('{}', 200))),
+              tokenProvider: () async => 't',
+            ),
+            profile: InstitutionProfile.fromJson(_academy),
+            onSaved: (_) {},
+          ),
+        ),
+      ),
+    ));
+    expect(find.byKey(const Key('profile_specialties')), findsNothing);
+    expect(find.byKey(const Key('profile_headline')), findsOneWidget);
   });
 }

@@ -104,7 +104,12 @@ void main() {
     expect(find.byKey(const Key('showcase_add_story')), findsOneWidget);
     expect(requests.any((r) => r.url.path.endsWith('/profile/showcase')), isTrue);
 
+    // The specialties editor sits open at the top while there are none. Bring the button out from
+    // under the app bar.
+    expect(find.byKey(const Key('profile_specialties')), findsOneWidget);
     await tester.ensureVisible(find.byKey(const Key('showcase_add_result')));
+    await tester.dragFrom(const Offset(200, 400), const Offset(0, 250));
+    await tester.pump(const Duration(milliseconds: 300));
     await tester.tap(find.byKey(const Key('showcase_add_result')));
     await tester.pump(const Duration(milliseconds: 400));
     await tester.enterText(find.byKey(const Key('result_name')), 'ياسمين');
