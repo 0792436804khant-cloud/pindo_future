@@ -70,6 +70,9 @@ class InstitutionProfile {
   final String? logoUrl;
   final String? coverUrl;
   final String? headline;
+
+  /// What the institution teaches (AutoCAD, accounting, cooking...), shown on its page.
+  final List<String> specialties;
   final int? yearsOfExperience;
   final String? address;
   final String? websiteUrl;
@@ -98,6 +101,7 @@ class InstitutionProfile {
     this.logoUrl,
     this.coverUrl,
     this.headline,
+    this.specialties = const [],
     this.yearsOfExperience,
     this.address,
     this.websiteUrl,
@@ -128,6 +132,7 @@ class InstitutionProfile {
         logoUrl: clearLogo ? null : (logoUrl ?? this.logoUrl),
         coverUrl: coverUrl ?? this.coverUrl,
         headline: headline,
+        specialties: specialties,
         yearsOfExperience: yearsOfExperience,
         address: address,
         websiteUrl: websiteUrl,
@@ -169,6 +174,7 @@ class InstitutionProfile {
         logoUrl: _str(json['logo_url']),
         coverUrl: _str(json['cover_url']),
         headline: _str(json['headline']),
+        specialties: _strings(json['specialties']),
         yearsOfExperience: _intOrNull(json['years_of_experience']),
         address: _str(json['address']),
         websiteUrl: _str(json['website_url']),
@@ -564,3 +570,6 @@ class AdminInstitutionEntry {
     );
   }
 }
+
+List<String> _strings(Object? v) =>
+    v is List ? v.map((e) => e.toString().trim()).where((e) => e.isNotEmpty).toList() : const [];

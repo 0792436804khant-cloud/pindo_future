@@ -5,8 +5,8 @@ import '../../data/institution_remote_datasource.dart';
 import '../../domain/institution_entities.dart';
 import 'institution_ui.dart';
 
-/// Profile details shown to students: name, headline, description, experience, place, phone
-/// and social links. Used inside «واجهتي».
+/// Profile details shown to students: name, headline, specialties, description, experience,
+/// place, phone and social links. Used inside «واجهتي».
 class InstitutionProfileForm extends StatefulWidget {
   final InstitutionRemoteDataSource api;
   final InstitutionProfile profile;
@@ -32,16 +32,84 @@ class _InstitutionProfileFormState extends State<InstitutionProfileForm> {
   late final _youtube = TextEditingController(text: widget.profile.youtubeUrl);
   late final _telegram = TextEditingController(text: widget.profile.telegramUrl);
   late int? _wilaya = widget.profile.wilaya;
+  late final List<String> _specialties = [...widget.profile.specialties];
+  final _specialty = TextEditingController();
   bool _saving = false;
 
-  List<TextEditingController> get _all =>
-      [_name, _headline, _description, _years, _city, _address, _phone, _website, _facebook, _instagram, _youtube, _telegram];
+  static const maxSpecialties = 20;
+
+  /// Ready-made specialties to tap, by track. Anything else can be typed.
+  static const _academySuggestions = [
+    'AutoCAD والرسم المعماري',
+    'المحاسبة',
+    'التسيير والمناجمنت',
+    'المونتاج وتعديل الفيديو',
+    'الميكانيك',
+    'الأوتوماتيك (PLC)',
+    'الطبخ والحلويات',
+    'الكهرباء',
+    'التصميم الغرافيكي',
+    'البرمجة',
+    'الإعلام الآلي و Excel',
+    'الخياطة',
+    'الحلاقة والتجميل',
+    'التسويق الرقمي',
+    'التصوير الفوتوغرافي',
+  ];
+  static const _languageSuggestions = [
+    'الفرنسية',
+    'الإنجليزية',
+    'الإسبانية',
+    'الألمانية',
+    'الإيطالية',
+    'التركية',
+    'الصينية',
+    'تحضير DELF / DALF',
+    'تحضير IELTS / TOEFL',
+    'المحادثة',
+  ];
+
+  void _addSpecialty(String raw) {
+    final name = raw.trim().replaceAll(RegExp(r'\s+'), ' ');
+    final messenger = ScaffoldMessenger.of(context);
+    if (name.length < 2) return;
+    if (name.length > 60) {
+      messenger.showSnackBar(const SnackBar(content: Text('اسم التخصص طويل جداً (60 حرفاً على الأكثر).')));
+      return;
+    }
+    if (_specialties.any((s) => s.toLowerCase() == name.toLowerCase())) {
+      _specialty.clear();
+      return;
+    }
+    if (_specialties.length >= maxSpecialties) {
+      messenger.showSnackBar(const SnackBar(content: Text('يمكنك إضافة 20 تخصصاً على الأكثر.')));
+      return;
+    }
+    setState(() => _specialties.add(name));
+    _specialty.clear();
+  }
+
+  List<TextEditingController> get _all => [
+        _name,
+        _headline,
+        _description,
+        _years,
+        _city,
+        _address,
+        _phone,
+        _website,
+        _facebook,
+        _instagram,
+        _youtube,
+        _telegram
+      ];
 
   @override
   void dispose() {
     for (final c in _all) {
       c.dispose();
     }
+    _specialty.dispose();
     super.dispose();
   }
 
@@ -76,6 +144,7 @@ class _InstitutionProfileFormState extends State<InstitutionProfileForm> {
       final updated = await widget.api.updateProfile({
         'name': _name.text.trim(),
         'headline': _v(_headline),
+        'specialties': [..._specialties, if (_specialty.text.trim().length >= 2) _specialty.text.trim()],
         'description': _v(_description),
         'years_of_experience': int.tryParse(_years.text.trim()),
         'wilaya': _wilaya,
@@ -97,6 +166,91 @@ class _InstitutionProfileFormState extends State<InstitutionProfileForm> {
     }
   }
 
+  /// The specialties: typed one by one or picked from suggestions, shown as removable tags.
+  Widget _specialtiesEditor() {
+    final suggestions = (widget.profile.isLanguageSchool ? _languageSuggestions : _academySuggestions)
+        .where((s) => !_specialties.contains(s))
+        .toList();
+    return Container(
+      key: const Key('profile_specialties'),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: InstitutionUi.accent.withValues(alpha: 0.5)),
+        color: InstitutionUi.accent.withValues(alpha: 0.06),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          const Icon(Icons.auto_awesome_rounded, color: InstitutionUi.accent, size: 18),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              widget.profile.isLanguageSchool ? 'اللغات والتخصصات التي تدرّسها' : 'التخصصات التي تدرّسها',
+              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+            ),
+          ),
+          Text('${_specialties.length}/$maxSpecialties', style: const TextStyle(color: Colors.white54, fontSize: 12)),
+        ]),
+        const SizedBox(height: 4),
+        const Text('تظهر في صفحتك ليعرف التلاميذ ما تدرّسه.', style: InstitutionUi.muted),
+        const SizedBox(height: 10),
+        if (_specialties.isNotEmpty) ...[
+          Wrap(spacing: 6, runSpacing: 6, children: [
+            for (var i = 0; i < _specialties.length; i++)
+              InputChip(
+                key: Key('profile_specialty_$i'),
+                label: Text(_specialties[i]),
+                labelStyle: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+                backgroundColor: InstitutionUi.accent.withValues(alpha: 0.22),
+                side: BorderSide.none,
+                deleteIcon: const Icon(Icons.close_rounded, size: 16, color: Colors.white70),
+                deleteButtonTooltipMessage: 'حذف',
+                onDeleted: () => setState(() => _specialties.removeAt(i)),
+              ),
+          ]),
+          const SizedBox(height: 10),
+        ],
+        Row(children: [
+          Expanded(
+            child: TextField(
+              key: const Key('profile_specialty_input'),
+              controller: _specialty,
+              style: const TextStyle(color: Colors.white),
+              maxLength: 60,
+              textInputAction: TextInputAction.done,
+              onSubmitted: _addSpecialty,
+              decoration: _dec('اكتب تخصصاً', hint: 'مثال: AutoCAD، المحاسبة، الطبخ').copyWith(counterText: ''),
+            ),
+          ),
+          const SizedBox(width: 8),
+          IconButton.filled(
+            key: const Key('profile_specialty_add'),
+            tooltip: 'إضافة',
+            onPressed: () => _addSpecialty(_specialty.text),
+            icon: const Icon(Icons.add_rounded),
+          ),
+        ]),
+        if (suggestions.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          const Text('أو اختر بسرعة:', style: TextStyle(color: Colors.white54, fontSize: 12)),
+          const SizedBox(height: 6),
+          Wrap(spacing: 6, runSpacing: 6, children: [
+            for (final s in suggestions)
+              ActionChip(
+                key: Key('profile_specialty_suggest_$s'),
+                avatar: const Icon(Icons.add_rounded, size: 16, color: InstitutionUi.accent),
+                label: Text(s),
+                labelStyle: const TextStyle(color: Colors.white70, fontSize: 12),
+                backgroundColor: Colors.white.withValues(alpha: 0.05),
+                side: const BorderSide(color: Colors.white24),
+                onPressed: () => _addSpecialty(s),
+              ),
+          ]),
+        ],
+      ]),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     const style = TextStyle(color: Colors.white);
@@ -113,6 +267,8 @@ class _InstitutionProfileFormState extends State<InstitutionProfileForm> {
         maxLength: 160,
         decoration: _dec('شعار قصير', hint: 'مثال: تعلّم الفرنسية بثقة من A1 إلى C1'),
       ),
+      _specialtiesEditor(),
+      const SizedBox(height: 14),
       TextField(controller: _description, style: style, maxLines: 4, decoration: _dec('تعريف بالمؤسسة وما تقدمه')),
       gap,
       TextField(
@@ -130,7 +286,8 @@ class _InstitutionProfileFormState extends State<InstitutionProfileForm> {
         style: style,
         decoration: _dec('الولاية'),
         items: AlgerianEducationConstants.wilayas.entries
-            .map((e) => DropdownMenuItem(value: e.key, child: Text('${e.key} - ${e.value}', overflow: TextOverflow.ellipsis)))
+            .map((e) =>
+                DropdownMenuItem(value: e.key, child: Text('${e.key} - ${e.value}', overflow: TextOverflow.ellipsis)))
             .toList(),
         onChanged: (v) => setState(() => _wilaya = v),
       ),

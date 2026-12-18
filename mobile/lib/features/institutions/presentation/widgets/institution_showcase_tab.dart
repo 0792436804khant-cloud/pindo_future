@@ -248,6 +248,18 @@ class _InstitutionShowcaseTabState extends State<InstitutionShowcaseTab> {
               _storiesBar().animate().fadeIn(duration: 350.ms).slideY(begin: 0.08),
               const SizedBox(height: 18),
               _section(
+                icon: Icons.auto_awesome_rounded,
+                title: p.isLanguageSchool ? 'ما ندرّسه' : 'تخصصاتنا',
+                child: p.specialties.isEmpty
+                    ? const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 8),
+                        child: Text('أضف التخصصات التي تدرّسها في «معلومات الواجهة» أسفل الصفحة، وستظهر هنا للتلاميذ.',
+                            style: InstitutionUi.muted),
+                      )
+                    : InstitutionUi.specialties(p.specialties, key: const Key('showcase_specialties')),
+              ),
+              const SizedBox(height: 18),
+              _section(
                 icon: Icons.emoji_events_outlined,
                 title: p.isLanguageSchool ? 'نتائج طلابنا وشهاداتهم' : 'نجاحات طلابنا',
                 action: TextButton.icon(
