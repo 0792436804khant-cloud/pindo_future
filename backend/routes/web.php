@@ -3,6 +3,7 @@
 use App\Http\Controllers\Control\ExportController;
 use App\Http\Controllers\Web\AccountDeletionController;
 use App\Http\Controllers\Web\AdminPanelController;
+use App\Http\Controllers\Web\SeoController;
 use App\Http\Controllers\Web\SiteWebController;
 use Illuminate\Support\Facades\Route;
 
@@ -11,6 +12,10 @@ Route::get('/', [SiteWebController::class, 'home'])->name('site.home');
 Route::get('/privacy', [SiteWebController::class, 'privacy'])->name('site.privacy');
 Route::get('/teacher/{teacherId}', [SiteWebController::class, 'teacherShowcase'])->name('site.teacher');
 Route::get('/download/android', [SiteWebController::class, 'downloadAndroid'])->name('site.download.android');
+
+// Search engines
+Route::get('/robots.txt', [SeoController::class, 'robots'])->name('site.robots');
+Route::get('/sitemap.xml', [SeoController::class, 'sitemap'])->name('site.sitemap');
 
 // Account deletion page (Google Play "delete account" URL).
 Route::get('/account/delete', [AccountDeletionController::class, 'show'])->name('site.account.delete');

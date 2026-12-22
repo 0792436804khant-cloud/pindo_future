@@ -8,6 +8,39 @@
     <meta name="theme-color" content="#070B14">
     <link rel="icon" type="image/png" href="/images/pindo_logo_badge.png">
     <link rel="apple-touch-icon" href="/images/pindo_logo_badge.png">
+    @include('site.partials.seo', [
+        'seoTitle' => 'Pindo Future | مستقبل التعليم في الجزائر',
+        'seoDescription' => 'منصة تعليمية جزائرية: حصص مباشرة مع أساتذة الدعم المدرسي، مدارس اللغات ومراكز التكوين، بنك امتحانات BEM/BAC ومتابعة الأولياء.',
+        'seoPath' => '/',
+    ])
+    <script type="application/ld+json">
+    {!! json_encode([
+        '@context' => 'https://schema.org',
+        '@graph' => [
+            [
+                '@type' => 'Organization',
+                'name' => 'Pindo Future',
+                'url' => \App\Http\Middleware\RedirectToCanonicalHost::siteOrigin() . '/',
+                'logo' => \App\Http\Middleware\RedirectToCanonicalHost::siteOrigin() . '/images/pindo_logo_icon.png',
+            ],
+            [
+                '@type' => 'WebSite',
+                'name' => 'Pindo Future',
+                'alternateName' => 'بيندو فيوتشر',
+                'url' => \App\Http\Middleware\RedirectToCanonicalHost::siteOrigin() . '/',
+                'inLanguage' => 'ar',
+            ],
+            [
+                '@type' => 'SoftwareApplication',
+                'name' => 'Pindo Future',
+                'applicationCategory' => 'EducationalApplication',
+                'operatingSystem' => 'Android, Web',
+                'url' => \App\Http\Middleware\RedirectToCanonicalHost::siteOrigin() . '/app/',
+                'offers' => ['@type' => 'Offer', 'price' => '0', 'priceCurrency' => 'DZD'],
+            ],
+        ],
+    ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG) !!}
+    </script>
 
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
