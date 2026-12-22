@@ -1,9 +1,10 @@
 class ApiConstants {
-  static const String productionBaseUrl = 'https://pindofuture-production.up.railway.app/api/v1';
+  static const String productionBaseUrl = 'https://pindofuture.com/api/v1';
 
   /// Automatic base URL resolution based on runtime environment:
   /// - Configurable via --dart-define=API_BASE_URL=...
-  /// - Defaults to live Railway Cloud Backend URL: https://pindofuture-production.up.railway.app/api/v1
+  /// - Defaults to the official domain: https://pindofuture.com/api/v1
+  ///   (the old Railway address keeps serving the API for apps installed before 1.0.25).
   static String get defaultBaseUrl {
     const fromEnv = String.fromEnvironment('API_BASE_URL');
     if (fromEnv.isNotEmpty) {
@@ -13,7 +14,7 @@ class ApiConstants {
   }
 
   /// Public web origin of the backend (website, teacher showcase pages, PWA), e.g.
-  /// https://pindofuture-production.up.railway.app. Derived from the API base URL so
+  /// https://pindofuture.com. Derived from the API base URL so
   /// shared links always point to a host that actually serves them.
   static String get webOrigin => defaultBaseUrl.replaceFirst(RegExp(r'/api/v1/?$'), '');
 
