@@ -48079,7 +48079,7 @@ b=o}s=b+2
 if(p===s)return s
 if(a.charCodeAt(s)!==47)return q
 return b+3},
-Gp(){return"https://pindofuture-production.up.railway.app/api/v1"},
+Gp(){return"https://pindofuture.com/api/v1"},
 cih(a){switch(a){case"live":return"pindo_live"
 case"sessions":return"pindo_sessions"
 default:return"pindo_general"}},
@@ -187766,7 +187766,7 @@ s($,"cvz","Nt",()=>{var q=new A.a49(A.fN(null,!1,t.y),A.a([],A.a1("J<adj>")))
 B.rx.jK(q.gaPQ())
 return q})
 s($,"cvv","bUN",()=>new A.NH(A.crx(),A.crw(),!1,A.cry(),$.ae()))
-s($,"cvB","awN",()=>new A.O0("3e5db4d-20261218162439",A.cv9(),A.cvc(),A.cvb(),A.cvd(),A.cva(),A.awv(),$.ae()))
+s($,"cvB","awN",()=>new A.O0("7782837-20261222113502",A.cv9(),A.cvc(),A.cvb(),A.cvd(),A.cva(),A.awv(),$.ae()))
 s($,"cC1","cak",()=>A.cde())
 s($,"cw2","zb",()=>{var q=t.R4
 return new A.aB9(A.G(t.N,t.N9),A.a([],q),A.bSo(A.a([],q),t.T_),A.bSo(0,t.S))})
