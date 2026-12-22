@@ -16,6 +16,9 @@ return Application::configure(basePath: dirname(__DIR__))
         // Enforce TrustProxies for Reverse Proxy environments (Railway, Traefik, Cloudflare)
         $middleware->trustProxies(at: '*');
 
+        // One public address for search engines: www and the old Railway site pages move to APP_URL's host.
+        $middleware->append(\App\Http\Middleware\RedirectToCanonicalHost::class);
+
         $middleware->validateCsrfTokens(except: [
             'api/*',
         ]);

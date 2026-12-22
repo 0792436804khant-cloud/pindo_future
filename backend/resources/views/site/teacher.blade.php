@@ -5,6 +5,19 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{ $teacher ? $teacher->name . ' | Pindo Future' : 'صفحة الأستاذ | Pindo Future' }}</title>
     <link rel="icon" type="image/png" href="/images/pindo_logo_badge.png">
+    @if ($teacher)
+        @include('site.partials.seo', [
+            'seoTitle' => $teacher->name . ' | Pindo Future',
+            'seoDescription' => \Illuminate\Support\Str::limit($teacher->teacherPlatform?->headline ?: ('الأستاذ ' . $teacher->name . ' على منصة Pindo Future: حصص مباشرة وأفواج دراسية.'), 160),
+            'seoPath' => '/teacher/' . rawurlencode((string) $teacher->teacher_id),
+            'seoType' => 'profile',
+        ])
+        @if ($teacher->suspended_at || ! $teacher->is_verified)
+            <meta name="robots" content="noindex">
+        @endif
+    @else
+        <meta name="robots" content="noindex">
+    @endif
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
     <style>
