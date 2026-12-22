@@ -8,6 +8,7 @@ use App\Models\Enrollment;
 use App\Models\User;
 use App\Support\TeachingTracks;
 use App\Services\BilingualTaxonomyService;
+use App\Services\TeacherSearchService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -21,23 +22,16 @@ class TeacherPublicController extends Controller
         $level = $request->query('level');
         $year = $request->query('year');
         $subject = $request->query('subject');
-        $search = $request->query('q');
+        $searchWords = TeacherSearchService::words((string) $request->query('q', ''));
+        $limit = (int) $request->query('limit', 0);
 
         $query = User::where('role', 'teacher')
+            ->whereNull('suspended_at')
             ->with(['teacherPlatform', 'classroomSessions' => function ($q) {
                 $q->whereIn('status', ['active', 'scheduled'])
                   ->orderByRaw("CASE WHEN status = 'active' THEN 1 ELSE 2 END")
                   ->orderBy('scheduled_at', 'asc');
             }]);
-
-        if ($search) {
-            $term = '%' . mb_strtolower($search) . '%';
-            $query->where(function ($q) use ($term) {
-                $q->whereRaw('LOWER(name) LIKE ?', [$term])
-                  ->orWhereRaw('LOWER(email) LIKE ?', [$term])
-                  ->orWhereRaw('LOWER(COALESCE(teacher_id, \'\')) LIKE ?', [$term]);
-            });
-        }
 
         // Languages & Academies: teachers with an open cohort in that track (and language).
         $track = $request->query('track');
@@ -51,7 +45,11 @@ class TeacherPublicController extends Controller
             });
         }
 
-        $teachers = $query->get()->filter(function (User $teacher) use ($level, $year, $subject) {
+        $teachers = $query->get()->filter(function (User $teacher) use ($level, $year, $subject, $searchWords) {
+            if ($searchWords !== [] && ! TeacherSearchService::matches($teacher, $searchWords)) {
+                return false;
+            }
+
             $levels = (array) ($teacher->teaching_levels ?? []);
             $years = (array) ($teacher->teaching_years ?? []);
             $subjects = (array) ($teacher->teaching_subjects ?? []);
@@ -96,6 +94,10 @@ class TeacherPublicController extends Controller
 
             return true;
         })->values();
+
+        if ($limit > 0) {
+            $teachers = $teachers->take(min($limit, TeacherSearchService::MAX_LIMIT))->values();
+        }
 
         $now = now();
         $data = $teachers->map(function (User $teacher) use ($now) {

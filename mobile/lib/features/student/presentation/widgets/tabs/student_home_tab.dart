@@ -11,6 +11,8 @@ import 'package:pindo_future_mobile/features/chat/services/cohort_chat_service.d
 import 'package:pindo_future_mobile/features/teachers/presentation/widgets/modals/teacher_story_viewer_modal.dart';
 import 'package:pindo_future_mobile/features/profile_showcase/data/profile_showcase_api.dart';
 import 'package:pindo_future_mobile/features/profile_showcase/domain/story_feed.dart';
+import 'package:pindo_future_mobile/features/courses/domain/entities/academic_curriculum.dart';
+import 'package:pindo_future_mobile/features/student/data/teacher_search_api.dart';
 
 class StudentHomeTab extends StatefulWidget {
   final StudentDashboardData dashboardData;
@@ -26,6 +28,9 @@ class StudentHomeTab extends StatefulWidget {
   /// Loads the stories bar (injected in tests).
   final ProfileShowcaseApi? storiesApi;
 
+  /// Searches teachers from the home search box (injected in tests).
+  final TeacherSearchApi? teacherSearchApi;
+
   const StudentHomeTab({
     super.key,
     required this.dashboardData,
@@ -38,6 +43,7 @@ class StudentHomeTab extends StatefulWidget {
     required this.onOpenAccountSettings,
     this.onOpenTeacherShowcase,
     this.storiesApi,
+    this.teacherSearchApi,
   });
 
   @override
@@ -56,6 +62,16 @@ class _StudentHomeTabState extends State<StudentHomeTab> {
   final TextEditingController _searchTeacherController = TextEditingController();
   int _selectedSearchChip = 0; // 0: الكل, 1: الرياضيات, 2: الفيزياء, 3: العلوم, 4: الفلسفة, 5: اللغات
   String _searchQuery = '';
+  late final TeacherSearchApi _teacherSearchApi = widget.teacherSearchApi ?? TeacherSearchApi();
+  List<TeacherDirectoryItem> _searchResults = const [];
+  bool _searching = false;
+  bool _searchFailed = false;
+  Timer? _searchDebounce;
+  int _searchRequest = 0;
+
+  /// Subject sent to the server for each filter chip (null = any subject).
+  static const List<String?> _chipSubjects = [null, 'الرياضيات', 'الفيزياء', 'العلوم', 'الفلسفة', null];
+  static const int _languagesChip = 5;
 
   // Cycle marquee banner state
   int _activeCycleIndex = 0;
@@ -142,7 +158,63 @@ class _StudentHomeTabState extends State<StudentHomeTab> {
     _cycleTimer?.cancel();
     _quickJoinController.dispose();
     _searchTeacherController.dispose();
+    _searchDebounce?.cancel();
     super.dispose();
+  }
+
+  bool get _isSearchActive => _searchQuery.isNotEmpty || _selectedSearchChip != 0;
+
+  void _onSearchChanged(String value) {
+    setState(() => _searchQuery = value.trim());
+    _searchDebounce?.cancel();
+    if (!_isSearchActive) {
+      _searchRequest++;
+      setState(() {
+        _searchResults = const [];
+        _searching = false;
+        _searchFailed = false;
+      });
+      return;
+    }
+    _searchDebounce = Timer(const Duration(milliseconds: 350), _runTeacherSearch);
+  }
+
+  void _onSearchChipSelected(int index) {
+    setState(() => _selectedSearchChip = index);
+    _searchDebounce?.cancel();
+    if (_isSearchActive) {
+      _runTeacherSearch();
+    } else {
+      _onSearchChanged(_searchTeacherController.text);
+    }
+  }
+
+  Future<void> _runTeacherSearch() async {
+    _searchDebounce?.cancel();
+    if (!_isSearchActive) return;
+    final request = ++_searchRequest;
+    setState(() {
+      _searching = true;
+      _searchFailed = false;
+    });
+    try {
+      final results = await _teacherSearchApi.search(
+        query: _searchQuery,
+        subject: _chipSubjects[_selectedSearchChip],
+        track: _selectedSearchChip == _languagesChip ? 'languages' : null,
+      );
+      if (!mounted || request != _searchRequest) return;
+      setState(() {
+        _searchResults = results;
+        _searching = false;
+      });
+    } catch (_) {
+      if (!mounted || request != _searchRequest) return;
+      setState(() {
+        _searching = false;
+        _searchFailed = true;
+      });
+    }
   }
 
   void _submitQuickLiveJoin() {
@@ -583,164 +655,254 @@ class _StudentHomeTabState extends State<StudentHomeTab> {
   // 3. Smart Teacher Search Bar (شريط البحث عن الأساتذة)
   Widget _buildTeacherSearchBar() {
     final chips = ['الكل 🌐', 'الرياضيات 📐', 'الفيزياء ⚡', 'العلوم 🔬', 'الفلسفة 📖', 'اللغات 🌍'];
+    final fieldBorder = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(16),
+      borderSide: BorderSide(color: _brightCyan.withValues(alpha: 0.45), width: 1.5),
+    );
 
-    final teachersDirectory = <Map<String, String>>[];
-
-    final matchingTeachers = teachersDirectory.where((t) {
-      if (_selectedSearchChip == 1 && !t['subject']!.contains('الرياضيات')) return false;
-      if (_selectedSearchChip == 2 && !t['subject']!.contains('الفيزياء')) return false;
-      if (_selectedSearchChip == 3 && !t['subject']!.contains('العلوم')) return false;
-      if (_selectedSearchChip == 4 && !t['subject']!.contains('الفلسفة')) return false;
-      if (_searchQuery.isNotEmpty) {
-        final q = _searchQuery.toLowerCase();
-        final nameMatches = t['name']!.toLowerCase().contains(q);
-        final subjectMatches = t['subject']!.toLowerCase().contains(q);
-        return nameMatches || subjectMatches;
-      }
-      return true;
-    }).toList();
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Row(
-          children: [
-            Icon(Icons.search_rounded, color: _brightCyan, size: 16),
-            SizedBox(width: 6),
-            Text(
-              'البحث عن الأساتذة والمواد الدراسية',
-              style: TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.bold),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        SizedBox(
-          height: 42,
-          child: TextField(
+    return Container(
+      key: const Key('teacher_search_section'),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFF0B1224),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: _brightCyan.withValues(alpha: 0.22)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Icon(Icons.person_search_rounded, color: _brightCyan, size: 22),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'ابحث عن أستاذك',
+                  style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w900),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'اكتب اسم الأستاذ أو جزءاً منه، أو اسم المادة.',
+            style: TextStyle(color: Colors.white60, fontSize: 12.5),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const Key('teacher_search_field'),
             controller: _searchTeacherController,
-            onChanged: (val) => setState(() => _searchQuery = val.trim()),
-            style: const TextStyle(color: Colors.white, fontSize: 12.5),
+            onChanged: _onSearchChanged,
+            onSubmitted: (_) => _runTeacherSearch(),
+            textInputAction: TextInputAction.search,
+            style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w600),
+            cursorColor: _brightCyan,
             decoration: InputDecoration(
-              hintText: 'ابحث عن أستاذ معتمد، مادة دراسية، أو شعبة...',
-              hintStyle: const TextStyle(color: Colors.white38, fontSize: 11.5),
-              prefixIcon: const Icon(Icons.search, color: _brightCyan, size: 18),
+              hintText: 'مثال: مهدي، أو الرياضيات',
+              hintStyle: const TextStyle(color: Colors.white38, fontSize: 14.5),
+              prefixIcon: const Padding(
+                padding: EdgeInsetsDirectional.only(start: 12, end: 8),
+                child: Icon(Icons.search_rounded, color: _brightCyan, size: 26),
+              ),
+              prefixIconConstraints: const BoxConstraints(minWidth: 46, minHeight: 46),
               suffixIcon: _searchQuery.isNotEmpty
                   ? IconButton(
-                      icon: const Icon(Icons.clear, color: Colors.white54, size: 16),
+                      key: const Key('teacher_search_clear'),
+                      tooltip: 'مسح',
+                      icon: const Icon(Icons.close_rounded, color: Colors.white70, size: 22),
                       onPressed: () {
                         _searchTeacherController.clear();
-                        setState(() => _searchQuery = '');
+                        _onSearchChanged('');
                       },
                     )
                   : null,
               filled: true,
-              fillColor: const Color(0xFF0F172A).withValues(alpha: 0.8),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 10),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
+              fillColor: const Color(0xFF111A2E),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 18),
+              border: fieldBorder,
+              enabledBorder: fieldBorder,
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(16),
+                borderSide: const BorderSide(color: _brightCyan, width: 2.2),
               ),
             ),
           ),
-        ),
-        const SizedBox(height: 8),
-
-        // Filter chips
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: List.generate(chips.length, (idx) {
-              final isSelected = _selectedSearchChip == idx;
-              return Padding(
-                padding: const EdgeInsets.only(left: 6),
-                child: DarkFilterChip(
-                  label: chips[idx],
-                  selected: isSelected,
-                  accent: _brightCyan,
-                  fontSize: 11.5,
-                  onTap: () => setState(() => _selectedSearchChip = idx),
-                ),
-              );
-            }),
-          ),
-        ),
-
-        // If searching or filtering, show quick results
-        if (_searchQuery.isNotEmpty || _selectedSearchChip != 0) ...[
           const SizedBox(height: 10),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: const Color(0xFF0F172A),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: _brightCyan.withValues(alpha: 0.25)),
-            ),
-            child: matchingTeachers.isEmpty
-                ? const Center(
-                    child: Padding(
-                      padding: EdgeInsets.symmetric(vertical: 8),
-                      child: Text(
-                        'لا توجد نتائج مطابقة لمعايير البحث حالياً.',
-                        style: TextStyle(color: Colors.white60, fontSize: 12),
-                      ),
-                    ),
-                  )
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'نتائج البحث المطابقة (${matchingTeachers.length} أستاذ):',
-                        style: const TextStyle(color: Colors.white70, fontSize: 11),
-                      ),
-                      const SizedBox(height: 6),
-                      ...matchingTeachers.map((t) => Padding(
-                            padding: const EdgeInsets.only(bottom: 6),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Row(
-                                  children: [
-                                    CircleAvatar(
-                                      radius: 14,
-                                      backgroundColor: _electricPurple.withValues(alpha: 0.3),
-                                      child: Text(t['name']!.isNotEmpty ? t['name']![0] : 'أ', style: const TextStyle(color: Colors.white, fontSize: 11)),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Text(t['name'] ?? '', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold)),
-                                        Text('${t['subject']} • خبرة ${t['exp']}', style: const TextStyle(color: Colors.white54, fontSize: 10)),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                                OutlinedButton(
-                                  onPressed: () {
-                                    widget.onOpenTeacherShowcase?.call(t['id']!);
-                                  },
-                                  style: OutlinedButton.styleFrom(
-                                    foregroundColor: _brightCyan,
-                                    side: const BorderSide(color: _brightCyan),
-                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                    minimumSize: Size.zero,
-                                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-                                  ),
-                                  child: const Text('الملف والأفواج', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold)),
-                                ),
-                              ],
-                            ),
-                          )),
-                    ],
+
+          // Filter chips
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: List.generate(chips.length, (idx) {
+                return Padding(
+                  padding: const EdgeInsets.only(left: 6),
+                  child: DarkFilterChip(
+                    key: Key('teacher_search_chip_$idx'),
+                    label: chips[idx],
+                    selected: _selectedSearchChip == idx,
+                    accent: _brightCyan,
+                    fontSize: 12.5,
+                    onTap: () => _onSearchChipSelected(idx),
                   ),
+                );
+              }),
+            ),
+          ),
+
+          if (_isSearchActive) ...[
+            const SizedBox(height: 12),
+            _buildTeacherSearchResults(),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTeacherSearchResults() {
+    if (_searching && _searchResults.isEmpty) {
+      return const Padding(
+        key: Key('teacher_search_loading'),
+        padding: EdgeInsets.symmetric(vertical: 14),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.2, color: _brightCyan)),
+            SizedBox(width: 10),
+            Text('جاري البحث…', style: TextStyle(color: Colors.white70, fontSize: 13.5)),
+          ],
+        ),
+      );
+    }
+
+    if (_searchFailed) {
+      return Column(
+        key: const Key('teacher_search_error'),
+        children: [
+          const Text(
+            'تعذّر البحث الآن. تحقّق من اتصال الإنترنت ثم أعد المحاولة.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Colors.white70, fontSize: 13),
+          ),
+          TextButton.icon(
+            onPressed: _runTeacherSearch,
+            icon: const Icon(Icons.refresh_rounded, color: _brightCyan),
+            label: const Text('إعادة المحاولة', style: TextStyle(color: _brightCyan, fontWeight: FontWeight.bold)),
           ),
         ],
+      );
+    }
+
+    if (_searchResults.isEmpty) {
+      return const Padding(
+        key: Key('teacher_search_empty'),
+        padding: EdgeInsets.symmetric(vertical: 12),
+        child: Text(
+          'لم نجد أستاذاً بهذا الاسم. جرّب كتابة جزء من الاسم فقط، أو تأكّد من الحروف.',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: Colors.white70, fontSize: 13),
+        ),
+      );
+    }
+
+    return Column(
+      key: const Key('teacher_search_results'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          _searchResults.length == 1 ? 'أستاذ واحد مطابق:' : '${_searchResults.length} أساتذة مطابقون:',
+          style: const TextStyle(color: Colors.white70, fontSize: 12.5, fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 8),
+        ..._searchResults.map(_buildTeacherResultRow),
       ],
+    );
+  }
+
+  Widget _buildTeacherResultRow(TeacherDirectoryItem teacher) {
+    final subtitle = teacher.teachingSubjects.isNotEmpty ? teacher.teachingSubjects.join(' • ') : teacher.headline;
+    final avatar = teacher.avatarUrl;
+    void open() => widget.onOpenTeacherShowcase?.call(teacher.teacherId);
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
+        color: const Color(0xFF111A2E),
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          key: Key('teacher_search_result_${teacher.teacherId}'),
+          borderRadius: BorderRadius.circular(14),
+          onTap: open,
+          child: Padding(
+            padding: const EdgeInsets.all(10),
+            child: Row(
+              children: [
+                CircleAvatar(
+                  radius: 22,
+                  backgroundColor: _electricPurple.withValues(alpha: 0.35),
+                  backgroundImage: avatar != null && avatar.isNotEmpty ? NetworkImage(avatar) : null,
+                  child: avatar != null && avatar.isNotEmpty
+                      ? null
+                      : Text(
+                          teacher.name.isNotEmpty ? teacher.name.characters.first.toUpperCase() : 'أ',
+                          style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
+                        ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              teacher.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.bold),
+                            ),
+                          ),
+                          if (teacher.isLive) ...[
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFEF4444),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: const Text('مباشر', style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
+                            ),
+                          ],
+                        ],
+                      ),
+                      if (subtitle.isNotEmpty)
+                        Text(
+                          subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Colors.white60, fontSize: 12),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton(
+                  onPressed: open,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: _brightCyan,
+                    side: const BorderSide(color: _brightCyan),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  ),
+                  child: const Text('الملف والأفواج', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 
