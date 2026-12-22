@@ -126,7 +126,8 @@ void main() {
       // - Quick Live Join Bar
       expect(find.textContaining('الانضمام السريع لحصة تفاعلية مباشرة'), findsOneWidget);
       // - Smart Teacher Search Bar
-      expect(find.textContaining('البحث عن الأساتذة والمواد الدراسية'), findsOneWidget);
+      expect(find.text('ابحث عن أستاذك'), findsOneWidget);
+      expect(find.byKey(const Key('teacher_search_field')), findsOneWidget);
       // - Educational Cycles Promotional Banner
       expect(find.textContaining('الطور'), findsWidgets);
       // - Today's Master Schedule with Alarms
