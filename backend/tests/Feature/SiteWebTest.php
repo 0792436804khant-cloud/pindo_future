@@ -56,7 +56,7 @@ class SiteWebTest extends TestCase
     {
         $html = $this->get('/')->assertOk()->assertSee('id="phone-showcase"', false)->getContent();
 
-        $images = ['/images/pindo_logo_circle.webp', '/images/app/groups.webp', '/images/app/schedule.webp', '/images/app/teacher-profile.webp'];
+        $images = ['/images/pindo_logo_circle.webp', '/images/app/groups.webp', '/images/app/schedule.webp', '/images/app/teacher-account.webp'];
         foreach ($images as $image) {
             $this->assertStringContainsString('src="'.$image.'"', $html);
             $this->assertFileExists(public_path($image));
