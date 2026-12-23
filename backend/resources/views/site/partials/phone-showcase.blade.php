@@ -3,7 +3,7 @@
     $shots = [
         ['file' => 'groups', 'key' => 'shot_groups', 'label' => 'الأفواج', 'alt' => 'شاشة إدارة الأفواج الدراسية في تطبيق Pindo Future'],
         ['file' => 'schedule', 'key' => 'shot_schedule', 'label' => 'جدول الحصص', 'alt' => 'شاشة الجدول والرزنامة الدراسية في تطبيق Pindo Future'],
-        ['file' => 'teacher-profile', 'key' => 'shot_profile', 'label' => 'ملف الأستاذ', 'alt' => 'شاشة حساب الأستاذ في تطبيق Pindo Future'],
+        ['file' => 'teacher-account', 'key' => 'shot_profile', 'label' => 'ملف الأستاذ', 'alt' => 'شاشة حساب الأستاذ في تطبيق Pindo Future'],
     ];
 @endphp
 <style>
