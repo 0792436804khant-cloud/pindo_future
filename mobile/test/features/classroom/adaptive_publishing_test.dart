@@ -37,10 +37,10 @@ void main() {
 
     test('goes down after about ten bad seconds, one step at a time', () {
       run(30);
-      final changes = run(60, quality: 'poor');
-      expect(changes, hasLength(2));
+      final changes = run(90, quality: 'poor');
+      expect(changes, hasLength(LiveQualityGovernor.lightest));
       expect(changes.first - 30, inInclusiveRange(10, 15));
-      expect(changes.last - changes.first, greaterThanOrEqualTo(20), reason: 'each step gets time to work');
+      expect(changes[1] - changes.first, greaterThanOrEqualTo(20), reason: 'each step gets time to work');
       expect(governor.level, LiveQualityGovernor.lightest);
     });
 
@@ -116,6 +116,7 @@ void main() {
       expect(cameraOn(level: 1), [true, true, false]);
       expect(cameraOn(level: 2), [true, false, false]);
       expect(cameraOn(level: 2, count: 1), [true]);
+      expect(cameraOn(level: 3), [true, false, false]);
     });
 
     test('the camera is only a thumbnail while the screen is shared', () {
@@ -136,20 +137,40 @@ void main() {
       ]);
     });
 
-    test('the shared screen keeps every layer and gives up motion, not sharpness', () {
-      var previous = 1 << 30;
-      for (var level = 0; level <= LiveQualityGovernor.lightest; level++) {
-        final plans = planScreenLayers(
+    List<LayerPlan> screenAt(int level) => planScreenLayers(
           main: screen,
           layers: preset.screenShareSimulcastLayers,
           count: 3,
           level: level,
         );
-        expect(plans.every((p) => p.active), isTrue);
-        expect(plans.last.maxBitrate, lessThan(previous));
-        expect(plans.last.maxFramerate, greaterThanOrEqualTo(5));
-        previous = plans.last.maxBitrate;
+
+    test('the shared screen gives up motion first, then its heaviest copies', () {
+      expect([for (var l = 0; l <= 3; l++) screenAt(l).where((p) => p.active).length], [3, 3, 2, 1]);
+      for (var level = 1; level <= 3; level++) {
+        expect(screenAt(level).last.maxFramerate, lessThan(screenAt(level - 1).last.maxFramerate));
       }
+    });
+
+    test('the copy that weak connections read never gets blurrier', () {
+      for (var level = 0; level <= 3; level++) {
+        expect(screenAt(level).first.active, isTrue);
+        expect(screenAt(level).first.maxBitrate, preset.screenShareSimulcastLayers.first.encoding!.maxBitrate);
+      }
+      expect(preset.screenShareSimulcastLayers.first.dimensions.height, greaterThanOrEqualTo(540));
+    });
+
+    test('on the last step a whole class fits in about 300 kbps of upload', () {
+      final cameraPlans = planCameraLayers(
+        main: camera,
+        layers: preset.cameraSimulcastLayers,
+        count: 3,
+        level: LiveQualityGovernor.lightest,
+        screenShared: true,
+      );
+      final sent = [...cameraPlans, ...screenAt(LiveQualityGovernor.lightest)]
+          .where((p) => p.active)
+          .fold<int>(0, (sum, p) => sum + p.maxBitrate);
+      expect(sent, lessThanOrEqualTo(300 * 1000));
     });
   });
 }

@@ -1,7 +1,8 @@
 import 'dart:math' as math;
 import 'package:livekit_client/livekit_client.dart' show VideoParameters;
 
-/// Decides when the teacher's video must get lighter, and when it may get richer again.
+/// Decides when a video must get lighter, and when it may get richer again: the teacher's while
+/// publishing, and each student's own while watching.
 ///
 /// Pure state machine fed with one observation every few seconds. Going down is quick (a class
 /// that stutters is unusable), going up is slow, and an upgrade that fails doubles the wait before
@@ -10,7 +11,17 @@ import 'package:livekit_client/livekit_client.dart' show VideoParameters;
 /// A `bandwidth` limit only starts the first step down: once the video is lighter, our own lower
 /// limits can be reported the same way, and believing them would keep the class low for good.
 class LiveQualityGovernor {
-  static const int lightest = 2;
+  /// The teacher's last step: the voice, the lesson at its lightest, a tiny camera.
+  static const int lightest = 3;
+
+  /// The student's last step: the voice and the whiteboard, no video at all.
+  static const int voiceOnly = 2;
+
+  /// The step this governor never goes below.
+  final int floor;
+
+  LiveQualityGovernor({this.floor = lightest});
+
   static const Duration downAfter = Duration(seconds: 10);
   static const Duration upAfter = Duration(seconds: 60);
   static const Duration longestUpAfter = Duration(minutes: 10);
@@ -25,7 +36,7 @@ class LiveQualityGovernor {
   Duration? _goodSince;
   bool _lastWentUp = false;
 
-  /// 0 = everything the preset allows, [lightest] = the minimum that keeps the class going.
+  /// 0 = everything the preset allows, [floor] = the minimum that keeps the class going.
   int get level => _level;
 
   /// Starts again from full quality, e.g. when the teacher picks another preset.
@@ -52,7 +63,7 @@ class LiveQualityGovernor {
     if (bad) {
       _goodSince = null;
       _badSince ??= at;
-      if (_level >= lightest || at - _badSince! < downAfter) return false;
+      if (_level >= floor || at - _badSince! < downAfter) return false;
       if (_lastWentUp && at - _changedAt! < upAfter * 2) {
         _upAfter = Duration(seconds: math.min(_upAfter.inSeconds * 2, longestUpAfter.inSeconds));
       }
@@ -90,7 +101,8 @@ class LayerPlan {
 }
 
 /// Camera: one layer less per level. While the screen is shared the camera is only a thumbnail, so
-/// its smallest layer is enough and the upload goes to the lesson itself.
+/// its smallest layer is enough and the upload goes to the lesson itself. On the last step that
+/// layer becomes a few small pictures per second, to leave the line to the voice.
 ///
 /// [layers] are the preset's lighter copies (smallest first) and [main] the full video; [count] is
 /// how many the track really publishes.
@@ -103,31 +115,36 @@ List<LayerPlan> planCameraLayers({
 }) {
   final all = _published(main, layers, count);
   final allowed = screenShared ? 1 : math.max(1, all.length - level);
+  final last = level >= LiveQualityGovernor.lightest;
   return [
     for (final (index, layer) in all.indexed)
       LayerPlan(
         active: index < allowed,
-        maxBitrate: layer.encoding!.maxBitrate,
-        maxFramerate: layer.encoding!.maxFramerate,
+        maxBitrate: last ? math.min(layer.encoding!.maxBitrate, 80 * 1000) : layer.encoding!.maxBitrate,
+        maxFramerate: last ? math.min(layer.encoding!.maxFramerate, 8) : layer.encoding!.maxFramerate,
       ),
   ];
 }
 
-/// Shared screen: text must stay readable, so every layer keeps its size and only the bitrate and
-/// the frame rate go down.
+/// Shared screen: text must stay readable, so first the frame rate and the bitrate go down, and only
+/// then the heaviest copies stop. The lightest copy always keeps its full bitrate: it is what
+/// students on a weak connection read.
 List<LayerPlan> planScreenLayers({
   required VideoParameters main,
   required List<VideoParameters> layers,
   required int count,
   required int level,
 }) {
-  final share = const [1.0, 0.6, 0.4][level.clamp(0, LiveQualityGovernor.lightest)];
-  final fps = const [30, 8, 5][level.clamp(0, LiveQualityGovernor.lightest)];
+  final step = level.clamp(0, LiveQualityGovernor.lightest);
+  final share = const [1.0, 0.6, 0.6, 0.6][step];
+  final fps = const [30, 8, 5, 3][step];
+  final all = _published(main, layers, count);
+  final allowed = switch (step) { 0 || 1 => all.length, 2 => math.max(1, all.length - 1), _ => 1 };
   return [
-    for (final layer in _published(main, layers, count))
+    for (final (index, layer) in all.indexed)
       LayerPlan(
-        active: true,
-        maxBitrate: (layer.encoding!.maxBitrate * share).round(),
+        active: index < allowed,
+        maxBitrate: index == 0 ? layer.encoding!.maxBitrate : (layer.encoding!.maxBitrate * share).round(),
         maxFramerate: math.min(layer.encoding!.maxFramerate, fps),
       ),
   ];

@@ -17,6 +17,7 @@ import '../../domain/usecases/get_whiteboard_snapshots_usecase.dart';
 import '../../domain/usecases/save_whiteboard_snapshot_usecase.dart';
 import '../../services/live_upload_speed_test.dart';
 import '../../services/livekit_room_service.dart';
+import '../../services/rejoin_policy.dart';
 import '../../services/whiteboard_session.dart';
 import '../../../auth/data/datasources/auth_local_datasource.dart';
 import 'speaking_mode_controller.dart';
@@ -49,8 +50,85 @@ class ClassroomController extends ChangeNotifier {
     this.saveWhiteboardSnapshotUseCase,
     this.getWhiteboardSnapshotsUseCase,
     this.speakingDataSource,
-  }) {
+    Future<void> Function(Duration)? wait,
+  }) : _wait = wait ?? Future<void>.delayed {
     roomService.addListener(_onRoomServiceUpdated);
+    roomService.onConnectionLost = () => unawaited(_rejoin());
+  }
+
+  final Future<void> Function(Duration) _wait;
+  bool _isDisposed = false;
+
+  @override
+  void notifyListeners() {
+    if (!_isDisposed) super.notifyListeners();
+  }
+
+  // The class this device is in, to come back to it after a cut. Null once left.
+  String? _classSessionId;
+  String? _classParticipantName;
+  bool _isRejoining = false;
+
+  /// Changes whenever a running rejoin must stop (left, joined by hand, disposed).
+  int _rejoinRun = 0;
+
+  /// The class was cut off and the app is bringing this person back by itself.
+  bool get isRejoining => _isRejoining;
+
+  Future<void> _rejoin() async {
+    final sessionId = _classSessionId;
+    if (sessionId == null || _isRejoining || _state != ClassroomUiState.connected) return;
+    final run = ++_rejoinRun;
+    _isRejoining = true;
+    notifyListeners();
+
+    final clock = Stopwatch()..start();
+    var refusals = 0;
+    var message = 'تعذّر الرجوع إلى الحصة. تأكد من اتصال الإنترنت ثم اضغط «إعادة الاتصال».';
+    for (var attempt = 0; clock.elapsed < RejoinPolicy.giveUpAfter; attempt++) {
+      await _wait(RejoinPolicy.delayBefore(attempt));
+      if (run != _rejoinRun) return;
+      try {
+        // A new pass each time: the old one may name a media server that is gone.
+        final details = await getRoomTokenUseCase(sessionId: sessionId, participantName: _classParticipantName);
+        if (run != _rejoinRun) return;
+        final joined = await roomService.connect(details, resuming: true);
+        if (run != _rejoinRun) {
+          if (joined) await roomService.disconnect();
+          return;
+        }
+        if (joined) {
+          _connectionDetails = details;
+          _isRejoining = false;
+          _resumeSpeakingMode(details);
+          notifyListeners();
+          return;
+        }
+      } on Failure catch (f) {
+        if (run != _rejoinRun) return;
+        if (f is ServerFailure && f.isRefusal && ++refusals >= RejoinPolicy.maxRefusals) {
+          message = f.message; // For example: the class has ended.
+          break;
+        }
+      } catch (e) {
+        debugPrint('Rejoin attempt failed: $e');
+        if (run != _rejoinRun) return;
+      }
+    }
+
+    _isRejoining = false;
+    _state = ClassroomUiState.error;
+    _errorMessage = message;
+    notifyListeners();
+  }
+
+  void _resumeSpeakingMode(RoomConnectionDetails details) {
+    final speaking = _speaking;
+    if (details.isTeacher && speaking != null) {
+      unawaited(speaking.refresh());
+    } else {
+      _startSpeakingMode(details);
+    }
   }
 
   void _onRoomServiceUpdated() {
@@ -229,6 +307,10 @@ class ClassroomController extends ChangeNotifier {
     required String sessionId,
     String? participantName,
   }) async {
+    _rejoinRun++;
+    _isRejoining = false;
+    // Joining again by hand after a cut continues the same class: nothing drawn or said is lost.
+    final resuming = _classSessionId == sessionId;
     _state = ClassroomUiState.requestingToken;
     _errorMessage = null;
     notifyListeners();
@@ -243,7 +325,7 @@ class ClassroomController extends ChangeNotifier {
 
       // 1.5 For hosts (teachers), measure the real upload before connecting and start with a
       // quality it can sustain.
-      if (details.canPublish) {
+      if (details.canPublish && !resuming) {
         try {
           final authToken = await AuthLocalDataSourceImpl().getToken();
           await roomService
@@ -261,8 +343,10 @@ class ClassroomController extends ChangeNotifier {
       _state = ClassroomUiState.connectingSfu;
       notifyListeners();
 
-      final success = await roomService.connect(details);
+      final success = await roomService.connect(details, resuming: resuming);
       if (success) {
+        _classSessionId = sessionId;
+        _classParticipantName = participantName;
         _state = ClassroomUiState.connected;
         _startSpeakingMode(details);
         notifyListeners();
@@ -300,6 +384,13 @@ class ClassroomController extends ChangeNotifier {
   Future<void> setVideoPaused(bool paused) async => await roomService.setVideoPaused(paused);
   Future<void> setStudentPlaybackQuality(StudentPlaybackQuality quality) async =>
       await roomService.setStudentPlaybackQuality(quality);
+
+  /// Student: following with the voice and the whiteboard only.
+  bool get isVoiceOnly => roomService.isVoiceOnly;
+
+  /// Student: the app lightened the video by itself because the line is weak.
+  bool get isDownlinkReduced => roomService.isDownlinkReduced;
+  Future<void> resumeVideo() => roomService.resumeVideo();
   Future<UploadSpeedTestResult> runPreLiveUploadCheck({
     LiveUploadSpeedTestService? probeService,
   }) async {
@@ -371,6 +462,9 @@ class ClassroomController extends ChangeNotifier {
 
   /// Leave classroom and disconnect from SFU
   Future<void> leaveClassroom() async {
+    _rejoinRun++;
+    _isRejoining = false;
+    _classSessionId = null;
     _state = ClassroomUiState.leaving;
     notifyListeners();
 
@@ -389,6 +483,9 @@ class ClassroomController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _isDisposed = true;
+    _rejoinRun++;
+    roomService.onConnectionLost = null;
     _stopSpeakingMode();
     roomService.removeListener(_onRoomServiceUpdated);
     roomService.dispose();

@@ -12,6 +12,7 @@ import '../domain/participant_roles.dart';
 import '../../../core/network/api_client.dart';
 import '../../auth/data/datasources/auth_local_datasource.dart';
 import 'adaptive_publishing.dart';
+import 'rejoin_policy.dart';
 import 'codec_capability_helper.dart';
 import 'live_upload_speed_test.dart';
 import 'screen_capture_foreground_service.dart';
@@ -117,9 +118,11 @@ enum LiveStreamQualityPreset {
     dimensions: VideoDimensionsPresets.h360_169,
     encoding: VideoEncoding(maxBitrate: 450 * 1000, maxFramerate: 24),
   );
-  static const VideoParameters _screen360 = VideoParameters(
-    dimensions: VideoDimensionsPresets.h360_169,
-    encoding: VideoEncoding(maxBitrate: 200 * 1000, maxFramerate: 5),
+  // What a weak connection reads the lesson on: few pictures per second, so that the small bitrate
+  // goes into sharp letters. At 360p formulas could not be read.
+  static const VideoParameters _screen540 = VideoParameters(
+    dimensions: VideoDimensionsPresets.h540_169,
+    encoding: VideoEncoding(maxBitrate: 200 * 1000, maxFramerate: 4),
   );
   static const VideoParameters _screen720 = VideoParameters(
     dimensions: VideoDimensionsPresets.h720_169,
@@ -132,8 +135,8 @@ enum LiveStreamQualityPreset {
       };
 
   List<VideoParameters> get screenShareSimulcastLayers => switch (effective) {
-        dataSaver => const [_screen360],
-        _ => const [_screen360, _screen720],
+        dataSaver => const [_screen540],
+        _ => const [_screen540, _screen720],
       };
 
   static LiveStreamQualityPreset fromName(String name) =>
@@ -145,16 +148,21 @@ enum StudentPlaybackQuality {
   ultra4k, // Retired with the 4K presets: acts as [fhd1080].
   fhd1080,
   hd720,
-  eco480;
+  eco480,
+
+  /// The teacher's voice, the whiteboard and the chat: tens of megabytes per hour instead of
+  /// hundreds.
+  voiceOnly;
 
   /// What the student can choose.
-  static const List<StudentPlaybackQuality> selectable = [autoAbr, fhd1080, hd720, eco480];
+  static const List<StudentPlaybackQuality> selectable = [autoAbr, fhd1080, hd720, eco480, voiceOnly];
 
   String get arabicLabel => switch (this) {
         autoAbr => 'تلقائي حسب سرعة الإنترنت (موصى به)',
         ultra4k || fhd1080 => 'الأعلى (شاشة الدرس 1080p)',
         hd720 => 'متوازن (720p)',
         eco480 => 'توفير الباقة (360p)',
+        voiceOnly => 'صوت وسبورة فقط (إنترنت ضعيف جداً)',
       };
 
   String get shortBadge => switch (this) {
@@ -162,6 +170,7 @@ enum StudentPlaybackQuality {
         ultra4k || fhd1080 => '1080p',
         hd720 => '720p',
         eco480 => '360p',
+        voiceOnly => 'صوت',
       };
 }
 
@@ -238,6 +247,16 @@ class LiveKitRoomService extends ChangeNotifier {
 
   /// Called after LiveKit reconnects on its own (network change), so the app can re-sync.
   void Function()? onReconnected;
+
+  /// Called when a running class was cut off for good by accident (not by leaving or being
+  /// removed): the class state is kept, and [connect] with `resuming` brings it back.
+  void Function()? onConnectionLost;
+  bool _lostWhileConnecting = false;
+
+  // What the teacher had chosen, to come back with the same: a microphone closed on purpose must
+  // not open by itself after a cut.
+  bool _wantsCamera = true;
+  bool _wantsMicrophone = true;
   bool _isScreenAnnotationEnabled = false;
   bool _isNoiseFilterStrict = true;
   bool _isAutoGainEnabled = false;
@@ -472,8 +491,12 @@ class LiveKitRoomService extends ChangeNotifier {
     return result;
   }
 
-  /// Connect to the LiveKit SFU cluster using signed RoomConnectionDetails
-  Future<bool> connect(RoomConnectionDetails details) async {
+  /// Connect to the LiveKit SFU cluster using signed RoomConnectionDetails.
+  ///
+  /// [resuming] continues a class that was cut off: the whiteboard, the chat and the teacher's
+  /// camera and microphone choices stay as they were, whether this attempt succeeds or not.
+  Future<bool> connect(RoomConnectionDetails details, {bool resuming = false}) async {
+    if (_room != null) await _releaseRoom();
     _status = ClassroomConnectionStatus.connecting;
     _errorMessage = null;
     _connectionDetails = details;
@@ -546,6 +569,7 @@ class LiveKitRoomService extends ChangeNotifier {
         _room = Room(roomOptions: roomOptions);
         _listener = _room!.createListener();
         _setupRoomEventListeners(_listener!);
+        _lostWhileConnecting = false; // What the attempt before went through does not count.
 
         try {
           await _room!.connect(
@@ -589,7 +613,7 @@ class LiveKitRoomService extends ChangeNotifier {
       }
 
       // 4. If publisher (teacher), initialize camera (with safe fallback) and clean microphone
-      if (details.canPublish) {
+      if (details.canPublish && (!resuming || _wantsCamera)) {
         try {
           await _room!.localParticipant?.setCameraEnabled(
             true,
@@ -611,7 +635,9 @@ class LiveKitRoomService extends ChangeNotifier {
             debugPrint('Warning: Camera could not be initialized automatically: $fallbackErr');
           }
         }
+      }
 
+      if (details.canPublish && (!resuming || _wantsMicrophone)) {
         try {
           await _room!.localParticipant?.setMicrophoneEnabled(
             true,
@@ -623,12 +649,15 @@ class LiveKitRoomService extends ChangeNotifier {
         }
       }
 
-      _startTelemetry(details);
+      if (_lostWhileConnecting) throw StateError('The connection was lost while entering the class.');
+      _startTelemetry(details, resuming: resuming);
       // A grant re-applied by the server before we listened would otherwise be missed.
       final local = _room!.localParticipant;
       if (local != null) applyLocalPermissions(local.permissions);
       _status = ClassroomConnectionStatus.connected;
       notifyListeners();
+      // Students who came back first, or who never left, may have missed something meanwhile.
+      if (resuming && details.canPublish) unawaited(_broadcastClassState());
       return true;
     } catch (e) {
       _status = ClassroomConnectionStatus.error;
@@ -637,7 +666,13 @@ class LiveKitRoomService extends ChangeNotifier {
           ? 'انتهت مهلة الاتصال بخادم البث المباشر (بطء أو انقطاع مؤقت في الشبكة). تأكد من اتصال الإنترنت ثم اضغط "إعادة الاتصال".'
           : 'تعذر الاتصال بقاعة البث المباشر: $e';
       notifyListeners();
-      await disconnect();
+      if (resuming) {
+        await _releaseRoom();
+        _status = ClassroomConnectionStatus.disconnected;
+        notifyListeners();
+      } else {
+        await disconnect();
+      }
       return false;
     }
   }
@@ -648,15 +683,19 @@ class LiveKitRoomService extends ChangeNotifier {
   /// each quality sample says whether it was running.
   bool Function()? isRecordingProbe;
 
-  /// Measures the connection during the class: always for the teacher, whose video adapts to it.
-  /// Samples are sent for `live:quality-report` only in debug builds or when the server asks.
-  void _startTelemetry(RoomConnectionDetails details) {
+  /// Measures the connection during the class: the teacher's video adapts to it, and so does what
+  /// each student receives. Samples are sent for `live:quality-report` only in debug builds or when
+  /// the server asks.
+  void _startTelemetry(RoomConnectionDetails details, {required bool resuming}) {
     _telemetry?.stop();
     _telemetry = null;
     final report = (kDebugMode || details.telemetry.enabled) && details.sessionId.isNotEmpty;
-    if (!report && !details.canPublish) return;
+    if (!report && _isRecorder) return;
 
-    _governor.reset(_monitorClock.elapsed);
+    if (!resuming) {
+      _governor.reset(_monitorClock.elapsed);
+      _downlink.reset(_monitorClock.elapsed);
+    }
     _telemetry = LiveQualityTelemetry(
       readRoom: () => _readRoomQuality(details),
       onSample: _onQualityMeasured,
@@ -727,13 +766,17 @@ class LiveKitRoomService extends ChangeNotifier {
         notifyListeners();
       })
       ..on<RoomDisconnectedEvent>((event) {
+        final wasInClass =
+            _status == ClassroomConnectionStatus.connected || _status == ClassroomConnectionStatus.reconnecting;
+        if (_status == ClassroomConnectionStatus.connecting) _lostWhileConnecting = true;
         _status = ClassroomConnectionStatus.disconnected;
         notifyListeners();
+        if (wasInClass && RejoinPolicy.shouldRejoin(event.reason)) onConnectionLost?.call();
       })
       ..on<ParticipantConnectedEvent>((event) {
         // When new student joins, teacher auto-syncs whiteboard state and stage mode
         if (canPublish) {
-          _broadcastCurrentStateToAttendee(event.participant.identity);
+          _broadcastClassState(to: [event.participant.identity]);
         }
         notifyListeners();
       })
@@ -775,9 +818,12 @@ class LiveKitRoomService extends ChangeNotifier {
         if (event.publication.source == TrackSource.screenShareVideo) {
           _currentStageMode = ClassroomStageMode.screenShare;
         }
+        unawaited(_syncVideoSubscriptions());
         notifyListeners();
       })
       ..on<TrackUnpublishedEvent>((event) {
+        _videoHeldBack.remove(event.publication.sid);
+        unawaited(_syncVideoSubscriptions());
         if (event.publication.source == TrackSource.screenShareVideo &&
             activeScreenSharePublication == null &&
             _currentStageMode == ClassroomStageMode.screenShare) {
@@ -798,16 +844,19 @@ class LiveKitRoomService extends ChangeNotifier {
         notifyListeners();
       })
       ..on<TrackSubscribedEvent>((event) {
-        if (event.publication.source == TrackSource.screenShareVideo && !_returningFromBackground) {
+        if (event.publication.source == TrackSource.screenShareVideo && !_videoComingBack) {
           _currentStageMode = ClassroomStageMode.screenShare;
         }
         if (event.track is VideoTrack) {
           _applyPlaybackQualityToPublication(event.publication, _studentPlaybackQuality);
+          // LiveKit subscribes to everything by itself: give back what this student cannot carry.
+          unawaited(_syncVideoSubscriptions());
         }
         notifyListeners();
       })
       ..on<TrackUnsubscribedEvent>((event) {
-        if (event.publication.source == TrackSource.screenShareVideo && !_isVideoPaused) {
+        if (event.publication.source == TrackSource.screenShareVideo &&
+            !_videoHeldBack.contains(event.publication.sid)) {
           if (_currentStageMode == ClassroomStageMode.screenShare) {
             _currentStageMode = ClassroomStageMode.camera;
           }
@@ -880,7 +929,7 @@ class LiveKitRoomService extends ChangeNotifier {
           } else if (type == recorderSyncRequest && canPublish) {
             // LiveKit's recorder is hidden, so its arrival is never announced: it asks instead.
             final identity = data['identity'] as String? ?? '';
-            if (identity.startsWith('recorder_')) unawaited(_broadcastCurrentStateToAttendee(identity));
+            if (identity.startsWith('recorder_')) unawaited(_broadcastClassState(to: [identity]));
           }
         } catch (e) {
           debugPrint('Error parsing WebRTC data payload: $e');
@@ -898,7 +947,7 @@ class LiveKitRoomService extends ChangeNotifier {
         nextState,
         cameraCaptureOptions: _buildCameraOptions(),
       );
-      _isCameraEnabled = nextState;
+      _isCameraEnabled = _wantsCamera = nextState;
       notifyListeners();
     } catch (e) {
       debugPrint('Error toggling camera: $e');
@@ -970,8 +1019,42 @@ class LiveKitRoomService extends ChangeNotifier {
   /// True while the video is lighter than the chosen preset because of the network or the device.
   bool get isQualityReduced => canPublish && _governor.level > 0;
 
+  /// Student side: what this device can receive. Level 1 is the lightest video, without the camera
+  /// while the screen is shared; level 2 is the voice and the whiteboard.
+  final LiveQualityGovernor _downlink = LiveQualityGovernor(floor: LiveQualityGovernor.voiceOnly);
+
+  /// LiveKit's recorder films the class for everyone: it never gives anything up.
+  bool get _isRecorder => _connectionDetails?.identity.startsWith('recorder_') ?? false;
+
+  int get _downlinkLevel =>
+      canPublish || _isRecorder || _studentPlaybackQuality != StudentPlaybackQuality.autoAbr ? 0 : _downlink.level;
+
+  /// The student follows with the voice and the whiteboard, by choice or because the line is weak.
+  bool get isVoiceOnly =>
+      !canPublish &&
+      (_studentPlaybackQuality == StudentPlaybackQuality.voiceOnly || _downlinkLevel >= LiveQualityGovernor.voiceOnly);
+
+  /// The app itself lightened the video because this student's line is weak.
+  bool get isDownlinkReduced => _downlinkLevel > 0;
+
+  void _measureDownlink(LiveQualitySample sample) {
+    if (_isRecorder || _studentPlaybackQuality != StudentPlaybackQuality.autoAbr) return;
+    final changed = _downlink.update(
+      at: _monitorClock.elapsed,
+      quality: sample.struggling ? 'poor' : sample.quality,
+      // Nothing is received in the background, so there is nothing to judge.
+      reconnecting: isReconnecting || _isVideoPaused,
+    );
+    if (!changed) return;
+    unawaited(_applyDownlink());
+    notifyListeners();
+  }
+
+  @visibleForTesting
+  void measureDownlinkForTest(LiveQualitySample sample) => _measureDownlink(sample);
+
   void _onQualityMeasured(LiveQualitySample sample) {
-    if (!canPublish) return;
+    if (!canPublish) return _measureDownlink(sample);
     final changed = _governor.update(
       at: _monitorClock.elapsed,
       quality: sample.quality,
@@ -1045,38 +1128,68 @@ class LiveKitRoomService extends ChangeNotifier {
   }
 
   bool _isVideoPaused = false;
-  bool _returningFromBackground = false;
+
+  /// Videos this device gave back on purpose, by track id.
+  final Set<String> _videoHeldBack = {};
+  bool _videoComingBack = false;
+  Timer? _videoComingBackTimer;
 
   /// Stops receiving video while the student's app is in the background and takes it back on
   /// return; the teacher's voice goes on. Saves the student's data and battery.
   Future<void> setVideoPaused(bool paused) async {
-    if (canPublish || _room == null || paused == _isVideoPaused) return;
+    if (canPublish || paused == _isVideoPaused) return;
     _isVideoPaused = paused;
-    _returningFromBackground = !paused;
+    await _syncVideoSubscriptions();
+  }
+
+  bool _wantsVideo(RemoteTrackPublication pub) {
+    if (_isVideoPaused || isVoiceOnly) return false;
+    // The lesson is on the shared screen: the camera thumbnail is the first thing to give up.
+    return _downlinkLevel == 0 || pub.source != TrackSource.camera || activeScreenSharePublication == null;
+  }
+
+  /// Receives only the videos this student wants and can carry.
+  Future<void> _syncVideoSubscriptions() async {
+    if (canPublish || _isRecorder || _room == null) return;
     for (final participant in remoteParticipants) {
       for (final pub in participant.videoTrackPublications.toList()) {
         try {
-          paused ? await pub.unsubscribe() : await pub.subscribe();
+          if (!_wantsVideo(pub)) {
+            if (!pub.subscribed) continue;
+            _videoHeldBack.add(pub.sid); // Before: the event below must already know.
+            await pub.unsubscribe();
+          } else if (_videoHeldBack.remove(pub.sid)) {
+            // The track comes back a moment later: until then it must not change the teacher's view.
+            _videoComingBack = true;
+            _videoComingBackTimer?.cancel();
+            _videoComingBackTimer = Timer(const Duration(seconds: 5), () => _videoComingBack = false);
+            await pub.subscribe();
+          }
         } catch (e) {
-          debugPrint('Background video change failed: $e');
+          debugPrint('Video subscription change failed: $e');
         }
       }
     }
-    if (paused) return;
-    // The tracks come back a moment later: until then they must not change the teacher's view.
-    Timer(const Duration(seconds: 5), () => _returningFromBackground = false);
   }
+
+  Future<void> _applyDownlink() async {
+    await _syncVideoSubscriptions();
+    for (final participant in remoteParticipants) {
+      for (final pub in participant.videoTrackPublications.toList()) {
+        if (pub.subscribed) await _applyPlaybackQualityToPublication(pub, _studentPlaybackQuality);
+      }
+    }
+  }
+
+  /// The student asks for the video again; it is given up once more if the line cannot carry it.
+  Future<void> resumeVideo() => setStudentPlaybackQuality(StudentPlaybackQuality.autoAbr);
 
   /// Set student-side ABR or manual quality layer preference across subscribed remote video tracks.
   Future<void> setStudentPlaybackQuality(StudentPlaybackQuality quality) async {
     _studentPlaybackQuality = quality;
+    _downlink.reset(_monitorClock.elapsed);
     notifyListeners();
-
-    for (final participant in remoteParticipants) {
-      for (final pub in participant.videoTrackPublications) {
-        await _applyPlaybackQualityToPublication(pub, quality);
-      }
-    }
+    await _applyDownlink();
   }
 
   Future<void> _applyPlaybackQualityToPublication(
@@ -1088,8 +1201,10 @@ class LiveKitRoomService extends ChangeNotifier {
       // camera behind the whiteboard) would keep being downloaded at its best quality.
       switch (quality) {
         case StudentPlaybackQuality.autoAbr:
-          // No limit of its own: the size of the view decides.
-          await pub.setVideoQuality(VideoQuality.HIGH);
+          // No limit of its own on a good line: the size of the view decides.
+          await pub.setVideoQuality(_downlinkLevel == 0 ? VideoQuality.HIGH : VideoQuality.LOW);
+          break;
+        case StudentPlaybackQuality.voiceOnly:
           break;
         case StudentPlaybackQuality.ultra4k:
         case StudentPlaybackQuality.fhd1080:
@@ -1118,7 +1233,7 @@ class LiveKitRoomService extends ChangeNotifier {
         nextState,
         audioCaptureOptions: _buildAudioOptions(),
       );
-      _isMicrophoneEnabled = nextState;
+      _isMicrophoneEnabled = _wantsMicrophone = nextState;
       notifyListeners();
     } catch (e) {
       debugPrint('Error toggling microphone: $e');
@@ -1507,11 +1622,11 @@ class LiveKitRoomService extends ChangeNotifier {
     }
   }
 
-  /// Sends the stage mode, the whole whiteboard and the annotation state to a student who just joined.
-  Future<void> _broadcastCurrentStateToAttendee(String identity) async {
+  /// Sends the stage mode, the whole whiteboard and the annotation state to a student who just
+  /// joined, or to everyone when [to] is null.
+  Future<void> _broadcastClassState({List<String>? to}) async {
     final local = _room?.localParticipant;
     if (local == null) return;
-    final to = [identity];
     try {
       await local.publishData(
         utf8.encode(jsonEncode({'type': 'stage_mode', 'mode': _currentStageMode.name})),
@@ -1625,8 +1740,8 @@ class LiveKitRoomService extends ChangeNotifier {
     }
   }
 
-  /// Disconnect and release room resources
-  Future<void> disconnect({bool notify = true}) async {
+  /// Leaves the room but keeps the class itself: whiteboard, chat, raised hands and choices.
+  Future<void> _releaseRoom() async {
     if (_isScreenShareEnabled) unawaited(ScreenCaptureForegroundService.stop());
     _telemetry?.stop();
     _telemetry = null;
@@ -1640,15 +1755,30 @@ class LiveKitRoomService extends ChangeNotifier {
       _room = null;
       _listener = null;
       _layersHeldBack.clear();
-      _isVideoPaused = false;
-      _returningFromBackground = false;
-      _status = ClassroomConnectionStatus.disconnected;
-      _connectionDetails = null;
+      _videoHeldBack.clear();
+      _videoComingBackTimer?.cancel();
+      _videoComingBack = false;
       _isCameraEnabled = false;
       _isMicrophoneEnabled = false;
-      _isScreenShareEnabled = false;
-      _isScreenAnnotationEnabled = false;
       _speakingGranted = false;
+      // A shared screen needs the teacher's consent again, so it cannot come back by itself.
+      if (canPublish && _currentStageMode == ClassroomStageMode.screenShare) {
+        _currentStageMode = ClassroomStageMode.camera;
+      }
+      _isScreenShareEnabled = false;
+    }
+  }
+
+  /// Disconnect and release room resources
+  Future<void> disconnect({bool notify = true}) async {
+    try {
+      await _releaseRoom();
+    } finally {
+      _isVideoPaused = false;
+      _wantsCamera = _wantsMicrophone = true;
+      _status = ClassroomConnectionStatus.disconnected;
+      _connectionDetails = null;
+      _isScreenAnnotationEnabled = false;
       _deviceRecordingAnnounced = false;
       _announcingDeviceRecording = false;
       _hasClassState = false;

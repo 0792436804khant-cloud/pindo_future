@@ -291,6 +291,81 @@ class LiveKitTokenTest extends TestCase
         $this->assertEquals(1, \App\Models\CreditLedger::getStudentBalance($this->student->id));
     }
 
+    private function liveCohortSession(\App\Models\StudyCohort $cohort): ClassroomSession
+    {
+        return $this->teacher->classroomSessions()->create([
+            'title' => 'Cohort live',
+            'status' => ClassroomSession::STATUS_ACTIVE,
+            'cohort_id' => $cohort->id,
+            'max_participants' => 100,
+        ]);
+    }
+
+    private function cohort(): \App\Models\StudyCohort
+    {
+        return \App\Models\StudyCohort::create([
+            'cohort_code' => 'COH-REJOIN',
+            'teacher_id' => $this->teacher->id,
+            'name' => 'Rejoin cohort',
+            'subject' => 'Sciences',
+            'academic_level' => '3AS',
+            'max_students' => 50,
+            'monthly_price' => 3500,
+            'is_active' => true,
+        ]);
+    }
+
+    public function test_a_student_returns_to_the_class_their_last_credit_paid_for(): void
+    {
+        $cohort = $this->cohort();
+        $paid = $this->liveCohortSession($cohort);
+        $other = $this->liveCohortSession($cohort);
+        \App\Models\CreditLedger::create([
+            'student_id' => $this->student->id,
+            'type' => 'voucher_grant',
+            'credits_amount' => 1,
+            'balance_after' => 1,
+        ]);
+        $this->actingAs($this->student, 'sanctum');
+
+        $this->postJson("/api/v1/sessions/{$paid->session_id}/token")->assertOk();
+        $this->assertEquals(0, \App\Models\CreditLedger::getStudentBalance($this->student->id));
+
+        // The connection dropped: same class again, nothing more to pay.
+        $this->postJson("/api/v1/sessions/{$paid->session_id}/token")->assertOk();
+        $this->assertEquals(0, \App\Models\CreditLedger::getStudentBalance($this->student->id));
+
+        $this->postJson("/api/v1/sessions/{$other->session_id}/token")->assertStatus(403);
+    }
+
+    public function test_a_student_returns_to_the_last_session_of_their_quota_only(): void
+    {
+        $cohort = $this->cohort();
+        $last = $this->liveCohortSession($cohort);
+        $next = $this->liveCohortSession($cohort);
+        \App\Models\CohortMember::create([
+            'cohort_id' => $cohort->id,
+            'student_id' => $this->student->id,
+            'status' => 'active',
+            'live_access' => true,
+            'sessions_quota' => 8,
+            'sessions_attended' => 7,
+            'joined_at' => now(),
+        ]);
+        $this->actingAs($this->student, 'sanctum');
+
+        $this->postJson("/api/v1/sessions/{$last->session_id}/token")->assertOk();
+        $this->postJson("/api/v1/sessions/{$last->session_id}/attendance/join")->assertOk();
+        $this->postJson("/api/v1/sessions/{$last->session_id}/token")->assertOk();
+
+        // The next session is beyond the quota, even if the attendance endpoint is called first.
+        $this->postJson("/api/v1/sessions/{$next->session_id}/token")->assertStatus(403);
+        $this->postJson("/api/v1/sessions/{$next->session_id}/attendance/join");
+        $this->postJson("/api/v1/sessions/{$next->session_id}/token")
+            ->assertStatus(403)
+            ->assertJsonPath('requires_renewal', true);
+    }
+
     public function test_token_response_never_lets_an_app_start_a_4k_or_1080p_camera(): void
     {
         $response = $this->withHeader('Authorization', 'Bearer ' . $this->teacherToken)

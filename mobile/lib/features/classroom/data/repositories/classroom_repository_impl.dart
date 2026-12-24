@@ -30,7 +30,7 @@ class ClassroomRepositoryImpl implements ClassroomRepository {
     } on NetworkException catch (e) {
       throw NetworkFailure(e.message);
     } on ServerException catch (e) {
-      throw ServerFailure(e.message);
+      throw ServerFailure(e.message, e.statusCode);
     } catch (e) {
       throw ServerFailure('Failed to obtain classroom streaming token: $e');
     }
