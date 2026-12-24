@@ -61,6 +61,8 @@ class ClassroomSession extends Model
             'scheduled_at' => 'datetime',
             'started_at' => 'datetime',
             'ended_at' => 'datetime',
+            'media_seats' => 'integer',
+            'media_assigned_at' => 'datetime',
         ];
     }
 
@@ -74,6 +76,14 @@ class ClassroomSession extends Model
         static::creating(function (ClassroomSession $session) {
             if (empty($session->session_id)) {
                 $session->session_id = self::generateUniqueSessionId();
+            }
+        });
+
+        // A class that is over, or put back to its date, gives its places on the media server back.
+        static::updating(function (ClassroomSession $session) {
+            if ($session->isDirty('status')
+                && $session->status !== self::STATUS_ACTIVE) {
+                $session->media_seats = 0;
             }
         });
 
@@ -186,6 +196,12 @@ class ClassroomSession extends Model
     public function teacher(): BelongsTo
     {
         return $this->belongsTo(User::class, 'user_id');
+    }
+
+    /** The LiveKit server the class runs on; none is the default server of the environment. */
+    public function mediaServer(): BelongsTo
+    {
+        return $this->belongsTo(MediaServer::class);
     }
 
     /** Students the teacher let speak in this session (speaking mode). */

@@ -8,6 +8,7 @@ use App\Models\ClassroomSession;
 use App\Models\Role;
 use App\Services\Streaming\LiveKitTokenService;
 use App\Services\Streaming\LiveQualityService;
+use App\Services\Streaming\MediaServerAllocator;
 use App\Services\Streaming\ServerRecordingService;
 use App\Services\Streaming\SpeakingModeService;
 use Illuminate\Http\JsonResponse;
@@ -22,6 +23,7 @@ class SessionTokenController extends Controller
         protected LiveQualityService $quality,
         protected ServerRecordingService $serverRecording,
         protected SpeakingModeService $speaking,
+        protected MediaServerAllocator $mediaServers,
     ) {}
 
     /**
@@ -242,6 +244,9 @@ class SessionTokenController extends Controller
             });
         }
 
+        // The first to open the class gives it a media server; everyone after gets the same one.
+        $this->mediaServers->assign($session);
+
         if ($isHost) {
             // Publisher + Room Admin Token for Host Teacher
             $tokenData = $this->tokenService->createTeacherToken($session, $user);
@@ -350,7 +355,8 @@ class SessionTokenController extends Controller
         }
 
         try {
-            $claims = $this->tokenService->validateToken($token);
+            $session = ClassroomSession::bySessionId($sessionId)->first();
+            $claims = ($session ? $this->tokenService->forSession($session) : $this->tokenService)->validateToken($token);
 
             $roomClaim = $claims['video']['room'] ?? null;
             if ($roomClaim !== $sessionId) {

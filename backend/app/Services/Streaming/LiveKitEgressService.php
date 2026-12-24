@@ -2,6 +2,7 @@
 
 namespace App\Services\Streaming;
 
+use App\Models\ClassroomSession;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 
@@ -15,6 +16,12 @@ class LiveKitEgressService
         private readonly LiveKitTokenService $tokens,
         private readonly LiveKitRoomService $rooms,
     ) {}
+
+    /** The recorder of the server the class runs on. */
+    public function forSession(ClassroomSession $session): self
+    {
+        return new self($this->tokens->forSession($session), $this->rooms->forSession($session));
+    }
 
     public function isConfigured(): bool
     {

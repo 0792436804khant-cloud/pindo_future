@@ -12,6 +12,7 @@ use App\Models\CohortMember;
 use App\Models\CourseLesson;
 use App\Services\CacheManagerService;
 use App\Services\CohortSessionSyncService;
+use App\Services\Streaming\MediaServerAllocator;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -113,7 +114,7 @@ class SessionController extends Controller
     /**
      * Transition session to active (live).
      */
-    public function start(Request $request, string $sessionId): JsonResponse
+    public function start(Request $request, string $sessionId, MediaServerAllocator $mediaServers): JsonResponse
     {
         $session = $this->findOwnedSession($request->user(), $sessionId);
 
@@ -154,6 +155,7 @@ class SessionController extends Controller
         }
 
         $session->start();
+        $mediaServers->assign($session);
         $session->invalidateRelatedCaches();
 
         // Dispatch asynchronous broadcast job to background queue workers

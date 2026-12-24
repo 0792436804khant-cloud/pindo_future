@@ -281,7 +281,7 @@ class SpeakingModeService
     private function studentsInRoom(ClassroomSession $session): array
     {
         try {
-            $participants = $this->rooms->listParticipants($session->session_id);
+            $participants = $this->rooms->forSession($session)->listParticipants($session->session_id);
         } catch (StreamingNotConfiguredException $e) {
             throw $e;
         } catch (Throwable $e) {
@@ -304,7 +304,7 @@ class SpeakingModeService
     private function push(ClassroomSession $session, int $studentId, bool $canSpeak): void
     {
         try {
-            $this->rooms->updateParticipantPermission(
+            $this->rooms->forSession($session)->updateParticipantPermission(
                 $session->session_id,
                 self::STUDENT_PREFIX . $studentId,
                 $canSpeak,
