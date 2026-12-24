@@ -7,7 +7,16 @@ abstract class Failure {
 }
 
 class ServerFailure extends Failure {
-  const ServerFailure([super.message = 'A server error occurred. Please try again later.']);
+  /// HTTP status of the answer, when there was one.
+  final int? statusCode;
+
+  const ServerFailure([super.message = 'A server error occurred. Please try again later.', this.statusCode]);
+
+  /// The server understood and said no; asking again will not change its mind.
+  bool get isRefusal {
+    final code = statusCode ?? 0;
+    return code >= 400 && code < 500 && code != 408 && code != 429;
+  }
 }
 
 class NetworkFailure extends Failure {

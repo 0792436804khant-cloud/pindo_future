@@ -25,6 +25,7 @@ import '../widgets/speaking_panel.dart';
 import '../widgets/student_speaking_widgets.dart';
 import '../widgets/recording_save_methods_modal.dart';
 import '../widgets/video_track_card.dart';
+import '../widgets/weak_network_widgets.dart';
 import '../widgets/whiteboard/recording_overlay_painter.dart';
 import '../widgets/draggable_stage_thumbnail.dart';
 import '../widgets/screen_share_unavailable_dialog.dart';
@@ -905,7 +906,7 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
     final controller = widget.controller;
 
     return PopScope(
-      canPop: !(controller.canPublish && controller.isConnected && _recorder.isRecording),
+      canPop: !(controller.canPublish && _recorder.isRecording),
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) {
           _confirmLeave();
@@ -942,6 +943,8 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
                       onTap: _isFullScreen ? _onStageTapped : null,
                       child: controller.isLoading
                           ? _buildConnectingView(controller)
+                          : controller.isRejoining
+                          ? RejoiningView(isTeacher: controller.canPublish, onLeave: _confirmLeave)
                           : controller.state == ClassroomUiState.error
                               ? _buildErrorView(controller)
                               : controller.isConnectedOrReconnecting
@@ -2019,6 +2022,15 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
       );
     }
 
+    // On the voice alone, the whiteboard still works; any other stage would be an empty picture.
+    if (controller.isVoiceOnly && stageMode != ClassroomStageMode.whiteboard) {
+      stageContent = VoiceOnlyStage(
+        automatic: controller.isDownlinkReduced,
+        onResumeVideo: controller.resumeVideo,
+        borderRadius: _isFullScreen ? BorderRadius.zero : BorderRadius.circular(14),
+      );
+    }
+
     final stagePadding = _isFullScreen
         ? EdgeInsets.zero
         : EdgeInsets.only(
@@ -2038,6 +2050,19 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
             child: Stack(
               children: [
                 Positioned.fill(child: stageContent),
+
+                if (controller.isVoiceOnly
+                    ? stageMode == ClassroomStageMode.whiteboard
+                    : controller.isDownlinkReduced)
+                  Positioned(
+                    // Under the badge that the student's whiteboard shows in this corner.
+                    top: stageMode == ClassroomStageMode.whiteboard ? 50 : 10,
+                    left: 10,
+                    child: WeakNetworkChip(
+                      voiceOnly: controller.isVoiceOnly,
+                      onResumeVideo: controller.resumeVideo,
+                    ),
+                  ),
 
                 // Dedicated visible Zoom / Fit-to-Edges Corner Button directly on Stage
                 if (!_isFullScreen || _showChromeInFullscreen)

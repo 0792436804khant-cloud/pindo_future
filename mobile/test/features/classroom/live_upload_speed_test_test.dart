@@ -37,6 +37,6 @@ void main() {
     final result = await serviceWith((_) async => http.Response('', 503)).measureUpload();
     expect(result.probeFailed, isTrue);
     expect(result.warningMessage, isNull);
-    expect(result.recommendedPresetName, 'highHd');
+    expect(result.recommendedPresetName, 'balanced');
   });
 }

@@ -46,10 +46,11 @@ class UploadSpeedTestResult {
     );
   }
 
-  /// Nothing could be measured: start normally, the quality adapts by itself during the class.
+  /// Nothing could be measured, which rarely happens on a good line: start in the middle. The
+  /// screen stays at 1080p and the teacher can still choose the high quality.
   const UploadSpeedTestResult.unavailable()
       : measuredUploadMbps = null,
-        recommendedPresetName = 'highHd',
+        recommendedPresetName = 'balanced',
         warningMessage = null,
         probeFailed = true;
 }

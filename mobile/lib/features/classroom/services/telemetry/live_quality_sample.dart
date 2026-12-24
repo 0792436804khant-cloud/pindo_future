@@ -46,14 +46,27 @@ class LiveQualitySample {
 
   /// What holds the published video back: `cpu`, `bandwidth`, `none`, or null when unknown.
   final String? videoLimit;
+
+  /// The voice breaks up or the teacher's picture freezes on this device.
+  final bool struggling;
   final Map<String, dynamic> metrics;
 
   const LiveQualitySample({
     this.networkType,
     this.quality = 'unknown',
     this.videoLimit,
+    this.struggling = false,
     required this.metrics,
   });
+
+  /// Whether what this device receives is unpleasant to follow. A muted microphone also makes the
+  /// device "invent" silence, so a voice that sends almost nothing is not judged; a shared screen
+  /// is still most of the time, so only the camera's freezes count.
+  static bool isStruggling(Iterable<IncomingTrackStats> incoming) => incoming.any((track) => switch (track.source) {
+        'microphone' => (track.kbps ?? 0) > 8 && ((track.concealedPct ?? 0) > 8 || (track.lossPct ?? 0) > 12),
+        'camera' => (track.freezeMs ?? 0) > 1500,
+        _ => false,
+      });
 
   /// The server accepts this many tracks per direction.
   static const int _maxTracks = 8;
@@ -67,15 +80,17 @@ class LiveQualitySample {
     ];
     final outgoing = [for (final stats in published) stats.toJson()];
     final limits = {for (final stats in published) stats.limit};
-    final incoming = [
+    final received = [
       for (final track in room.incoming.take(_maxTracks))
-        if (parser.parseIncoming(track.source, track.stats, at: at) case final stats?) stats.toJson(),
+        if (parser.parseIncoming(track.source, track.stats, at: at) case final stats?) stats,
     ];
+    final incoming = [for (final stats in received) stats.toJson()];
 
     return LiveQualitySample(
       networkType: send?.networkType ?? receive?.networkType,
       quality: room.quality,
       videoLimit: const ['cpu', 'bandwidth', 'none'].where(limits.contains).firstOrNull,
+      struggling: isStruggling(received),
       metrics: {
         if (room.serverHost case final host? when host.isNotEmpty) 'server_host': host,
         'quality': room.quality,
