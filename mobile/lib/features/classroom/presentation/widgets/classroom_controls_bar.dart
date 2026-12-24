@@ -18,6 +18,9 @@ class ClassroomControlsBar extends StatelessWidget {
   final VoidCallback onToggleMic;
   final VoidCallback onToggleCamera;
   final VoidCallback? onSwitchCamera;
+
+  /// Computers: opens the list of cameras and microphones.
+  final VoidCallback? onOpenDevices;
   final VoidCallback? onToggleScreenShare;
   final VoidCallback? onToggleWhiteboard;
   final VoidCallback? onToggleScreenAnnotation;
@@ -56,6 +59,7 @@ class ClassroomControlsBar extends StatelessWidget {
     required this.onToggleMic,
     required this.onToggleCamera,
     this.onSwitchCamera,
+    this.onOpenDevices,
     this.onToggleScreenShare,
     this.onToggleWhiteboard,
     this.onToggleScreenAnnotation,
@@ -147,6 +151,17 @@ class ClassroomControlsBar extends StatelessWidget {
                     inactiveColor: const Color(0xFF334155),
                     tooltip: 'تبديل الكاميرا (أمامية / خلفية)',
                     onPressed: onSwitchCamera!,
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                if (onOpenDevices != null) ...[
+                  _buildCircularButton(
+                    icon: Icons.settings_input_component_rounded,
+                    isActive: false,
+                    activeColor: const Color(0xFF00E5FF),
+                    inactiveColor: const Color(0xFF334155),
+                    tooltip: 'الأجهزة: اختيار الكاميرا والمايك',
+                    onPressed: onOpenDevices!,
                   ),
                   const SizedBox(width: 8),
                 ],

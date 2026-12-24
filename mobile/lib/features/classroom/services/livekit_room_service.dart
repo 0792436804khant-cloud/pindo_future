@@ -12,6 +12,7 @@ import '../domain/participant_roles.dart';
 import '../../../core/network/api_client.dart';
 import '../../auth/data/datasources/auth_local_datasource.dart';
 import 'adaptive_publishing.dart';
+import 'capture_devices.dart';
 import 'rejoin_policy.dart';
 import 'codec_capability_helper.dart';
 import 'live_upload_speed_test.dart';
@@ -394,13 +395,62 @@ class LiveKitRoomService extends ChangeNotifier {
     final p = preset ?? _qualityPreset;
     return CameraCaptureOptions(
       cameraPosition: _cameraPosition,
+      deviceId: captureDevices.idFor(CaptureKind.camera),
       params: p.cameraParameters,
       maxFrameRate: (p.cameraParameters.encoding?.maxFramerate ?? 30).toDouble(),
     );
   }
 
+  /// Computers have several cameras and microphones to choose from. Phones pick the headset by
+  /// themselves and have their own button for the front and back cameras.
+  static bool get canChooseDevices => kIsWeb && browserCanCaptureScreen();
+
+  late final CaptureDevices captureDevices = CaptureDevices(
+    enumerate: () => Hardware.instance.enumerateDevices(),
+    changes: () => Hardware.instance.onDeviceChange.stream,
+    open: _openCaptureDevice,
+    openedId: _openedDeviceId,
+  );
+
+  LocalTrack? _localTrack(TrackSource source) {
+    final track = _room?.localParticipant?.getTrackPublicationBySource(source)?.track;
+    return track is LocalTrack ? track : null;
+  }
+
+  static TrackSource _sourceOf(CaptureKind kind) =>
+      kind == CaptureKind.camera ? TrackSource.camera : TrackSource.microphone;
+
+  String? _openedDeviceId(CaptureKind kind) {
+    final track = _localTrack(_sourceOf(kind));
+    if (track == null || track.muted) return null;
+    try {
+      return track.mediaStreamTrack.getSettings()['deviceId'] as String?;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Uses the device chosen in [captureDevices]. Never turns on what the teacher turned off.
+  Future<void> _openCaptureDevice(CaptureKind kind) async {
+    final local = _room?.localParticipant;
+    if (local == null || !canPublish) return;
+    final isCamera = kind == CaptureKind.camera;
+    final track = _localTrack(_sourceOf(kind));
+    final options = isCamera ? _buildCameraOptions() : _buildAudioOptions();
+    if (track != null) {
+      // Switched off: only remembered, for when it is switched on again.
+      track.muted ? track.currentOptions = options : await track.restartTrack(options);
+    } else if (isCamera && _wantsCamera) {
+      await local.setCameraEnabled(true, cameraCaptureOptions: _buildCameraOptions());
+    } else if (!isCamera && _wantsMicrophone) {
+      await local.setMicrophoneEnabled(true, audioCaptureOptions: _buildAudioOptions());
+    }
+    notifyListeners(); // The recording follows the new track.
+  }
+
   AudioCaptureOptions _buildAudioOptions() {
     return AudioCaptureOptions(
+      deviceId: captureDevices.idFor(CaptureKind.microphone),
       echoCancellation: true,
       noiseSuppression: _isNoiseFilterStrict,
       autoGainControl: _isAutoGainEnabled,
@@ -509,6 +559,15 @@ class LiveKitRoomService extends ChangeNotifier {
       // 1. Request Hardware Permissions if user has Publisher permissions
       if (details.canPublish && !kIsWeb) {
         await _requestMediaPermissions();
+      }
+
+      final chooseDevices = details.canPublish && canChooseDevices;
+      if (chooseDevices) {
+        try {
+          await captureDevices.prepare().timeout(const Duration(seconds: 3));
+        } catch (e) {
+          debugPrint('Saved camera and microphone skipped: $e');
+        }
       }
 
       // Route remote audio cleanly to loudspeaker on mobile devices
@@ -622,6 +681,7 @@ class LiveKitRoomService extends ChangeNotifier {
           _isCameraEnabled = true;
         } catch (e) {
           debugPrint('Primary camera init failed, retrying safe 540p fallback: $e');
+          captureDevices.useDefault(CaptureKind.camera);
           try {
             await _room!.localParticipant?.setCameraEnabled(
               true,
@@ -646,11 +706,22 @@ class LiveKitRoomService extends ChangeNotifier {
           _isMicrophoneEnabled = true;
         } catch (e) {
           debugPrint('Warning: Microphone could not be initialized automatically: $e');
+          if (captureDevices.idFor(CaptureKind.microphone) != null) {
+            // The chosen one is busy or broken: any other microphone is better than silence.
+            captureDevices.useDefault(CaptureKind.microphone);
+            try {
+              await _room!.localParticipant?.setMicrophoneEnabled(true, audioCaptureOptions: _buildAudioOptions());
+              _isMicrophoneEnabled = true;
+            } catch (e) {
+              debugPrint('Warning: Default microphone failed too: $e');
+            }
+          }
         }
       }
 
       if (_lostWhileConnecting) throw StateError('The connection was lost while entering the class.');
       _startTelemetry(details, resuming: resuming);
+      if (chooseDevices) unawaited(captureDevices.started());
       // A grant re-applied by the server before we listened would otherwise be missed.
       final local = _room!.localParticipant;
       if (local != null) applyLocalPermissions(local.permissions);
@@ -1745,6 +1816,7 @@ class LiveKitRoomService extends ChangeNotifier {
     if (_isScreenShareEnabled) unawaited(ScreenCaptureForegroundService.stop());
     _telemetry?.stop();
     _telemetry = null;
+    captureDevices.stop();
     try {
       await _listener?.dispose();
       await _room?.disconnect();
@@ -1799,6 +1871,7 @@ class LiveKitRoomService extends ChangeNotifier {
     disconnect(notify: false);
     unawaited(_speakingGrantChanges.close());
     whiteboard.dispose();
+    captureDevices.dispose();
     super.dispose();
   }
 }

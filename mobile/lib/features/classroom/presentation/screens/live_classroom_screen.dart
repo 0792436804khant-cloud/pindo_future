@@ -9,12 +9,14 @@ import '../../../../core/security/web_security_bridge.dart';
 import '../../../../core/update/app_update_service.dart';
 import '../../../auth/data/datasources/auth_local_datasource.dart';
 import '../../domain/entities/classroom_stage_mode.dart';
+import '../../services/capture_devices.dart';
 import '../../services/live_session_recorder.dart';
 import '../../services/livekit_room_service.dart';
 import '../../services/recording_director.dart';
 import '../../services/recording_scene.dart';
 import '../../domain/participant_roles.dart';
 import '../controllers/classroom_controller.dart';
+import '../widgets/capture_devices_dialog.dart';
 import '../widgets/classroom_chat_panel.dart';
 import '../widgets/classroom_controls_bar.dart';
 import '../widgets/classroom_stage_switcher.dart';
@@ -91,6 +93,7 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
     widget.controller.addListener(_onClassroomStateChanged);
     widget.controller.roomService.isRecordingProbe = () => _recorder.isRecording;
     _speakingGrantSub = widget.controller.speakingGrantChanges.listen(_onSpeakingGrantChanged);
+    _deviceNoticeSub = widget.controller.roomService.captureDevices.notices.listen(_onDeviceNotice);
     if (!kIsWeb) {
       // A phone in the pocket keeps the voice and stops paying for video nobody sees.
       _lifecycle = AppLifecycleListener(
@@ -310,6 +313,7 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
     _lifecycle?.dispose();
     widget.controller.removeListener(_onClassroomStateChanged);
     unawaited(_speakingGrantSub?.cancel());
+    unawaited(_deviceNoticeSub?.cancel());
     _autoRecordRetryTimer?.cancel();
     _recTicker?.cancel();
     _chromeHideTimer?.cancel();
@@ -329,6 +333,20 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
       ]);
     }
     super.dispose();
+  }
+
+  StreamSubscription<DeviceNotice>? _deviceNoticeSub;
+
+  /// A camera or microphone was unplugged or plugged in during the class.
+  void _onDeviceNotice(DeviceNotice notice) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(notice.text),
+        backgroundColor: notice.critical ? const Color(0xFFB91C1C) : const Color(0xFF334155),
+        duration: Duration(seconds: notice.critical ? 12 : 6),
+      ));
   }
 
   /// Speaking mode: the teacher opened or closed this student's microphone.
@@ -1147,7 +1165,16 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
                               ? controller.toggleMicrophone
                               : () => _setStudentMicrophone(!controller.isMicrophoneEnabled),
                           onToggleCamera: controller.toggleCamera,
-                          onSwitchCamera: controller.canPublish ? controller.switchCamera : null,
+                          onSwitchCamera: controller.canPublish && !LiveKitRoomService.canChooseDevices
+                              ? controller.switchCamera
+                              : null,
+                          onOpenDevices: controller.canPublish && LiveKitRoomService.canChooseDevices
+                              ? () => showDialog(
+                                    context: context,
+                                    builder: (_) =>
+                                        CaptureDevicesDialog(devices: controller.roomService.captureDevices),
+                                  )
+                              : null,
                           onToggleScreenShare: controller.canPublish
                               ? () => _handleToggleScreenShare(controller)
                               : null,
