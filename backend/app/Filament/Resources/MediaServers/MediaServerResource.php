@@ -8,8 +8,10 @@ use App\Filament\Concerns\RunsAdminActions;
 use App\Models\MediaServer;
 use App\Services\Admin\MediaServerAdminService;
 use App\Services\Streaming\MediaServerAllocator;
+use App\Services\Streaming\MediaServerStats;
 use BackedEnum;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
@@ -19,6 +21,7 @@ use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Illuminate\Support\HtmlString;
 use UnitEnum;
 
 /** Our LiveKit servers. Classes are spread over them by the system; nobody chooses. */
@@ -73,6 +76,8 @@ class MediaServerResource extends Resource
 
     public static function table(Table $table): Table
     {
+        $month = app(MediaServerStats::class)->perServer(30);
+
         return $table
             ->defaultSort('id')
             ->poll('15s')
@@ -91,31 +96,78 @@ class MediaServerResource extends Resource
                         MediaServer::STATUS_FAILING => 'warning',
                         MediaServer::STATUS_DOWN => 'danger',
                         default => 'gray',
-                    }),
-                TextColumn::make('reserved')->label('الأماكن المحجوزة')
-                    ->getStateUsing(fn (MediaServer $r) => (app(MediaServerAllocator::class)->load()[$r->id] ?? 0) . ' من ' . $r->capacity),
+                    })
+                    ->description(fn (MediaServer $r) => $r->checked_at ? 'فُحص ' . $r->checked_at->diffForHumans() : null),
+                TextColumn::make('reserved')->label('الرصيد')->html()
+                    ->getStateUsing(fn (MediaServer $r) => self::meter($r, app(MediaServerAllocator::class)->load()[$r->id] ?? 0)),
+                TextColumn::make('running_sessions_count')->counts('runningSessions')->label('حصص جارية'),
                 TextColumn::make('participants_count')->label('متصلون الآن'),
-                TextColumn::make('checked_at')->label('آخر فحص')->since()->placeholder('—'),
+                TextColumn::make('month')->label('آخر 30 يوماً')
+                    ->getStateUsing(fn (MediaServer $r) => ($month[$r->id]['classes'] ?? 0) . ' حصة، الذروة ' . ($month[$r->id]['peak_seats'] ?? 0))
+                    ->description(fn (MediaServer $r) => ($down = $month[$r->id]['down_minutes'] ?? 0) > 0 ? "توقف {$down} دقيقة" : 'بلا توقف'),
             ])
             ->recordActions([
-                Action::make('test')->label('فحص الآن')->icon(Heroicon::OutlinedSignal)->color('info')
-                    ->action(fn (MediaServer $record) => RunsAdminActions::run(
-                        fn () => app(MediaServerAdminService::class)->test($record), 'الخادم يعمل.')),
-                Action::make('toggle')
-                    ->label(fn (MediaServer $r) => $r->is_enabled ? 'إيقاف' : 'تفعيل')
-                    ->icon(fn (MediaServer $r) => $r->is_enabled ? Heroicon::OutlinedPauseCircle : Heroicon::OutlinedPlayCircle)
-                    ->color(fn (MediaServer $r) => $r->is_enabled ? 'warning' : 'success')
-                    ->requiresConfirmation()
-                    ->modalDescription(fn (MediaServer $r) => $r->is_enabled
-                        ? 'لن يستقبل حصصاً جديدة. الحصص الجارية عليه تكمل عادياً.'
-                        : 'سيستقبل الحصص الجديدة من جديد.')
-                    ->action(fn (MediaServer $record) => RunsAdminActions::run(
-                        fn () => app(MediaServerAdminService::class)->setEnabled($record, ! $record->is_enabled, AdminGate::user()), 'تم الحفظ.')),
-                EditAction::make(),
+                ActionGroup::make([
+                    Action::make('test')->label('فحص الآن')->icon(Heroicon::OutlinedSignal)->color('info')
+                        ->action(fn (MediaServer $record) => RunsAdminActions::run(
+                            fn () => app(MediaServerAdminService::class)->test($record), 'الخادم يعمل.')),
+                    Action::make('toggle')
+                        ->label(fn (MediaServer $r) => $r->is_enabled ? 'إيقاف' : 'تفعيل')
+                        ->icon(fn (MediaServer $r) => $r->is_enabled ? Heroicon::OutlinedPauseCircle : Heroicon::OutlinedPlayCircle)
+                        ->color(fn (MediaServer $r) => $r->is_enabled ? 'warning' : 'success')
+                        ->requiresConfirmation()
+                        ->modalDescription(fn (MediaServer $r) => $r->is_enabled
+                            ? 'لن يستقبل حصصاً جديدة. الحصص الجارية عليه تكمل عادياً.'
+                            : 'سيستقبل الحصص الجديدة من جديد.')
+                        ->action(fn (MediaServer $record) => RunsAdminActions::run(
+                            fn () => app(MediaServerAdminService::class)->setEnabled($record, ! $record->is_enabled, AdminGate::user()), 'تم الحفظ.')),
+                    EditAction::make(),
+                ]),
             ])
             ->emptyStateHeading('لا يوجد خادم خاص بعد')
             ->emptyStateDescription('الحصص تعمل على الخادم الحالي. عندما تضيف خوادمك، يوزّع النظام الحصص عليها وحده.')
             ->emptyStateIcon(Heroicon::OutlinedServerStack);
+    }
+
+    /** Filament colour of a filling level: the accent, then a warning at the alert level, then danger. */
+    public static function levelColor(int $percent): string
+    {
+        return match (true) {
+            $percent >= 100 => 'danger',
+            $percent >= app(MediaServerStats::class)->nearFullPercent() => 'warning',
+            default => 'primary',
+        };
+    }
+
+    /** Places taken as a bar, always with its numbers. */
+    private static function meter(MediaServer $server, int $reserved): HtmlString
+    {
+        $capacity = $server->capacity;
+        $percent = MediaServerStats::percent($reserved, $capacity);
+        $color = 'var(--' . self::levelColor($percent) . '-500)';
+        $width = min(100, $percent);
+        // The free places of a stopped or paused server are of no use to anyone.
+        $left = $server->status() === MediaServer::STATUS_WORKING ? 'باقي ' . max(0, $capacity - $reserved) : 'لا يستقبل حصصاً';
+
+        return new HtmlString(<<<HTML
+            <div style="min-width:11rem">
+                <div style="display:flex;justify-content:space-between;gap:.75rem;font-size:.8rem;margin-bottom:.3rem">
+                    <span><b>{$reserved}</b> من {$capacity}</span><span>{$left}</span>
+                </div>
+                <div role="img" aria-label="{$percent}%" style="height:8px;border-radius:4px;overflow:hidden;background:color-mix(in srgb, {$color} 20%, transparent)">
+                    <div style="height:100%;width:{$width}%;border-radius:4px;background:{$color}"></div>
+                </div>
+            </div>
+            HTML);
+    }
+
+    public static function getWidgets(): array
+    {
+        return [
+            Widgets\MediaServerBalance::class,
+            Widgets\RunningClasses::class,
+            Widgets\MediaServerHistoryChart::class,
+        ];
     }
 
     public static function getPages(): array

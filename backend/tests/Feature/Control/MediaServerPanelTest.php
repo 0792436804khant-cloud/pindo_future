@@ -45,7 +45,7 @@ class MediaServerPanelTest extends TestCase
         $this->assertSame(MediaServer::STATUS_WORKING, $server->status());
         $this->assertNotNull($server->checked_at);
         $this->assertStringNotContainsString(self::SECRET, AdminAuditLog::where('action', 'media_server.created')->sole()->toJson());
-        Livewire::test(ListMediaServers::class)->assertCanSeeTableRecords([$server])->assertSee('0 من 130');
+        Livewire::test(ListMediaServers::class)->assertCanSeeTableRecords([$server])->assertSeeHtml('<b>0</b> من 130');
     }
 
     public function test_wrong_values_are_refused(): void

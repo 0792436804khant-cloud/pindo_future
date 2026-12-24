@@ -26,6 +26,7 @@ class PlatformSettings
         'live.not_started_grace_minutes' => [10, 'تنبيه «حصة لم تبدأ» بعد (دقائق)', 'minutes'],
         'live.low_attendance_percent' => [40, 'تنبيه «حضور ضعيف» تحت نسبة (%)', 'percent'],
         'live.low_attendance_after_minutes' => [10, 'فحص الحضور بعد بداية الحصة بـ (دقائق)', 'minutes'],
+        'live.servers_near_full_percent' => [80, 'تنبيه «خوادم البث قاربت الامتلاء» عند (%)', 'percent'],
         'live.quality_telemetry' => [0, 'قياس جودة البث عند جميع المشاركين', 'switch'],
         'live.device_recording' => [0, 'تسجيل الحصص على جهاز الأستاذ بدل خادم البث (احتياطي)', 'switch'],
         'security.session_idle_minutes' => [30, 'الخروج التلقائي من لوحة التحكم بعد (دقائق)', 'minutes'],

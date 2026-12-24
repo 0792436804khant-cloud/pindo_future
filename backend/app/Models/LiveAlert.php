@@ -16,6 +16,10 @@ class LiveAlert extends Model
 
     public const SERVER_DOWN = 'server_down';
     public const SERVERS_FULL = 'servers_full';
+    public const SERVERS_NEAR_FULL = 'servers_near_full';
+
+    /** A problem that lasts is not shown again right after someone closed its alert. */
+    private const QUIET_MINUTES = 60;
 
     public const LABELS = [
         self::NOT_STARTED => 'حصة لم تبدأ',
@@ -25,6 +29,7 @@ class LiveAlert extends Model
         self::SHARED_ACCOUNT => 'حساب مشبوه (مشاركة حساب)',
         self::SERVER_DOWN => 'خادم بث متوقف',
         self::SERVERS_FULL => 'خوادم البث ممتلئة',
+        self::SERVERS_NEAR_FULL => 'خوادم البث قاربت الامتلاء',
     ];
 
     protected $guarded = ['id'];
@@ -49,7 +54,8 @@ class LiveAlert extends Model
             'resolved_by' => null,
         ];
         $alert = self::createOrFirst(['dedupe_key' => $dedupe], $values);
-        if (! $alert->wasRecentlyCreated && $alert->resolved_at !== null) {
+        $closedByHand = $alert->resolved_by !== null && $alert->resolved_at?->gt(now()->subMinutes(self::QUIET_MINUTES));
+        if (! $alert->wasRecentlyCreated && $alert->resolved_at !== null && ! $closedByHand) {
             $alert->update($values);
         }
 

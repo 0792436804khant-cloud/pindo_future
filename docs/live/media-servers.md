@@ -42,3 +42,15 @@ people who enter during that time are sent to another server than those already 
 4. Press "فحص الآن". A server that does not answer is kept but gets no class.
 
 Pausing a server lets its running classes finish and sends no new one: use it before maintenance.
+
+## Balance and alerts
+
+`pindo:scan-live-alerts` (every minute) checks the servers, frees the places of finished classes,
+keeps the day's highest numbers (`media_server_daily_stats`, Algerian days) and warns:
+
+- `servers_near_full`: the places held reach the level set in `/control/settings` (80% by default),
+  counted on all the servers that take classes. One full server is normal: they are filled one by one.
+- `server_down`: a server stopped answering.
+- `servers_full`: a class was opened that no server had room for.
+
+An alert closed by hand stays closed for an hour even if the problem lasts.
