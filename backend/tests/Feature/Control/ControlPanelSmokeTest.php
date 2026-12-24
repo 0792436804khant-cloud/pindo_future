@@ -114,7 +114,7 @@ class ControlPanelSmokeTest extends TestCase
         $this->actingAs($finance)->get('/control/payouts')->assertOk();
         $this->actingAs($finance)->get('/control/receipts')->assertOk();
         $this->actingAs($finance)->get('/control-exports/orders')->assertOk();
-        foreach (['/control/staff', '/control/roles', '/control/settings', '/control/live-ops', '/control/teachers', '/control/audit-log'] as $url) {
+        foreach (['/control/staff', '/control/roles', '/control/settings', '/control/media-servers', '/control/live-ops', '/control/teachers', '/control/audit-log'] as $url) {
             $this->assertSame(403, $this->actingAs($finance)->get($url)->status(), $url);
         }
         $this->actingAs($finance)->get('/control-exports/audit')->assertForbidden();
@@ -138,7 +138,7 @@ class ControlPanelSmokeTest extends TestCase
             '/control/payouts', '/control/payouts/' . $this->payout->id,
             '/control/recordings', '/control/materials', '/control/exam-papers', '/control/exam-papers/create',
             '/control/reports', '/control/audit-log', '/control/staff', '/control/staff/create',
-            '/control/roles', '/control/roles/create', '/control/live-ops', '/control/map', '/control/analytics',
+            '/control/roles', '/control/roles/create', '/control/live-ops', '/control/media-servers', '/control/media-servers/create', '/control/map', '/control/analytics',
             '/control/broadcast', '/control/settings', '/control/profile',
             '/control/live-ops/monitor?session=' . $this->session->id,
         ];
