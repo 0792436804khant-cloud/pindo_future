@@ -25,6 +25,18 @@ class SessionTokenController extends Controller
     ) {}
 
     /**
+     * The last session of a subscription is counted when the student enters it. Coming back to that
+     * same session after a network cut is allowed; a session beyond the quota never is.
+     */
+    private function isBackInLastQuotaSession(ClassroomSession $session, \App\Models\User $student, \App\Models\CohortMember $member): bool
+    {
+        return (int) $member->sessions_attended <= (int) ($member->sessions_quota ?? 8)
+            && \App\Models\ClassroomAttendance::where('session_id', $session->session_id)
+                ->where('user_id', $student->id)
+                ->exists();
+    }
+
+    /**
      * Generate secure LiveKit SFU access token for a classroom session.
      */
     public function generate(GenerateTokenRequest $request, string $sessionId): JsonResponse
@@ -129,7 +141,14 @@ class SessionTokenController extends Controller
 
             $creditBalance = \App\Models\CreditLedger::getStudentBalance($user->id);
 
-            if (! $isCohortMember && $creditBalance <= 0) {
+            // A student whose connection dropped comes back to a class they already paid for: their
+            // last credit was spent on this very session, so it must not lock them out of it.
+            $hasCredit = $creditBalance > 0 || \App\Models\CreditLedger::where('student_id', $user->id)
+                ->where('classroom_session_id', $session->id)
+                ->where('type', 'usage')
+                ->exists();
+
+            if (! $isCohortMember && ! $hasCredit) {
                 return response()->json([
                     'status' => 'error',
                     'message' => 'Active cohort enrollment or session credit required to join this live cohort session.',
@@ -139,7 +158,7 @@ class SessionTokenController extends Controller
             }
 
             if ($isCohortMember) {
-                if ($activeMember->ends_at && $activeMember->ends_at->isPast() && $creditBalance <= 0) {
+                if ($activeMember->ends_at && $activeMember->ends_at->isPast() && ! $hasCredit) {
                     return response()->json([
                         'status' => 'error',
                         'message' => 'انتهت صلاحية اشتراكك في هذا الفوج. يرجى تجديد الاشتراك للمشاركة في الحصص المباشرة.',
@@ -149,7 +168,7 @@ class SessionTokenController extends Controller
                 }
 
                 $sessionCategory = $session->session_category ?? ClassroomSession::CATEGORY_REGULAR;
-                if ($sessionCategory === ClassroomSession::CATEGORY_REGULAR && ! $activeMember->live_access && $creditBalance <= 0) {
+                if ($sessionCategory === ClassroomSession::CATEGORY_REGULAR && ! $activeMember->live_access && ! $hasCredit) {
                     return response()->json([
                         'status' => 'error',
                         'message' => 'باقتك الحالية تشمل المكتبة الرقمية فقط ولا تتضمن البث المباشر.',
@@ -161,7 +180,8 @@ class SessionTokenController extends Controller
                 if ($sessionCategory === ClassroomSession::CATEGORY_REGULAR
                     && ($activeMember->sessions_quota ?? 8) > 0
                     && ($activeMember->sessions_attended ?? 0) >= ($activeMember->sessions_quota ?? 8)
-                    && $creditBalance <= 0
+                    && ! $hasCredit
+                    && ! $this->isBackInLastQuotaSession($session, $user, $activeMember)
                 ) {
                     return response()->json([
                         'status' => 'error',
@@ -173,7 +193,7 @@ class SessionTokenController extends Controller
                     ], 403);
                 }
 
-                if ($sessionCategory === ClassroomSession::CATEGORY_EXTRA_PAID && ($session->extra_price_dzd ?? 0) > 0 && $creditBalance <= 0) {
+                if ($sessionCategory === ClassroomSession::CATEGORY_EXTRA_PAID && ($session->extra_price_dzd ?? 0) > 0 && ! $hasCredit) {
                     return response()->json([
                         'status' => 'error',
                         'message' => "هذه حصة إضافية مدفوعة ({$session->extra_price_dzd} دج). يرجى تأكيد دفعها أو استخدام رصيد الحصص للدخول.",
