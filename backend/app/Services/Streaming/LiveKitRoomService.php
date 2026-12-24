@@ -2,6 +2,8 @@
 
 namespace App\Services\Streaming;
 
+use App\Models\ClassroomSession;
+use App\Models\MediaServer;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
@@ -12,7 +14,27 @@ use RuntimeException;
  */
 class LiveKitRoomService
 {
-    public function __construct(private readonly LiveKitTokenService $tokens) {}
+    public function __construct(
+        private readonly LiveKitTokenService $tokens,
+        private readonly int $timeout = 8,
+    ) {}
+
+    /** The rooms of one of our own servers; null is the default server. */
+    public function forServer(?MediaServer $server): self
+    {
+        return new self($this->tokens->forServer($server), $this->timeout);
+    }
+
+    /** The rooms of the server the class runs on. */
+    public function forSession(ClassroomSession $session): self
+    {
+        return $this->forServer($session->mediaServer);
+    }
+
+    public function withTimeout(int $seconds): self
+    {
+        return new self($this->tokens, $seconds);
+    }
 
     public function isConfigured(): bool
     {
@@ -117,7 +139,7 @@ class LiveKitRoomService
         /** @var Response $response */
         $response = Http::withToken($jwt)
             ->acceptJson()
-            ->timeout(8)
+            ->timeout($this->timeout)
             ->post($this->httpBaseUrl() . '/twirp/livekit.RoomService/' . $method, (object) $body);
 
         if ($response->failed()) {

@@ -16,7 +16,7 @@ use Illuminate\Support\Str;
 class AuditLogger
 {
     /** Never stored in the trail, even when they change. */
-    private const REDACTED = ['password', 'remember_token', 'two_factor_secret', 'two_factor_recovery_codes'];
+    private const REDACTED = ['password', 'remember_token', 'two_factor_secret', 'two_factor_recovery_codes', 'api_secret'];
 
     public function log(
         string $action,

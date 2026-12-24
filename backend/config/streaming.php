@@ -26,6 +26,24 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Our own media servers
+    |--------------------------------------------------------------------------
+    | Servers added in the control center (/control/media-servers) share the live classes; the one
+    | above is then only used when none of them works.
+    */
+    'servers' => [
+        'check_every_seconds' => 5,
+        'check_timeout_seconds' => 3,
+        // The apps repair their own connection for about 40 seconds. Giving up on a server sooner
+        // could send half a class elsewhere while the other half comes back.
+        'down_after_failures' => 3,
+        'down_after_seconds' => 30,
+        // Places held by a class without a cohort or a course, so without a list of students.
+        'open_class_seats' => (int) env('MEDIA_OPEN_CLASS_SEATS', 30),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Server-side recording (LiveKit Egress)
     |--------------------------------------------------------------------------
     | LiveKit records the class in a hidden browser that opens our web app's recorder page

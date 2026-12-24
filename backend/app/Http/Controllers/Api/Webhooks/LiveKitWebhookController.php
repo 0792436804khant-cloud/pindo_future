@@ -11,7 +11,7 @@ use InvalidArgumentException;
 
 /**
  * POST /api/v1/webhooks/livekit — configure this URL in LiveKit Cloud (Settings → Webhooks).
- * Signed by LiveKit with our API key/secret; anything unsigned or tampered with is refused.
+ * Our own servers send theirs here too, each signed with its own key. Anything unsigned or tampered with is refused.
  */
 class LiveKitWebhookController extends Controller
 {
@@ -25,7 +25,7 @@ class LiveKitWebhookController extends Controller
             return response()->json(['status' => 'error', 'message' => 'invalid signature'], 401);
         }
 
-        $liveOps->recordEvent($event);
+        $liveOps->recordEvent($event, $liveOps->webhookApiKey($request->header('Authorization')));
 
         return response()->json(['status' => 'ok']);
     }

@@ -3,6 +3,7 @@
 namespace App\Services\Streaming;
 
 use App\Models\ClassroomSession;
+use App\Models\MediaServer;
 use App\Models\User;
 use InvalidArgumentException;
 
@@ -30,6 +31,36 @@ class LiveKitTokenService
         return $this->serverUrl;
     }
 
+    public function getApiKey(): string
+    {
+        return $this->apiKey;
+    }
+
+    /** The same service signing for one of our own servers; null is the default server. */
+    public function forServer(?MediaServer $server): self
+    {
+        return $server
+            ? new self($server->api_key, $server->api_secret, $server->url, $this->tokenTtl)
+            : $this;
+    }
+
+    /** Signs for the server the class runs on. */
+    public function forSession(ClassroomSession $session): self
+    {
+        return $this->forServer($session->mediaServer);
+    }
+
+    /** Signs for the server a webhook says it comes from. Its signature must still be checked. */
+    public function forWebhook(string $token): self
+    {
+        $claims = json_decode($this->base64UrlDecode(explode('.', $token)[1] ?? ''), true);
+        $apiKey = is_array($claims) ? (string) ($claims['iss'] ?? '') : '';
+
+        return $this->forServer($apiKey !== '' && $apiKey !== $this->apiKey
+            ? MediaServer::where('api_key', $apiKey)->first()
+            : null);
+    }
+
     /**
      * Create token for a Teacher / Host (Publisher + Room Admin grants).
      */
@@ -52,7 +83,8 @@ class LiveKitTokenService
             'session_id' => $session->session_id,
         ];
 
-        $token = $this->generateJwt(
+        $server = $this->forSession($session);
+        $token = $server->generateJwt(
             identity: "teacher_{$teacher->id}",
             name: $teacher->name,
             grants: $grants,
@@ -61,7 +93,7 @@ class LiveKitTokenService
 
         return [
             'token' => $token,
-            'server_url' => $this->serverUrl,
+            'server_url' => $server->serverUrl,
             'room' => $session->session_id,
             'identity' => "teacher_{$teacher->id}",
             'role' => 'teacher',
@@ -99,7 +131,8 @@ class LiveKitTokenService
             'watermark' => $watermark,
         ];
 
-        $token = $this->generateJwt(
+        $server = $this->forSession($session);
+        $token = $server->generateJwt(
             identity: "student_{$student->id}",
             name: $student->name,
             grants: $grants,
@@ -108,7 +141,7 @@ class LiveKitTokenService
 
         return [
             'token' => $token,
-            'server_url' => $this->serverUrl,
+            'server_url' => $server->serverUrl,
             'room' => $session->session_id,
             'identity' => "student_{$student->id}",
             'role' => 'student',
@@ -145,7 +178,8 @@ class LiveKitTokenService
             'session_id' => $session->session_id,
         ];
 
-        $token = $this->generateJwt(
+        $server = $this->forSession($session);
+        $token = $server->generateJwt(
             identity: $identity,
             name: $name,
             grants: $grants,
@@ -154,7 +188,7 @@ class LiveKitTokenService
 
         return [
             'token' => $token,
-            'server_url' => $this->serverUrl,
+            'server_url' => $server->serverUrl,
             'room' => $session->session_id,
             'identity' => $identity,
             'role' => $role,
@@ -170,7 +204,7 @@ class LiveKitTokenService
      */
     public function createRecorderToken(ClassroomSession $session, string $identity): string
     {
-        return $this->generateJwt(
+        return $this->forSession($session)->generateJwt(
             identity: $identity,
             name: 'تسجيل الحصة',
             grants: [

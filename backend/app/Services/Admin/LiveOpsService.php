@@ -50,7 +50,7 @@ class LiveOpsService
         if ($token === '') {
             throw new InvalidArgumentException('Missing webhook signature.');
         }
-        $claims = $this->tokens->validateToken($token);
+        $claims = $this->tokens->forWebhook($token)->validateToken($token);
         $expected = base64_encode(hash('sha256', $body, true));
         if (! isset($claims['sha256']) || ! hash_equals($expected, (string) $claims['sha256'])) {
             throw new InvalidArgumentException('Webhook body checksum mismatch.');
@@ -63,8 +63,19 @@ class LiveOpsService
         return $event;
     }
 
-    /** Stores one webhook event and updates the session it belongs to. Idempotent on retries. */
-    public function recordEvent(array $event): ?LiveEvent
+    /** The API key of the server that signed a webhook already checked by verifyWebhook(). */
+    public function webhookApiKey(?string $authorization): string
+    {
+        return $this->tokens->forWebhook(trim((string) preg_replace('/^Bearer\s+/i', '', (string) $authorization)))->getApiKey();
+    }
+
+    /**
+     * Stores one webhook event and updates the session it belongs to. Idempotent on retries.
+     *
+     * @param  string|null  $apiKey  The server that sent it. A server the class has left still tells
+     *                               who left it, but no longer says how the class is going.
+     */
+    public function recordEvent(array $event, ?string $apiKey = null): ?LiveEvent
     {
         $eventId = $event['id'] ?? null;
         if ($eventId && LiveEvent::where('event_id', $eventId)->exists()) {
@@ -74,6 +85,10 @@ class LiveOpsService
         $roomName = (string) ($event['room']['name'] ?? $event['egressInfo']['roomName'] ?? '');
         $session = $roomName !== '' ? ClassroomSession::where('session_id', $roomName)->first() : null;
         $participant = $event['participant'] ?? [];
+        $fromItsServer = ! $session || $apiKey === null || $apiKey === $this->tokens->forSession($session)->getApiKey();
+        if (! $fromItsServer && $event['event'] === 'room_finished') {
+            return null; // The room the class left is closed; the class goes on elsewhere.
+        }
         $occurredAt = isset($event['createdAt']) && is_numeric($event['createdAt'])
             ? Carbon::createFromTimestamp((int) $event['createdAt'])
             : now();
@@ -93,7 +108,9 @@ class LiveOpsService
         }
 
         if ($session) {
-            $this->applyToSession($session, (string) $event['event'], $event, $occurredAt);
+            if ($fromItsServer) {
+                $this->applyToSession($session, (string) $event['event'], $event, $occurredAt);
+            }
             match ($event['event']) {
                 'participant_joined', 'participant_left' => $this->attendance->refresh($session, (string) ($participant['identity'] ?? '')),
                 'room_finished' => $this->attendance->closeAll($session),
@@ -116,7 +133,8 @@ class LiveOpsService
                 break;
 
             case 'room_finished':
-                $session->forceFill(['live_participants_count' => 0])->save();
+                // The places are free again; a class that comes back takes them on the same server.
+                $session->forceFill(['live_participants_count' => 0, 'media_seats' => 0])->save();
                 $this->speaking->closeForEndedSession($session);
                 break;
 
@@ -219,7 +237,7 @@ class LiveOpsService
         // A class that ended no longer needs its open alerts.
         LiveAlert::open()
             ->whereHas('classroomSession', fn ($q) => $q->whereIn('status', [ClassroomSession::STATUS_ENDED, ClassroomSession::STATUS_CANCELLED]))
-            ->whereIn('type', [LiveAlert::NOT_STARTED, LiveAlert::TEACHER_DROPPED, LiveAlert::LOW_ATTENDANCE])
+            ->whereIn('type', [LiveAlert::NOT_STARTED, LiveAlert::TEACHER_DROPPED, LiveAlert::LOW_ATTENDANCE, LiveAlert::SERVERS_FULL])
             ->update(['resolved_at' => $now]);
 
         return $raised;
@@ -272,12 +290,13 @@ class LiveOpsService
 
         $remote = true;
         try {
-            if ($this->rooms->isConfigured()) {
-                $this->rooms->sendData($session->session_id, self::ADMIN_MESSAGE_TOPIC, [
+            $rooms = $this->rooms->forSession($session);
+            if ($rooms->isConfigured()) {
+                $rooms->sendData($session->session_id, self::ADMIN_MESSAGE_TOPIC, [
                     'text' => 'أنهت إدارة المنصة هذه الحصة.',
                     'severity' => 'critical',
                 ]);
-                $this->rooms->deleteRoom($session->session_id);
+                $rooms->deleteRoom($session->session_id);
             }
         } catch (Throwable $e) {
             $remote = false;
@@ -293,14 +312,14 @@ class LiveOpsService
     {
         $reason = TeacherReviewService::requireReason($reason);
         $this->assertIdentity($identity);
-        $this->rooms->removeParticipant($session->session_id, $identity);
+        $this->rooms->forSession($session)->removeParticipant($session->session_id, $identity);
         $this->audit->log('live.participant_removed', $session, after: ['identity' => $identity], reason: $reason, permission: 'live.kick', actor: $actor);
     }
 
     public function muteParticipant(ClassroomSession $session, string $identity, User $actor): int
     {
         $this->assertIdentity($identity);
-        $muted = $this->rooms->muteParticipantAudio($session->session_id, $identity);
+        $muted = $this->rooms->forSession($session)->muteParticipantAudio($session->session_id, $identity);
         $this->audit->log('live.participant_muted', $session, after: ['identity' => $identity, 'tracks' => $muted], permission: 'live.kick', actor: $actor);
 
         return $muted;
@@ -312,7 +331,7 @@ class LiveOpsService
         if ($text === '' || mb_strlen($text) > 300) {
             throw new AdminActionException('الرسالة يجب أن تكون بين 1 و300 حرف.');
         }
-        $this->rooms->sendData($session->session_id, self::ADMIN_MESSAGE_TOPIC, [
+        $this->rooms->forSession($session)->sendData($session->session_id, self::ADMIN_MESSAGE_TOPIC, [
             'text' => $text,
             'severity' => 'info',
             'from' => 'إدارة المنصة',
@@ -329,7 +348,8 @@ class LiveOpsService
      */
     public function monitorToken(ClassroomSession $session, User $actor): array
     {
-        $token = $this->tokens->generateJwt(
+        $server = $this->tokens->forSession($session);
+        $token = $server->generateJwt(
             identity: "monitor_{$actor->id}",
             name: 'مراقب',
             grants: [
@@ -344,17 +364,18 @@ class LiveOpsService
         );
         $this->audit->log('live.monitor_opened', $session, permission: 'live.monitor', actor: $actor);
 
-        return ['token' => $token, 'server_url' => $this->tokens->getServerUrl(), 'room' => $session->session_id];
+        return ['token' => $token, 'server_url' => $server->getServerUrl(), 'room' => $session->session_id];
     }
 
     /** @return list<array{identity: string, name: string, role: string, joined_at: ?string, tracks: int}> */
     public function participants(ClassroomSession $session): array
     {
-        if (! $this->rooms->isConfigured()) {
+        $rooms = $this->rooms->forSession($session);
+        if (! $rooms->isConfigured()) {
             return [];
         }
         try {
-            $list = $this->rooms->listParticipants($session->session_id);
+            $list = $rooms->listParticipants($session->session_id);
         } catch (Throwable $e) {
             Log::info("Live Ops: participants of {$session->session_id} unavailable: {$e->getMessage()}");
 

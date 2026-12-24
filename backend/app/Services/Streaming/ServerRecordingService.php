@@ -41,7 +41,11 @@ class ServerRecordingService
     /** Whether recordings of this class are made by LiveKit rather than the teacher's device. */
     public function recordsOnServer(ClassroomSession $session): bool
     {
-        return (bool) ($session->settings['recording_enabled'] ?? false) && $this->isAvailable();
+        // Our own servers record only when a recorder is installed on them; otherwise the teacher's
+        // device records, as when the storage is missing.
+        return (bool) ($session->settings['recording_enabled'] ?? false)
+            && ($session->mediaServer?->supports_recording ?? true)
+            && $this->isAvailable();
     }
 
     public function isAvailable(): bool
@@ -95,7 +99,7 @@ class ServerRecordingService
         }
 
         try {
-            $info = $this->egress->startRoomRecording(
+            $info = $this->egress->forSession($session)->startRoomRecording(
                 $session->session_id,
                 $this->templateUrl($session, $recording),
                 $recording->video_storage_path,
@@ -125,7 +129,7 @@ class ServerRecordingService
 
         foreach ($running as $recording) {
             try {
-                $this->egress->stop($recording->egress_id);
+                $this->egress->forSession($session)->stop($recording->egress_id);
                 $recording->update(['egress_status' => 'EGRESS_ENDING']);
             } catch (Throwable $e) {
                 // Already over (room closed): its egress_ended webhook settles the recording.
