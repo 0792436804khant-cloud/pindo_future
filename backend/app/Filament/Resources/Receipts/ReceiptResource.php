@@ -7,6 +7,8 @@ use App\Filament\Concerns\GuardsWithPermissions;
 use App\Filament\Concerns\RunsAdminActions;
 use App\Filament\Concerns\UserActions;
 use App\Models\Order;
+use App\Models\StudyCohort;
+use App\Models\User;
 use App\Services\Admin\ReceiptReviewService;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -22,6 +24,7 @@ use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
+use Filament\Tables\Grouping\Group;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use UnitEnum;
@@ -69,7 +72,8 @@ class ReceiptResource extends Resource
 
     public static function getEloquentQuery(): Builder
     {
-        return parent::getEloquentQuery()->with(['user:id,name,email,student_id,wilaya', 'cohort:id,name,teacher_id', 'cohort.teacher:id,name']);
+        return parent::getEloquentQuery()->with(['user:id,name,email,student_id,wilaya', 'cohort:id,name,teacher_id,institution_id', 'cohort.teacher:id,name,teacher_id',
+            'cohort.institution:id,name', 'course:id,title,teacher_id,institution_id', 'course.teacher:id,name,teacher_id', 'course.institution:id,name']);
     }
 
     public static function table(Table $table): Table
@@ -77,11 +81,22 @@ class ReceiptResource extends Resource
         return $table
             ->defaultSort('created_at', 'desc')
             ->poll('20s')
+            ->groups([self::teacherGroup()])
+            ->defaultGroup('teacher')
+            ->paginated([10, 25, 50, 100])
+            ->defaultPaginationPageOption(25)
             ->columns([
                 TextColumn::make('order_number')->label('الطلب')->searchable()->copyable()
                     ->description(fn (Order $r) => $r->tx_reference ? "مرجع: {$r->tx_reference}" : null),
                 TextColumn::make('user.name')->label('التلميذ')->searchable(),
-                TextColumn::make('cohort.name')->label('الفوج')->placeholder('—')->limit(30),
+                // The teacher right under the cohort: many cohorts have the same name.
+                TextColumn::make('cohort.name')->label('الفوج والأستاذ')->placeholder('—')->limit(30)
+                    ->getStateUsing(fn (Order $r) => $r->cohort?->name ?? $r->course?->title)
+                    ->tooltip(fn (Order $r) => $r->cohort?->name ?? $r->course?->title)
+                    ->description(fn (Order $r) => collect([self::teacherLabel($r->taughtBy()), $r->institution()?->name])->filter()->implode('، ') ?: null)
+                    ->searchable(query: fn (Builder $query, string $search) => $query
+                        ->orWhereHas('cohort', fn (Builder $q) => $q->whereRaw('lower(name) like ?', ['%' . mb_strtolower($search) . '%']))
+                        ->orWhereRaw(Order::TEACHER_ID_SQL . ' in (select id from users where lower(name) like ?)', ['%' . mb_strtolower($search) . '%'])),
                 TextColumn::make('amount')->label('المبلغ')->formatStateUsing(fn ($state) => AdminFormat::dzd($state))->sortable(),
                 IconColumn::make('duplicate')->label('تكرار؟')->boolean()
                     ->getStateUsing(fn (Order $r) => self::hasDuplicate($r))
@@ -94,12 +109,60 @@ class ReceiptResource extends Resource
             ])
             ->filters([
                 SelectFilter::make('status')->label('الحالة')->options(self::STATUSES)->default('pending'),
+                SelectFilter::make('teacher')->label('الأستاذ')->searchable()
+                    ->options(fn () => User::whereRaw('id in (select distinct ' . Order::TEACHER_ID_SQL . ' from orders)')
+                        ->orderBy('name')->get(['id', 'name', 'teacher_id'])
+                        ->mapWithKeys(fn (User $t) => [$t->id => self::teacherLabel($t)])->all())
+                    ->query(fn (Builder $query, array $data) => filled($data['value'] ?? null) ? $query->forTeacher((int) $data['value']) : $query),
+                SelectFilter::make('cohort_id')->label('الفوج')->searchable()
+                    // Two teachers may give their cohorts the same name.
+                    ->options(fn () => StudyCohort::whereIn('id', Order::whereNotNull('cohort_id')->select('cohort_id'))
+                        ->with('teacher:id,name,teacher_id')->orderBy('name')->get(['id', 'name', 'teacher_id'])
+                        ->mapWithKeys(fn (StudyCohort $c) => [$c->id => $c->name . ($c->teacher ? ' (' . self::teacherLabel($c->teacher) . ')' : '')])->all()),
             ])
             ->recordActions([
                 ViewAction::make()->label('مراجعة'),
                 self::approveAction(),
                 self::rejectAction(),
             ]);
+    }
+
+    /** The teacher's name, with their number when another teacher has the same name. */
+    private static function teacherLabel(?User $teacher): ?string
+    {
+        if (! $teacher) {
+            return null;
+        }
+        $shared = once(fn () => User::where('role', 'teacher')->groupBy('name')->havingRaw('count(*) > 1')->pluck('name')->flip());
+
+        return $shared->has($teacher->name) ? $teacher->name . ' · ' . ($teacher->teacher_id ?: "#{$teacher->id}") : $teacher->name;
+    }
+
+    /** One block per teacher, by account and not by name, with what still waits for a decision. */
+    private static function teacherGroup(): Group
+    {
+        $waiting = null;
+
+        return Group::make('teacher')
+            ->label('الأستاذ')
+            ->titlePrefixedWithLabel(false)
+            ->collapsible()
+            ->getKeyFromRecordUsing(fn (Order $record) => (string) ($record->taughtBy()?->id ?? 0))
+            ->getTitleFromRecordUsing(fn (Order $record) => self::teacherLabel($record->taughtBy()) ?? 'بلا أستاذ')
+            ->getDescriptionFromRecordUsing(function (Order $record) use (&$waiting) {
+                $waiting ??= Order::where('status', Order::STATUS_PENDING)->whereNotNull('receipt_image_path')
+                    ->selectRaw(Order::TEACHER_ID_SQL . ' as teacher, count(*) as n, sum(amount) as total')
+                    ->groupByRaw('1')->get()->keyBy(fn ($r) => (int) $r->teacher);
+                $row = $waiting[$record->taughtBy()?->id ?? 0] ?? null;
+
+                return $row ? "بانتظار المراجعة: {$row->n} بمجموع " . AdminFormat::dzd($row->total) : 'لا شيء بانتظار المراجعة';
+            })
+            ->orderQueryUsing(fn (Builder $query, string $direction) => $query
+                ->orderByRaw('(select name from users where users.id = ' . Order::TEACHER_ID_SQL . ') ' . ($direction === 'desc' ? 'desc' : 'asc'))
+                ->orderByRaw(Order::TEACHER_ID_SQL))
+            ->scopeQueryByKeyUsing(fn (Builder $query, ?string $key) => (int) $key > 0
+                ? $query->forTeacher((int) $key)
+                : $query->whereRaw(Order::TEACHER_ID_SQL . ' is null'));
     }
 
     public static function infolist(Schema $schema): Schema
@@ -125,8 +188,13 @@ class ReceiptResource extends Resource
                             : '—'),
                     TextEntry::make('user.name')->label('التلميذ'),
                     TextEntry::make('user.student_id')->label('رقم التلميذ')->placeholder('—'),
-                    TextEntry::make('cohort.name')->label('الفوج')->placeholder('—'),
-                    TextEntry::make('cohort.teacher.name')->label('الأستاذ')->placeholder('—'),
+                    TextEntry::make('cohort_name')->label('الفوج')->placeholder('—')
+                        ->getStateUsing(fn (Order $r) => $r->cohort?->name ?? $r->course?->title),
+                    TextEntry::make('teacher')->label('الأستاذ')->placeholder('—')
+                        ->getStateUsing(fn (Order $r) => $r->taughtBy()?->name),
+                    TextEntry::make('institution')->label('المدرسة أو الأكاديمية')
+                        ->getStateUsing(fn (Order $r) => $r->institution()?->name)
+                        ->visible(fn (Order $r) => $r->institution() !== null),
                     TextEntry::make('payment_method')->label('طريقة الدفع'),
                     TextEntry::make('created_at')->label('تاريخ الإرسال')->dateTime('Y-m-d H:i'),
                     TextEntry::make('rejection_reason')->label('سبب الرفض')->placeholder('—'),

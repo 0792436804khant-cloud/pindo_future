@@ -30,7 +30,8 @@ final class AdminFormat
 
     public static function dzd(float|int|string|null $amount): string
     {
-        return number_format((float) $amount, 0, '.', ' ') . ' دج';
+        // A plain space splits the number in Arabic text: 2 000 was drawn as 000 2.
+        return number_format((float) $amount, 0, '.', "\u{00A0}") . ' دج';
     }
 
     public const ROLES = [
