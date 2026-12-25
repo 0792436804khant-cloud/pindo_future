@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -16,6 +17,11 @@ class Order extends Model
     public const STATUS_COMPLETED = 'completed';
     public const STATUS_FAILED = 'failed';
     public const STATUS_REFUNDED = 'refunded';
+
+    /** The teacher an order is for: the one of its cohort, or of its course. */
+    public const TEACHER_ID_SQL = 'coalesce('
+        . '(select teacher_id from study_cohorts where study_cohorts.id = orders.cohort_id), '
+        . '(select teacher_id from courses where courses.id = orders.course_id))';
 
     protected $fillable = [
         'order_number',
@@ -75,6 +81,22 @@ class Order extends Model
     public function cohort(): BelongsTo
     {
         return $this->belongsTo(StudyCohort::class, 'cohort_id');
+    }
+
+    public function taughtBy(): ?User
+    {
+        return $this->cohort?->teacher ?? $this->course?->teacher;
+    }
+
+    /** The language school or academy the cohort or course belongs to, if any. */
+    public function institution(): ?Institution
+    {
+        return $this->cohort?->institution ?? $this->course?->institution;
+    }
+
+    public function scopeForTeacher(Builder $query, int $teacherId): Builder
+    {
+        return $query->whereRaw(self::TEACHER_ID_SQL . ' = ?', [$teacherId]);
     }
 
     public function earning(): HasOne

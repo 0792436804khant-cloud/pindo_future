@@ -77,9 +77,9 @@ class ExportController extends Controller
 
         return match ($type) {
             'orders' => [
-                ['الطلب', 'رقم العملية', 'التلميذ', 'الفوج', 'المبلغ (دج)', 'الحالة', 'طريقة الدفع', 'التاريخ', 'تاريخ الدفع'],
-                Order::with(['user:id,name', 'cohort:id,name'])->whereBetween('created_at', [$from, $until])->orderBy('id')->get()
-                    ->map(fn (Order $o) => [$o->order_number, $o->tx_reference, $o->user?->name, $o->cohort?->name, (float) $o->amount, $o->status, $o->payment_method, $o->created_at?->format('Y-m-d H:i'), $o->paid_at?->format('Y-m-d H:i')])->all(),
+                ['الطلب', 'رقم العملية', 'التلميذ', 'الفوج', 'الأستاذ', 'المدرسة أو الأكاديمية', 'المبلغ (دج)', 'الحالة', 'طريقة الدفع', 'التاريخ', 'تاريخ الدفع'],
+                Order::with(['user:id,name', 'cohort.teacher:id,name', 'cohort.institution:id,name', 'course.teacher:id,name', 'course.institution:id,name'])->whereBetween('created_at', [$from, $until])->orderBy('id')->get()
+                    ->map(fn (Order $o) => [$o->order_number, $o->tx_reference, $o->user?->name, $o->cohort?->name ?? $o->course?->title, $o->taughtBy()?->name, $o->institution()?->name, (float) $o->amount, $o->status, $o->payment_method, $o->created_at?->format('Y-m-d H:i'), $o->paid_at?->format('Y-m-d H:i')])->all(),
             ],
             'payouts' => [
                 ['المرجع', 'الأستاذ', 'المبلغ (دج)', 'الطريقة', 'الحساب', 'الحالة', 'تاريخ الطلب', 'تاريخ المعالجة'],
