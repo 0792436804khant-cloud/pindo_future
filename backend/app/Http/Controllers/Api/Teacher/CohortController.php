@@ -10,6 +10,7 @@ use App\Models\StudyCohort;
 use App\Models\User;
 use App\Services\CacheManagerService;
 use App\Services\Cohorts\CohortCreationService;
+use App\Services\Cohorts\CohortInvitationService;
 use App\Support\TeachingTracks;
 use App\Services\CohortSessionSyncService;
 use App\Services\NotificationService;
@@ -63,7 +64,7 @@ class CohortController extends Controller
         $teacher = $request->user();
 
         $cohort = $teacher->cohorts()
-            ->with(['members.student', 'sessions' => fn ($q) => $q->orderByDesc('scheduled_at')])
+            ->with(['members.student:id,name,student_id,wilaya,stream', 'sessions' => fn ($q) => $q->orderByDesc('scheduled_at')])
             ->findOrFail($id);
 
         return response()->json([
@@ -159,7 +160,7 @@ class CohortController extends Controller
         $cohort = $teacher->cohorts()->findOrFail($id);
 
         $members = $cohort->members()
-            ->with('student:id,name,email,student_id,wilaya,stream')
+            ->with('student:id,name,student_id,wilaya,stream')
             ->orderByDesc('joined_at')
             ->get();
 
@@ -170,54 +171,32 @@ class CohortController extends Controller
     }
 
     /**
-     * Teacher manually adds a student to cohort.
+     * Teacher adds a student by exact e-mail or student number. A free cohort opens at once; in a
+     * paid one the student is invited, and enters after their receipt is approved.
      */
-    public function addMember(int $id, Request $request): JsonResponse
+    public function addMember(int $id, Request $request, CohortInvitationService $invitations): JsonResponse
     {
-        $teacher = $request->user();
-        $cohort = $teacher->cohorts()->findOrFail($id);
-
-        if ($cohort->isFull()) {
-            return response()->json([
-                'status' => 'error',
-                'message' => 'الفوج ممتلئ، لقد تم الوصول إلى الحد الأقصى لعدد التلاميذ',
-            ], 422);
-        }
-
+        $cohort = $request->user()->cohorts()->findOrFail($id);
         $validated = $request->validate([
-            'student_identifier' => ['required', 'string'], // can be email or student_id
+            'student_identifier' => ['required', 'string', 'max:255'],
         ]);
 
-        $identifier = trim($validated['student_identifier']);
-        $student = User::resolveStudentByIdentifier($identifier);
-
+        $student = User::findStudentByEmailOrNumber($validated['student_identifier']);
         if (! $student) {
             return response()->json([
                 'status' => 'error',
-                'message' => 'لم يتم العثور على التلميذ بالمحدد المدخل',
+                'message' => 'لم يتم العثور على تلميذ بهذا البريد أو رقم التلميذ (STU_...). تأكد من كتابته كاملاً.',
             ], 404);
         }
 
-        if ($cohort->hasStudent($student->id)) {
-            return response()->json([
-                'status' => 'error',
-                'message' => 'التلميذ مسجل بالفعل في هذا الفوج',
-            ], 422);
-        }
-
-        $membership = CohortMember::create([
-            'cohort_id' => $cohort->id,
-            'student_id' => $student->id,
-            'status' => 'active',
-            'joined_at' => now(),
-        ]);
-
-        $cohort->recalculateEnrolledCount();
+        $member = $invitations->add($cohort, $student);
 
         return response()->json([
             'status' => 'success',
-            'message' => 'تمت إضافة التلميذ إلى الفوج بنجاح',
-            'data' => $membership->load('student'),
+            'message' => $member->status === 'active'
+                ? 'تمت إضافة التلميذ إلى الفوج بنجاح'
+                : 'أرسلنا دعوة إلى التلميذ. يدخل الفوج بعد دفع الاشتراك وقبول وصله.',
+            'data' => $member->load('student:id,name,student_id'),
         ], 201);
     }
 

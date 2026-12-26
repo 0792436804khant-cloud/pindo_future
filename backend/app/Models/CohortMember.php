@@ -22,6 +22,7 @@ class CohortMember extends Model
         'live_access',
         'library_access',
         'library_access_since',
+        'library_ends_at',
         'sessions_quota',
         'sessions_attended',
         'first_session_number',
@@ -35,6 +36,7 @@ class CohortMember extends Model
         'live_access' => 'boolean',
         'library_access' => 'boolean',
         'library_access_since' => 'datetime',
+        'library_ends_at' => 'datetime',
         'sessions_quota' => 'integer',
         'sessions_attended' => 'integer',
         'first_session_number' => 'integer',
@@ -55,6 +57,19 @@ class CohortMember extends Model
                 $member->library_access_since = now();
             }
         });
+    }
+
+    public function hasEnded(): bool
+    {
+        return $this->ends_at !== null && $this->ends_at->isPast();
+    }
+
+    /** The library is part of the subscription and still paid for. */
+    public function hasLibraryNow(): bool
+    {
+        return $this->library_access !== false
+            && ! $this->hasEnded()
+            && ($this->library_ends_at === null || $this->library_ends_at->isFuture());
     }
 
     /** First day whose recordings this member may watch (null when the package has no library). */

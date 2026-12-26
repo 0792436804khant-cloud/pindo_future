@@ -204,6 +204,74 @@ class StudyCohort extends Model
         return ($rate >= 0 && $rate < 1) ? $rate : self::LIBRARY_PLATFORM_FEE_RATE;
     }
 
+    public function libraryPrice(): float
+    {
+        return $this->include_library ? (float) $this->library_price : 0.0;
+    }
+
+    /**
+     * Price of the live sessions alone; 0 when they are not sold (a teacher who sells only the
+     * library). Cohorts from before separate prices keep their price in monthly_price.
+     */
+    public function livePrice(): float
+    {
+        if ($this->live_sessions_price > 0) {
+            return (float) $this->live_sessions_price;
+        }
+        if ($this->libraryPrice() > 0 && $this->bundle_price > 0) {
+            return max(0.0, round($this->bundle_price - $this->libraryPrice(), 2));
+        }
+
+        return (float) $this->monthly_price;
+    }
+
+    public function isFree(): bool
+    {
+        return $this->resolvePackagePricing()['gross_amount'] <= 0;
+    }
+
+    /** Whether a student can take this package here. Live sessions without a price are not for sale. */
+    public function sellsPackage(string $packageType): bool
+    {
+        return match ($packageType) {
+            self::PACKAGE_LIVE_ONLY => $this->livePrice() > 0 || $this->isFree(),
+            self::PACKAGE_LIBRARY_ONLY => (bool) $this->include_library,
+            default => true,
+        };
+    }
+
+    /**
+     * The split of an amount really paid. For receipts sent before the price was frozen on the
+     * order, when the cohort's price has changed since.
+     */
+    public function pricingForAmount(string $packageType, float $amount): array
+    {
+        $pricing = $this->resolvePackagePricing($packageType);
+        if (abs($pricing['gross_amount'] - $amount) < 0.01) {
+            return $pricing;
+        }
+
+        $parts = $pricing['live_gross_amount'] + $pricing['library_gross_amount'];
+        $liveShare = $parts > 0
+            ? $pricing['live_gross_amount'] / $parts
+            : ($pricing['package_type'] === self::PACKAGE_LIBRARY_ONLY ? 0 : 1);
+        $live = round($amount * $liveShare, 2);
+        $library = round($amount - $live, 2);
+        $liveFee = round($live * self::liveFeeRate(), 2);
+        $libraryFee = round($library * self::libraryFeeRate(), 2);
+        $fee = round($liveFee + $libraryFee, 2);
+
+        return array_merge($pricing, [
+            'gross_amount' => round($amount, 2),
+            'live_gross_amount' => $live,
+            'library_gross_amount' => $library,
+            'live_platform_fee' => $liveFee,
+            'library_platform_fee' => $libraryFee,
+            'platform_fee' => $fee,
+            'teacher_net_amount' => round($amount - $fee, 2),
+        ]);
+    }
+
     /**
      * Resolve authoritative package pricing & platform/teacher split breakdown for a cohort.
      * - live_only: 15% platform fee on live price / 85% teacher
@@ -212,8 +280,8 @@ class StudyCohort extends Model
      */
     public function resolvePackagePricing(string $packageType = self::PACKAGE_FULL_BUNDLE): array
     {
-        $livePrice = (float) ($this->live_sessions_price > 0 ? $this->live_sessions_price : $this->monthly_price);
-        $libPrice = $this->include_library ? (float) $this->library_price : 0.0;
+        $livePrice = $this->livePrice();
+        $libPrice = $this->libraryPrice();
         $bundlePrice = (float) ($this->bundle_price > 0 ? $this->bundle_price : ($livePrice + $libPrice));
 
         if ($packageType === self::PACKAGE_LIVE_ONLY) {

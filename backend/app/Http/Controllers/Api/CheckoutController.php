@@ -184,7 +184,7 @@ class CheckoutController extends Controller
         $user = $request->user();
 
         $orders = Order::where('user_id', $user->id)
-            ->with(['course.teacher'])
+            ->with(['course.teacher:id,name', 'cohort.teacher:id,name'])
             ->orderBy('created_at', 'desc')
             ->get()
             ->map(function (Order $order) {
@@ -198,11 +198,18 @@ class CheckoutController extends Controller
                     'card_brand' => $order->payment_metadata['brand'] ?? 'Card',
                     'card_last4' => $order->payment_metadata['last4'] ?? '****',
                     'paid_at' => $order->paid_at?->toIso8601String() ?? $order->created_at->toIso8601String(),
+                    'payment_method' => $order->payment_method,
+                    'cohort_id' => $order->cohort_id,
+                    'package_type' => $order->cohort_id ? $order->package_type : null,
+                    'rejection_reason' => $order->rejection_reason,
+                    'submitted_at' => $order->created_at->toIso8601String(),
+                    'subscription_ends_at' => $order->subscription_ends_at?->toIso8601String(),
+                    // What was bought: a course or a cohort. Both can be deleted since.
                     'course' => [
-                        'id' => $order->course->id,
-                        'title' => $order->course->title,
-                        'category' => $order->course->category,
-                        'teacher_name' => $order->course->teacher?->name ?? 'Instructor',
+                        'id' => $order->course_id ?? $order->cohort_id ?? 0,
+                        'title' => $order->course?->title ?? $order->cohort?->name ?? 'فوج أو دورة محذوفة',
+                        'category' => $order->course?->category ?? $order->cohort?->subject ?? '',
+                        'teacher_name' => $order->taughtBy()?->name ?? 'الأستاذ',
                     ],
                 ];
             });

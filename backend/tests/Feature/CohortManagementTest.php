@@ -318,7 +318,7 @@ class CohortManagementTest extends TestCase
 
         foreach ($expectations as [$student, $package, $fee, $net, $live, $library]) {
             $orderId = $this->actingAs($student)->post("/api/v1/student/cohorts/{$cohortId}/subscribe-receipt", [
-                'receipt' => UploadedFile::fake()->image("receipt_{$student->id}.jpg"),
+                'receipt' => UploadedFile::fake()->image("receipt_{$student->id}.jpg", 10 + $student->id),
                 'payment_method' => 'BaridiMob',
                 'package_type' => $package,
             ], ['Accept' => 'application/json'])
