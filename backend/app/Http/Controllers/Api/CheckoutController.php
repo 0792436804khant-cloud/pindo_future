@@ -184,7 +184,7 @@ class CheckoutController extends Controller
         $user = $request->user();
 
         $orders = Order::where('user_id', $user->id)
-            ->with(['course.teacher:id,name', 'cohort.teacher:id,name'])
+            ->with(['course.teacher:id,name', 'cohort.teacher:id,name', 'classroomSession:id,title'])
             ->orderBy('created_at', 'desc')
             ->get()
             ->map(function (Order $order) {
@@ -201,13 +201,14 @@ class CheckoutController extends Controller
                     'payment_method' => $order->payment_method,
                     'cohort_id' => $order->cohort_id,
                     'package_type' => $order->cohort_id ? $order->package_type : null,
+                    'product_name' => $order->productLabel(),
                     'rejection_reason' => $order->rejection_reason,
                     'submitted_at' => $order->created_at->toIso8601String(),
                     'subscription_ends_at' => $order->subscription_ends_at?->toIso8601String(),
                     // What was bought: a course or a cohort. Both can be deleted since.
                     'course' => [
                         'id' => $order->course_id ?? $order->cohort_id ?? 0,
-                        'title' => $order->course?->title ?? $order->cohort?->name ?? 'فوج أو دورة محذوفة',
+                        'title' => $order->productTitle() ?? 'فوج أو دورة محذوفة',
                         'category' => $order->course?->category ?? $order->cohort?->subject ?? '',
                         'teacher_name' => $order->taughtBy()?->name ?? 'الأستاذ',
                     ],

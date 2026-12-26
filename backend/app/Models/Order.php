@@ -18,6 +18,18 @@ class Order extends Model
     public const STATUS_FAILED = 'failed';
     public const STATUS_REFUNDED = 'refunded';
 
+    /** Products that are not an offer of a cohort (those are StudyCohort::PACKAGES). */
+    public const PRODUCT_EXTRA_SESSION = 'extra_session';
+    public const PRODUCT_COURSE = 'course';
+
+    public const PRODUCT_LABELS = [
+        StudyCohort::PACKAGE_LIVE_ONLY => 'الحصص المباشرة فقط',
+        StudyCohort::PACKAGE_LIBRARY_ONLY => 'المكتبة فقط',
+        StudyCohort::PACKAGE_FULL_BUNDLE => 'الباقة الكاملة (الحصص + المكتبة)',
+        self::PRODUCT_EXTRA_SESSION => 'حصة إضافية',
+        self::PRODUCT_COURSE => 'دورة',
+    ];
+
     /** The teacher an order is for: the one of its cohort, or of its course. */
     public const TEACHER_ID_SQL = 'coalesce('
         . '(select teacher_id from study_cohorts where study_cohorts.id = orders.cohort_id), '
@@ -28,6 +40,7 @@ class Order extends Model
         'user_id',
         'course_id',
         'cohort_id',
+        'classroom_session_id',
         'package_type',
         'amount',
         'pricing_snapshot',
@@ -83,6 +96,25 @@ class Order extends Model
     public function cohort(): BelongsTo
     {
         return $this->belongsTo(StudyCohort::class, 'cohort_id');
+    }
+
+    /** The extra session this order pays for, if it is one. */
+    public function classroomSession(): BelongsTo
+    {
+        return $this->belongsTo(ClassroomSession::class);
+    }
+
+    public function productLabel(): string
+    {
+        return self::PRODUCT_LABELS[$this->package_type] ?? 'اشتراك';
+    }
+
+    /** What was bought, by name: the cohort (and the extra session in it), or the course. */
+    public function productTitle(): ?string
+    {
+        $title = $this->cohort?->name ?? $this->course?->title;
+
+        return $this->classroomSession ? "{$this->classroomSession->title}، {$title}" : $title;
     }
 
     public function taughtBy(): ?User

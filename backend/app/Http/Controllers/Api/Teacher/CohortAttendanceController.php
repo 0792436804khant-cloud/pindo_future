@@ -8,6 +8,7 @@ use App\Models\ClassroomSession;
 use App\Models\CohortAttendanceRecord;
 use App\Models\CohortAttendanceSession;
 use App\Services\CacheManagerService;
+use App\Services\Cohorts\ExtraSessionService;
 use App\Services\CohortSessionSyncService;
 use App\Services\NotificationService;
 use Carbon\Carbon;
@@ -293,6 +294,12 @@ class CohortAttendanceController extends Controller
                 ->where('cohort_id', $cohort->id)
                 ->where('status', ClassroomSession::STATUS_SCHEDULED)
                 ->first();
+            if ($linked && app(ExtraSessionService::class)->hasPayments($linked)) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'دفع تلاميذ ثمن هذه الحصة أو أرسلوا وصولاتهم، فلا يمكن حذفها. غيّر موعدها، أو اتصل بالإدارة لإرجاع المال.',
+                ], 422);
+            }
             if ($linked) {
                 // Model update (not a bulk query) so the cancellation retires old notices, then announce it.
                 $linked->update(['status' => ClassroomSession::STATUS_CANCELLED]);

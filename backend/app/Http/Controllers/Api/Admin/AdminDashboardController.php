@@ -237,12 +237,6 @@ class AdminDashboardController extends Controller
         $cohort = $order->cohort;
         $pricing = app(ReceiptReviewService::class)->pricingFor($order) ?? ['teacher_net_amount' => 0.0, 'platform_fee' => 0.0];
 
-        $packageLabels = [
-            StudyCohort::PACKAGE_LIVE_ONLY => 'باقة الحصص فقط',
-            StudyCohort::PACKAGE_LIBRARY_ONLY => 'باقة المكتبة الرقمية فقط',
-            StudyCohort::PACKAGE_FULL_BUNDLE => 'الباقة المتكاملة (الحصص + المكتبة)',
-        ];
-
         return [
             'id' => $order->id,
             'order_number' => $order->order_number,
@@ -251,11 +245,12 @@ class AdminDashboardController extends Controller
             'student_name' => $order->user?->name ?? 'تلميذ',
             'student_email' => $order->user?->email ?? '',
             'cohort_id' => $order->cohort_id,
-            'cohort_name' => $cohort?->name ?? 'فوج دراسي',
-            'teacher_name' => $cohort?->teacher?->name ?? 'أستاذ',
-            'subject' => $cohort?->subject ?? 'مادة',
+            'cohort_name' => $order->productTitle() ?? 'فوج محذوف',
+            'teacher_name' => $order->taughtBy()?->name ?? 'أستاذ',
+            'institution_name' => $order->institution()?->name,
+            'subject' => $cohort?->subject ?? $order->course?->category ?? '',
             'package_type' => $order->package_type ?? StudyCohort::PACKAGE_FULL_BUNDLE,
-            'package_name' => $packageLabels[$order->package_type ?? StudyCohort::PACKAGE_FULL_BUNDLE] ?? 'باقة الاشتراك',
+            'package_name' => $order->productLabel(),
             'price_dzd' => (float) $order->amount,
             'teacher_payout_dzd' => (float) ($pricing['teacher_net_amount'] ?? 0),
             'platform_commission_dzd' => (float) ($pricing['platform_fee'] ?? 0),

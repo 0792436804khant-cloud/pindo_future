@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\Teacher;
 
 use App\Http\Controllers\Controller;
+use App\Models\Order;
 use App\Models\TeacherEarning;
 use App\Models\TeacherPayout;
 use App\Services\TeacherPayoutService;
@@ -59,6 +60,7 @@ class TeacherEarningsController extends Controller
                     'course_id' => $e->course_id,
                     'cohort_id' => $e->cohort_id,
                     'package_type' => $e->package_type ?? 'full_bundle',
+                    'product_name' => Order::PRODUCT_LABELS[$e->package_type] ?? null,
                     'course_title' => $e->order?->cohort?->name ?? $e->course?->title ?? 'Course',
                     'student_name' => $e->order?->user?->name ?? 'Student',
                     'live_gross_amount' => (float) $e->live_gross_amount,

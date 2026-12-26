@@ -11,6 +11,7 @@ use App\Models\CreditLedger;
 use App\Models\SessionRecording;
 use App\Models\StudyCohort;
 use Carbon\Carbon;
+use App\Services\Cohorts\ExtraSessionService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -36,7 +37,7 @@ class StudentDashboardController extends Controller
                 $activeMemberships = CohortMember::where('student_id', $user->id)
                     ->active()
                     ->with([
-                        'cohort:id,teacher_id,name,subject,academic_level,stream,included_sessions_count,extra_sessions_count,extra_sessions_is_paid,extra_session_price_dzd,monthly_price,live_sessions_price,library_price,bundle_price,include_library,is_active',
+                        'cohort:id,teacher_id,name,subject,academic_level,stream,included_sessions_count,extra_sessions_count,extra_sessions_is_paid,extra_session_price_dzd,monthly_price,sells_live,live_sessions_price,sells_library,library_price,sells_bundle,bundle_price,include_library,is_active',
                         'cohort.teacher:id,name',
                     ])
                     ->get(['id', 'cohort_id', 'ends_at', 'live_access', 'library_access', 'library_access_since', 'library_ends_at', 'package_type', 'joined_at', 'created_at', 'sessions_quota', 'sessions_attended']);
@@ -74,8 +75,10 @@ class StudentDashboardController extends Controller
                     : collect();
 
                 $nextSession = $upcomingCohortSessions->first();
+                $extraPayments = app(ExtraSessionService::class)->paymentsOf($user->id, $upcomingCohortSessions
+                    ->where('session_category', ClassroomSession::CATEGORY_EXTRA_PAID)->pluck('id'));
 
-                $formatSessionPayload = function (ClassroomSession $session) use ($now, $activeMemberships, $remainingCredits): array {
+                $formatSessionPayload = function (ClassroomSession $session) use ($now, $activeMemberships, $remainingCredits, $extraPayments): array {
                     $isLive = $session->isEffectivelyLive($now);
                     $scheduledAt = $session->scheduled_at ? Carbon::parse($session->scheduled_at) : null;
                     $minutesRemaining = $scheduledAt ? $now->diffInMinutes($scheduledAt, false) : 0;
@@ -109,6 +112,10 @@ class StudentDashboardController extends Controller
                         'sessions_attended' => $cohortAttended,
                         'sessions_quota' => $cohortQuota,
                         'has_remaining_sessions' => ($cohortQuota - $cohortAttended) > 0 || $remainingCredits > 0,
+                        'session_category' => $session->session_category ?? ClassroomSession::CATEGORY_REGULAR,
+                        'extra_price_dzd' => (float) ($session->extra_price_dzd ?? 0),
+                        // null: nothing sent yet, 'pending': receipt under review, 'completed': paid.
+                        'extra_payment_status' => $extraPayments->get($session->id),
                     ];
                 };
 
@@ -163,9 +170,11 @@ class StudentDashboardController extends Controller
                             'ends_at' => $m->ends_at?->toDateString(),
                             // Today's prices, for renewing or changing the package.
                             'renewal' => $cohort->is_active ? [
-                                'live_price' => (int) round($cohort->livePrice()),
-                                'library_price' => (int) round($cohort->resolvePackagePricing(StudyCohort::PACKAGE_LIBRARY_ONLY)['gross_amount']),
-                                'bundle_price' => (int) round($cohort->resolvePackagePricing()['gross_amount']),
+                                'offers' => $cohort->offers(),
+                                // Read by app versions from before separate offers.
+                                'live_price' => (int) round((float) $cohort->live_sessions_price),
+                                'library_price' => (int) round((float) $cohort->library_price),
+                                'bundle_price' => (int) round((float) $cohort->bundle_price),
                                 'include_library' => (bool) $cohort->include_library,
                                 'included_sessions_count' => (int) ($cohort->included_sessions_count ?? 8),
                                 'extra_sessions_count' => (int) ($cohort->extra_sessions_count ?? 0),

@@ -8,6 +8,7 @@ use App\Models\CreditLedger;
 use App\Models\Enrollment;
 use App\Models\Role;
 use App\Models\User;
+use App\Services\Cohorts\ExtraSessionService;
 use App\Services\Cohorts\SessionQuotaService;
 
 /**
@@ -32,8 +33,13 @@ class SessionParticipants
                 ->where('student_id', $user->id)
                 ->where('status', 'active')
                 ->first();
+            $extraSessions = app(ExtraSessionService::class);
+            $paidExtra = $extraSessions->isPaidExtra($session);
+            if ($paidExtra && $extraSessions->hasPaid($session, $user->id)) {
+                return true;
+            }
             $regular = ($session->session_category ?? ClassroomSession::CATEGORY_REGULAR) === ClassroomSession::CATEGORY_REGULAR;
-            if ($member && ! $member->hasEnded() && ($member->live_access || ! $regular)) {
+            if ($member && ! $member->hasEnded() && ! $paidExtra && ($member->live_access || ! $regular)) {
                 return true;
             }
 

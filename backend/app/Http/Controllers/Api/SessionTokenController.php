@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Session\GenerateTokenRequest;
 use App\Models\ClassroomSession;
 use App\Models\Role;
+use App\Services\Cohorts\ExtraSessionService;
 use App\Services\Cohorts\SessionQuotaService;
 use App\Services\Streaming\LiveKitTokenService;
 use App\Services\Streaming\LiveQualityService;
@@ -26,6 +27,7 @@ class SessionTokenController extends Controller
         protected SpeakingModeService $speaking,
         protected MediaServerAllocator $mediaServers,
         protected SessionQuotaService $quota,
+        protected ExtraSessionService $extraSessions,
     ) {}
 
     /**
@@ -141,7 +143,11 @@ class SessionTokenController extends Controller
                 ->where('type', 'usage')
                 ->exists();
 
-            if (! $isCohortMember && ! $hasCredit) {
+            // A paid extra session opens for the student who paid for it, whatever their subscription.
+            $paidExtra = $this->extraSessions->isPaidExtra($session);
+            $hasPaidExtra = $paidExtra && $this->extraSessions->hasPaid($session, $user->id);
+
+            if (! $isCohortMember && ! $hasCredit && ! $hasPaidExtra) {
                 return response()->json([
                     'status' => 'error',
                     'message' => 'Active cohort enrollment or session credit required to join this live cohort session.',
@@ -151,7 +157,7 @@ class SessionTokenController extends Controller
             }
 
             if ($isCohortMember) {
-                if ($activeMember->hasEnded() && ! $hasCredit) {
+                if ($activeMember->hasEnded() && ! $hasCredit && ! $hasPaidExtra) {
                     return response()->json([
                         'status' => 'error',
                         'message' => 'انتهت صلاحية اشتراكك في هذا الفوج. يرجى تجديد الاشتراك للمشاركة في الحصص المباشرة.',
@@ -186,12 +192,13 @@ class SessionTokenController extends Controller
                     ], 403);
                 }
 
-                if ($sessionCategory === ClassroomSession::CATEGORY_EXTRA_PAID && ($session->extra_price_dzd ?? 0) > 0 && ! $hasCredit) {
+                if ($paidExtra && ! $hasPaidExtra && ! $hasCredit) {
                     return response()->json([
                         'status' => 'error',
-                        'message' => "هذه حصة إضافية مدفوعة ({$session->extra_price_dzd} دج). يرجى تأكيد دفعها أو استخدام رصيد الحصص للدخول.",
+                        'message' => "هذه حصة إضافية مدفوعة ({$session->extra_price_dzd} دج). ادفعها وأرسل الوصل، وتدخل بعد قبوله.",
                         'requires_extra_payment' => true,
                         'extra_price_dzd' => (float) $session->extra_price_dzd,
+                        'receipt_pending' => $this->extraSessions->paymentsOf($user->id, [$session->id])->isNotEmpty(),
                         'cohort_id' => $session->cohort_id,
                     ], 403);
                 }
@@ -200,12 +207,12 @@ class SessionTokenController extends Controller
             // What the subscription covers is taken from its quota; a credit pays only for a class it
             // does not cover. Both are charged after every gate passes (including "session not
             // started"), so a student who taps "join" early never pays for a class they could not enter.
-            $covered = $isCohortMember && ! $activeMember->hasEnded() && match ($session->session_category ?? ClassroomSession::CATEGORY_REGULAR) {
+            $covered = $hasPaidExtra || $isCohortMember && ! $activeMember->hasEnded() && match ($session->session_category ?? ClassroomSession::CATEGORY_REGULAR) {
                 ClassroomSession::CATEGORY_REGULAR => $activeMember->live_access
                     && (($activeMember->sessions_quota ?? 8) <= 0
                         || $activeMember->sessions_attended < ($activeMember->sessions_quota ?? 8)
                         || $this->quota->hasEntered($session, $user->id)),
-                ClassroomSession::CATEGORY_EXTRA_PAID => ($session->extra_price_dzd ?? 0) <= 0,
+                ClassroomSession::CATEGORY_EXTRA_PAID => ! $paidExtra,
                 default => true,
             };
             $usesQuota = $covered && $this->quota->appliesTo($session, $user);

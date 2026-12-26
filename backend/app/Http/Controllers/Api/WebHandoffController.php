@@ -24,6 +24,8 @@ class WebHandoffController extends Controller
 
         $intent = $request->validate([
             'cohort_id' => ['nullable', 'integer', 'exists:study_cohorts,id'],
+            'session_id' => ['nullable', 'string', 'max:100', 'exists:classroom_sessions,session_id'],
+            'course_id' => ['nullable', 'integer', 'exists:courses,id'],
             'cohort_name' => ['required', 'string', 'max:160'],
             'teacher_name' => ['required', 'string', 'max:160'],
             'subject' => ['required', 'string', 'max:160'],

@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Cohorts;
 use App\Filament\Concerns\AdminFormat;
 use App\Filament\Concerns\ContentActions;
 use App\Filament\Concerns\GuardsWithPermissions;
+use App\Models\Order;
 use App\Models\StudyCohort;
 use App\Services\Admin\StaffScopeService;
 use BackedEnum;
@@ -67,12 +68,24 @@ class CohortResource extends Resource
                 TextColumn::make('academic_level')->label('المستوى')->limit(22),
                 TextColumn::make('enrolled_count')->label('المسجلون')
                     ->formatStateUsing(fn ($state, StudyCohort $r) => $state . ' / ' . ($r->max_students ?: '∞'))->sortable(),
-                TextColumn::make('monthly_price')->label('السعر')->formatStateUsing(fn ($state) => AdminFormat::dzd($state)),
+                TextColumn::make('offers')->label('العروض')->listWithLineBreaks()
+                    ->getStateUsing(fn (StudyCohort $r) => self::offerLines($r)),
                 TextColumn::make('sessions_count')->label('الحصص')->sortable(),
                 IconColumn::make('is_active')->label('نشط')->boolean(),
             ])
             ->filters([TernaryFilter::make('is_active')->label('نشط')])
             ->recordActions([ViewAction::make(), ContentActions::togglePublished('cohorts.manage', 'is_active', 'cohort')]);
+    }
+
+    /** @return list<string> every offer this cohort sells, with its own price */
+    private static function offerLines(StudyCohort $cohort): array
+    {
+        return collect(StudyCohort::PACKAGES)
+            ->filter(fn (string $package) => $cohort->sellsPackage($package))
+            ->map(fn (string $package) => Order::PRODUCT_LABELS[$package] . ': ' . ($cohort->priceOf($package) > 0 ? AdminFormat::dzd($cohort->priceOf($package)) : 'مجاني'))
+            ->when($cohort->extra_sessions_is_paid && $cohort->extra_session_price_dzd > 0,
+                fn ($lines) => $lines->push('حصة إضافية: ' . AdminFormat::dzd($cohort->extra_session_price_dzd)))
+            ->values()->all();
     }
 
     public static function infolist(Schema $schema): Schema
@@ -87,7 +100,8 @@ class CohortResource extends Resource
                 TextEntry::make('stream')->label('الشعبة')->placeholder('—'),
                 TextEntry::make('enrolled_count')->label('المسجلون'),
                 TextEntry::make('max_students')->label('السعة')->placeholder('غير محدودة'),
-                TextEntry::make('monthly_price')->label('السعر الشهري')->formatStateUsing(fn ($state) => AdminFormat::dzd($state)),
+                TextEntry::make('offers')->label('العروض')->listWithLineBreaks()
+                    ->getStateUsing(fn (StudyCohort $r) => self::offerLines($r)),
                 TextEntry::make('is_active')->label('الحالة')->formatStateUsing(fn ($state) => $state ? 'نشط' : 'مغلق')->badge(),
             ]),
             Section::make('التلاميذ')->columnSpanFull()->collapsible()->schema([

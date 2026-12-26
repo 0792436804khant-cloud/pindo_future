@@ -11,6 +11,7 @@ use App\Models\CohortAttendanceSession;
 use App\Models\CohortMember;
 use App\Models\CourseLesson;
 use App\Services\CacheManagerService;
+use App\Services\Cohorts\ExtraSessionService;
 use App\Services\CohortSessionSyncService;
 use App\Services\Streaming\MediaServerAllocator;
 use Illuminate\Http\JsonResponse;
@@ -327,6 +328,13 @@ class SessionController extends Controller
             return response()->json([
                 'status' => 'error',
                 'message' => 'لا يمكن حذف حصة تحتوي على تسجيل محفوظ في المكتبة، يمكنك تعديل بياناتها فقط.',
+            ], 422);
+        }
+
+        if (app(ExtraSessionService::class)->hasPayments($session)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'دفع تلاميذ ثمن هذه الحصة أو أرسلوا وصولاتهم، فلا يمكن حذفها. غيّر موعدها، أو اتصل بالإدارة لإرجاع المال.',
             ], 422);
         }
 

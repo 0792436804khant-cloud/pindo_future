@@ -181,10 +181,6 @@ class TeacherDashboardController extends Controller
 
         // 9. Cohorts Summary
         $cohortsList = $cohorts->map(function ($c) {
-            $livePrice = (float) ($c->live_sessions_price > 0 ? $c->live_sessions_price : $c->monthly_price);
-            $libPrice = $c->include_library ? (float) $c->library_price : 0.0;
-            $bundlePrice = (float) ($c->bundle_price > 0 ? $c->bundle_price : ($livePrice + $libPrice));
-
             return [
                 'id' => $c->id,
                 'cohort_code' => $c->cohort_code,
@@ -197,10 +193,14 @@ class TeacherDashboardController extends Controller
                 'stream' => $c->stream,
                 'enrolled_count' => $c->enrolled_count,
                 'max_students' => $c->max_students,
-                'monthly_price' => (float) ($c->monthly_price > 0 ? $c->monthly_price : $bundlePrice),
-                'live_sessions_price' => $livePrice,
-                'library_price' => $libPrice,
-                'bundle_price' => $bundlePrice,
+                'monthly_price' => (float) $c->monthly_price,
+                'sells_live' => $c->sells_live,
+                'live_sessions_price' => (float) $c->live_sessions_price,
+                'sells_library' => $c->sells_library,
+                'library_price' => (float) $c->library_price,
+                'sells_bundle' => $c->sells_bundle,
+                'bundle_price' => (float) $c->bundle_price,
+                'offers' => $c->offers(),
                 'is_active' => $c->is_active,
                 'has_library' => (bool) $c->include_library,
                 'included_sessions_count' => (int) ($c->included_sessions_count ?? 8),
