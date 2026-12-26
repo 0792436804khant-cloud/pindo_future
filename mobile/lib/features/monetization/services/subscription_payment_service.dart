@@ -6,6 +6,7 @@ import 'package:pindo_future_mobile/core/constants/api_constants.dart';
 import 'package:pindo_future_mobile/core/network/api_client.dart';
 import 'package:pindo_future_mobile/features/auth/data/datasources/auth_local_datasource.dart';
 import '../domain/entities/subscription_payment_receipt.dart';
+import '../domain/entities/transfer_details.dart';
 
 /// Central reactive service managing subscription payment requests,
 /// receipt uploads (BaridiMob, Edahabia, CCP), and teacher verification workflows.
@@ -181,8 +182,7 @@ class SubscriptionPaymentService {
     String? packageType,
     int? livePriceDzd,
     int? libraryPriceDzd,
-    String? txReference,
-    String? notes,
+    TransferDetails? transfer,
     String? token,
     String? studentName,
     String? studentEmail,
@@ -224,12 +224,7 @@ class SubscriptionPaymentService {
       request.fields['package_type'] = packageType ?? PlatformPaymentConfig.packageFullBundle;
     }
 
-    if (txReference != null && txReference.trim().isNotEmpty) {
-      request.fields['tx_reference'] = txReference.trim();
-    }
-    if (notes != null && notes.trim().isNotEmpty) {
-      request.fields['notes'] = notes.trim();
-    }
+    if (transfer != null) request.fields.addAll(transfer.toFields());
 
     request.files.add(
       http.MultipartFile.fromBytes(

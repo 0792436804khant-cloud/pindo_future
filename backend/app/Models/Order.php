@@ -52,11 +52,22 @@ class Order extends Model
         'receipt_image_path',
         'receipt_hash',
         'tx_reference',
+        'sender_account',
+        'sender_ccp',
+        'sender_name',
+        'paid_amount',
+        'transfer_date',
+        'destination_account',
+        'review_due_at',
+        'review_alerted_at',
         'rejection_reason',
         'payment_metadata',
         'paid_at',
         'subscription_ends_at',
     ];
+
+    /** Whose bank account paid is for the reviewers only. */
+    protected $hidden = ['sender_account', 'sender_ccp', 'sender_name'];
 
     protected function casts(): array
     {
@@ -64,6 +75,10 @@ class Order extends Model
             'amount' => 'decimal:2',
             'pricing_snapshot' => 'array',
             'payment_metadata' => 'array',
+            'paid_amount' => 'decimal:2',
+            'transfer_date' => 'date',
+            'review_due_at' => 'datetime',
+            'review_alerted_at' => 'datetime',
             'paid_at' => 'datetime',
             'subscription_ends_at' => 'datetime',
         ];
@@ -126,6 +141,17 @@ class Order extends Model
     public function institution(): ?Institution
     {
         return $this->cohort?->institution ?? $this->course?->institution;
+    }
+
+    /** Receipts that still wait for a decision. */
+    public function scopeAwaitingReview(Builder $query): Builder
+    {
+        return $query->where('status', self::STATUS_PENDING)->whereNotNull('receipt_image_path');
+    }
+
+    public function isLate(): bool
+    {
+        return $this->status === self::STATUS_PENDING && $this->review_due_at?->isPast() === true;
     }
 
     public function scopeForTeacher(Builder $query, int $teacherId): Builder

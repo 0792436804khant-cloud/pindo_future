@@ -3,11 +3,14 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:pindo_future_mobile/core/config/platform_payment_config.dart';
+import 'package:pindo_future_mobile/features/monetization/domain/entities/payment_account.dart';
+import 'package:pindo_future_mobile/features/monetization/domain/entities/transfer_details.dart';
+import 'package:pindo_future_mobile/features/monetization/services/payment_account_service.dart';
 import 'package:pindo_future_mobile/features/monetization/services/subscription_payment_service.dart';
 import 'package:pindo_future_mobile/features/monetization/web_handoff/join_on_web_flow.dart';
 import 'package:pindo_future_mobile/features/monetization/web_handoff/web_handoff_service.dart';
 import 'package:pindo_future_mobile/features/monetization/web_handoff/web_subscription_intent.dart';
+import 'package:pindo_future_mobile/features/student/presentation/widgets/transfer_details_form.dart';
 import 'package:pindo_future_mobile/features/teachers/presentation/widgets/modals/live_camera_capture_modal.dart';
 
 class AlgerianPaymentSheetModal extends StatefulWidget {
@@ -151,8 +154,11 @@ class _AlgerianPaymentSheetModalState extends State<AlgerianPaymentSheetModal> {
   bool _isPdfReceipt = false;
   bool _isSubmitting = false;
 
-  final TextEditingController _txReferenceController = TextEditingController();
-  final TextEditingController _notesController = TextEditingController();
+  late final TransferDetailsController _transfer = TransferDetailsController(priceDzd: widget.priceDzd);
+  final GlobalKey _transferKey = GlobalKey();
+
+  PaymentAccount? _account;
+  bool _accountFailed = false;
 
   static const Color _brightCyan = Color(0xFF00E5FF);
   static const Color _electricPurple = Color(0xFF7C4DFF);
@@ -160,16 +166,33 @@ class _AlgerianPaymentSheetModalState extends State<AlgerianPaymentSheetModal> {
   static const Color _baridiMobGold = Color(0xFFF59E0B);
   static const Color _edahabiaGold = Color(0xFFEAB308);
 
-  static const String _baridiMobRip = PlatformPaymentConfig.formattedRip;
-  static const String _ccpNumber = PlatformPaymentConfig.ccpAccountNumber;
-  static const String _ccpKey = PlatformPaymentConfig.ccpKey;
-
   bool get _hasValidReceipt => _receiptBytes != null && _receiptBytes!.isNotEmpty;
 
   @override
+  void initState() {
+    super.initState();
+    _loadAccount();
+  }
+
+  /// Without the account from the server no number is shown: an old one could send money elsewhere.
+  Future<void> _loadAccount() async {
+    if (_accountFailed) setState(() => _accountFailed = false);
+    try {
+      final account = await PaymentAccountService.load(token: widget.studentToken);
+      if (mounted) setState(() => _account = account);
+    } catch (_) {
+      if (mounted) setState(() => _accountFailed = true);
+    }
+  }
+
+  void _selectMethod(int index) {
+    setState(() => _selectedMethodIndex = index);
+    _transfer.setAccountRequired(index != 2);
+  }
+
+  @override
   void dispose() {
-    _txReferenceController.dispose();
-    _notesController.dispose();
+    _transfer.dispose();
     super.dispose();
   }
 
@@ -185,10 +208,32 @@ class _AlgerianPaymentSheetModalState extends State<AlgerianPaymentSheetModal> {
     );
   }
 
-  void _copyRip() {
-    Clipboard.setData(const ClipboardData(text: PlatformPaymentConfig.rip));
-    _showSnack('تم نسخ رقم الحساب البريدي RIP بنجاح (${PlatformPaymentConfig.formattedRip}).');
+  void _copyRip(PaymentAccount account) {
+    Clipboard.setData(ClipboardData(text: account.rip));
+    _showSnack('تم نسخ رقم RIP: ${account.formattedRip}');
   }
+
+  /// The key does not fit: most often one wrong digit, but the student has the last word.
+  Future<bool> _confirmDoubtfulAccount() async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (ctx) => Directionality(
+          textDirection: TextDirection.rtl,
+          child: AlertDialog(
+            backgroundColor: _deepIndigo,
+            title: const Text('راجع رقم حسابك', style: TextStyle(color: Colors.white, fontSize: 16)),
+            content: Text(
+              'يبدو أن في هذا الرقم خطأ:\n\u2066${_transfer.account.text.trim()}\u2069\nقارنه بالوصل رقماً رقماً.',
+              style: const TextStyle(color: Colors.white70, fontSize: 13, height: 1.6),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('هو صحيح، أرسل')),
+              FilledButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('أصحح الرقم')),
+            ],
+          ),
+        ),
+      ) ??
+      false;
 
   void _applyPickedFile({
     required Uint8List bytes,
@@ -317,6 +362,16 @@ class _AlgerianPaymentSheetModalState extends State<AlgerianPaymentSheetModal> {
       return;
     }
 
+    final transfer = _transfer.read(platformCcp: _account?.ccpNumber, platformRip: _account?.rip);
+    if (transfer == null) {
+      final form = _transferKey.currentContext;
+      if (form != null) Scrollable.ensureVisible(form, duration: const Duration(milliseconds: 250));
+      _showSnack('أكمل معلومات التحويل المشار إليها.', isError: true);
+      return;
+    }
+    if (_transfer.accountLooksMistyped && !await _confirmDoubtfulAccount()) return;
+    if (!mounted) return;
+
     setState(() => _isSubmitting = true);
 
     final methodNames = ['BaridiMob', 'Edahabia', 'CCP'];
@@ -338,8 +393,7 @@ class _AlgerianPaymentSheetModalState extends State<AlgerianPaymentSheetModal> {
         packageType: widget.packageType,
         livePriceDzd: widget.livePriceDzd,
         libraryPriceDzd: widget.libraryPriceDzd,
-        txReference: _txReferenceController.text.trim(),
-        notes: _notesController.text.trim(),
+        transfer: transfer,
         token: widget.studentToken,
         studentName: widget.studentName,
         studentEmail: widget.studentEmail,
@@ -409,9 +463,9 @@ class _AlgerianPaymentSheetModalState extends State<AlgerianPaymentSheetModal> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                const Text(
-                  'يُفتح لك ما دفعته فور مطابقة الوصل وتأكيده من الإدارة.',
-                  style: TextStyle(color: Color(0xFF34D399), fontSize: 11.5, height: 1.4),
+                Text(
+                  _answerBy(serverData['review_due_at']),
+                  style: const TextStyle(color: Color(0xFF34D399), fontSize: 11.5, height: 1.4),
                 ),
               ],
             ),
@@ -434,6 +488,14 @@ class _AlgerianPaymentSheetModalState extends State<AlgerianPaymentSheetModal> {
       setState(() => _isSubmitting = false);
       _showSnack(e.toString().replaceFirst('Exception: ', ''), isError: true);
     }
+  }
+
+  static String _answerBy(dynamic dueAt) {
+    final due = DateTime.tryParse('$dueAt')?.toLocal();
+    const opens = 'يُفتح لك ما دفعته فور مطابقة الوصل وتأكيده من الإدارة';
+    if (due == null) return '$opens.';
+    final time = '${due.hour.toString().padLeft(2, '0')}:${due.minute.toString().padLeft(2, '0')}';
+    return '$opens، قبل \u2066${TransferDetails.formatDate(due)} $time\u2069.';
   }
 
   @override
@@ -636,22 +698,7 @@ class _AlgerianPaymentSheetModalState extends State<AlgerianPaymentSheetModal> {
 
                     if (_selectedMethodIndex != 1) ...[
                       const SizedBox(height: 14),
-                      TextField(
-                        controller: _txReferenceController,
-                        style: const TextStyle(color: Colors.white, fontSize: 13),
-                        decoration: InputDecoration(
-                          labelText: 'رقم المرجع / العملية على الوصل (اختياري)',
-                          labelStyle: const TextStyle(color: Colors.white60, fontSize: 11.5),
-                          prefixIcon: const Icon(Icons.tag, color: _brightCyan, size: 18),
-                          filled: true,
-                          fillColor: Colors.white.withValues(alpha: 0.05),
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                          enabledBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                            borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.14)),
-                          ),
-                        ),
-                      ),
+                      TransferDetailsForm(key: _transferKey, controller: _transfer, platformCcp: _account?.ccpNumber),
                     ],
 
                     const SizedBox(height: 20),
@@ -704,7 +751,7 @@ class _AlgerianPaymentSheetModalState extends State<AlgerianPaymentSheetModal> {
     final isSelected = _selectedMethodIndex == index;
     return Expanded(
       child: InkWell(
-        onTap: () => setState(() => _selectedMethodIndex = index),
+        onTap: () => _selectMethod(index),
         borderRadius: BorderRadius.circular(12),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
@@ -895,18 +942,18 @@ class _AlgerianPaymentSheetModalState extends State<AlgerianPaymentSheetModal> {
               borderRadius: BorderRadius.circular(12),
               border: Border.all(color: _baridiMobGold.withValues(alpha: 0.35)),
             ),
-            child: Column(
+            child: _withAccount((account) => Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Row(
+                Row(
                   children: [
-                    Icon(Icons.account_balance, color: _baridiMobGold, size: 14),
-                    SizedBox(width: 6),
-                    Text('الحساب المستلم: ', style: TextStyle(color: Colors.white54, fontSize: 11)),
+                    const Icon(Icons.account_balance, color: _baridiMobGold, size: 14),
+                    const SizedBox(width: 6),
+                    const Text('الحساب المستلم: ', style: TextStyle(color: Colors.white54, fontSize: 11)),
                     Expanded(
                       child: Text(
-                        PlatformPaymentConfig.accountHolderName,
-                        style: TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.bold),
+                        account.holderName,
+                        style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.bold),
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
@@ -916,17 +963,17 @@ class _AlgerianPaymentSheetModalState extends State<AlgerianPaymentSheetModal> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Expanded(
+                    Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('رقم الحساب البريدي (RIP):', style: TextStyle(color: Colors.white54, fontSize: 10.5)),
-                          SizedBox(height: 4),
+                          const Text('رقم الحساب البريدي (RIP):', style: TextStyle(color: Colors.white54, fontSize: 10.5)),
+                          const SizedBox(height: 4),
                           Directionality(
                             textDirection: TextDirection.ltr,
                             child: SelectableText(
-                              _baridiMobRip,
-                              style: TextStyle(
+                              account.formattedRip,
+                              style: const TextStyle(
                                 color: _baridiMobGold,
                                 fontSize: 13.5,
                                 fontWeight: FontWeight.bold,
@@ -940,7 +987,7 @@ class _AlgerianPaymentSheetModalState extends State<AlgerianPaymentSheetModal> {
                     ),
                     const SizedBox(width: 8),
                     ElevatedButton.icon(
-                      onPressed: _copyRip,
+                      onPressed: () => _copyRip(account),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: _baridiMobGold,
                         foregroundColor: const Color(0xFF070B14),
@@ -953,7 +1000,7 @@ class _AlgerianPaymentSheetModalState extends State<AlgerianPaymentSheetModal> {
                   ],
                 ),
               ],
-            ),
+            )),
           ),
           const SizedBox(height: 10),
           Container(
@@ -980,6 +1027,25 @@ class _AlgerianPaymentSheetModalState extends State<AlgerianPaymentSheetModal> {
           _buildReceiptUploadArea(titleLabel: 'إرفاق صورة أو ملف وصل التحويل (إجباري):'),
         ],
       ),
+    );
+  }
+
+  Widget _withAccount(Widget Function(PaymentAccount account) show) {
+    final account = _account;
+    if (account != null) return show(account);
+    if (!_accountFailed) {
+      return const Text('جارٍ جلب رقم الحساب...', style: TextStyle(color: Colors.white70, fontSize: 12));
+    }
+    return Row(
+      children: [
+        const Expanded(
+          child: Text(
+            'تعذر جلب رقم الحساب. تحقق من الإنترنت.',
+            style: TextStyle(color: Color(0xFFFCA5A5), fontSize: 12, height: 1.4),
+          ),
+        ),
+        TextButton(onPressed: _loadAccount, child: const Text('إعادة المحاولة')),
+      ],
     );
   }
 
@@ -1036,7 +1102,7 @@ class _AlgerianPaymentSheetModalState extends State<AlgerianPaymentSheetModal> {
           SizedBox(
             width: double.infinity,
             child: ElevatedButton.icon(
-              onPressed: () => setState(() => _selectedMethodIndex = 0),
+              onPressed: () => _selectMethod(0),
               style: ElevatedButton.styleFrom(
                 backgroundColor: _baridiMobGold,
                 foregroundColor: const Color(0xFF070B14),
@@ -1082,26 +1148,26 @@ class _AlgerianPaymentSheetModalState extends State<AlgerianPaymentSheetModal> {
               borderRadius: BorderRadius.circular(10),
               border: Border.all(color: _brightCyan.withValues(alpha: 0.3)),
             ),
-            child: const Column(
+            child: _withAccount((account) => Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('الحساب الجاري البريدي CCP:', style: TextStyle(color: Colors.white54, fontSize: 11)),
-                SizedBox(height: 4),
+                const Text('الحساب الجاري البريدي CCP:', style: TextStyle(color: Colors.white54, fontSize: 11)),
+                const SizedBox(height: 4),
                 Row(
                   children: [
                     Directionality(
                       textDirection: TextDirection.ltr,
                       child: SelectableText(
-                        '$_ccpNumber  Clé $_ccpKey',
-                        style: TextStyle(color: _brightCyan, fontSize: 14, fontWeight: FontWeight.bold, fontFamily: 'monospace'),
+                        '${account.ccpNumber}  Clé ${account.ccpKey}',
+                        style: const TextStyle(color: _brightCyan, fontSize: 14, fontWeight: FontWeight.bold, fontFamily: 'monospace'),
                       ),
                     ),
                   ],
                 ),
-                SizedBox(height: 6),
-                Text('باسم: ${PlatformPaymentConfig.accountHolderName}', style: TextStyle(color: Colors.white70, fontSize: 11)),
+                const SizedBox(height: 6),
+                Text('باسم: ${account.holderName}', style: const TextStyle(color: Colors.white70, fontSize: 11)),
               ],
-            ),
+            )),
           ),
           const SizedBox(height: 14),
           _buildReceiptUploadArea(titleLabel: 'إرفاق صورة أو ملف وصل الحوالة البريدية (إجباري):'),

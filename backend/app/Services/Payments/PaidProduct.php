@@ -23,6 +23,7 @@ class PaidProduct
         /** Columns that identify the product on the order; two pending receipts for the same are refused. */
         public readonly array $target,
         public readonly ?StudyCohort $cohort = null,
+        public readonly ?ClassroomSession $session = null,
     ) {}
 
     /** @param float|null $shownPrice the price the student saw on the payment screen */
@@ -63,6 +64,7 @@ class PaidProduct
             $session->cohort->teacher_id,
             ['cohort_id' => $session->cohort_id, 'classroom_session_id' => $session->id],
             $session->cohort,
+            $session,
         );
     }
 

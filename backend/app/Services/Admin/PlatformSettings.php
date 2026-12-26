@@ -15,13 +15,16 @@ class PlatformSettings
 {
     private const CACHE_KEY = 'platform_settings:all';
 
-    /** key => [default, Arabic label, type] */
+    /** key => [default, Arabic label, type]. The 'account' ones are changed through PlatformAccount only. */
     public const DEFINITIONS = [
         'commission.live_rate' => [0.15, 'عمولة المنصة على الحصص المباشرة', 'rate'],
         'commission.library_rate' => [0.10, 'عمولة المنصة على المكتبة', 'rate'],
         'commission.course_rate' => [0.20, 'عمولة المنصة على الدورات المباشرة', 'rate'],
         'payouts.dual_approval_threshold' => [50000, 'مبلغ السحب الذي يحتاج موافقة شخصين (دج)', 'amount'],
         'payments.review_eta_hours' => [24, 'مدة مراجعة وصل الدفع التي تُعلَن للتلميذ (ساعات)', 'hours'],
+        'payments.account_rip' => ['00799999004147536876', 'رقم RIP', 'account'],
+        'payments.account_ccp_key' => ['76', 'مفتاح CCP', 'account'],
+        'payments.account_holder' => ['منصة بيندو فيوتشر للتعليم (Pindo Future)', 'باسم', 'account'],
         'recordings.retention_months' => [0, 'مدة بقاء تسجيلات الحصص (أشهر، 0 = لا تُحذف أبدًا)', 'months'],
         'live.not_started_grace_minutes' => [10, 'تنبيه «حصة لم تبدأ» بعد (دقائق)', 'minutes'],
         'live.low_attendance_percent' => [40, 'تنبيه «حضور ضعيف» تحت نسبة (%)', 'percent'],

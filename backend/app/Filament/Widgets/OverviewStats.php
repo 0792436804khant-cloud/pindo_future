@@ -11,6 +11,7 @@ use App\Models\Order;
 use App\Models\TeacherEarning;
 use App\Models\TeacherPayout;
 use App\Models\User;
+use App\Services\Payments\ReceiptQueue;
 use Filament\Support\Icons\Heroicon;
 use Filament\Widgets\StatsOverviewWidget;
 use Filament\Widgets\StatsOverviewWidget\Stat;
@@ -53,10 +54,10 @@ class OverviewStats extends StatsOverviewWidget
                 ->url(url('/control/teachers'));
         }
         if ($can('receipts.view')) {
-            $receipts = Order::where('status', Order::STATUS_PENDING)->whereNotNull('receipt_image_path')->count();
+            ['waiting' => $receipts, 'late' => $late] = app(ReceiptQueue::class)->counts();
             $stats[] = Stat::make('وصولات بانتظار المراجعة', $receipts)
-                ->description('BaridiMob / CCP')
-                ->color($receipts > 0 ? 'warning' : 'gray')
+                ->description($late > 0 ? "تجاوزت مهلتها: {$late}" : 'BaridiMob / CCP')
+                ->color($late > 0 ? 'danger' : ($receipts > 0 ? 'warning' : 'gray'))
                 ->icon(Heroicon::OutlinedReceiptPercent)
                 ->url(url('/control/receipts'));
         }
