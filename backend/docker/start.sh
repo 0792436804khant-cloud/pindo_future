@@ -97,6 +97,8 @@ done) &
     php artisan pindo:expire-old-recordings || true
     # Live class measurements are kept 30 days.
     php artisan live:prune-quality-samples >/dev/null || true
+    # Sign-in tokens past their 180 days are refused already; remove their rows.
+    php artisan sanctum:prune-expired --hours=24 >/dev/null || true
     sleep 3000
 done) &
 
