@@ -152,6 +152,7 @@ void main() {
       final liveAndLibrary = PlatformPaymentConfig.calculateCommission(
         totalPriceDzd: 3800,
         packageName: 'باقة الحصص والمكتبة الرقمية',
+        libraryPriceDzd: 1300,
       );
       expect(liveAndLibrary.grossPriceDzd, equals(3800));
       expect(liveAndLibrary.platformCommissionDzd, equals(505));

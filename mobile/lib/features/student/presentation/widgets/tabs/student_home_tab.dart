@@ -1,3 +1,4 @@
+import 'package:pindo_future_mobile/features/student/presentation/widgets/pay_extra_session_button.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../../../core/widgets/dark_filter_chip.dart';
@@ -1072,7 +1073,7 @@ class _StudentHomeTabState extends State<StudentHomeTab> {
       durationMinutes: session.durationMinutes,
     );
     final bool isLive = session.isLive && windowState == BroadcastWindowState.open;
-    final bool hasQuota = session.hasRemainingSessions;
+    final bool hasQuota = session.isCovered;
     final bool canJoinNow = isLive && hasQuota;
     final String formattedSchedule = SessionWindowHelper.formatArabicSchedule(session.scheduledAt);
 
@@ -1189,7 +1190,10 @@ class _StudentHomeTabState extends State<StudentHomeTab> {
           ),
           const SizedBox(height: 18),
 
-          ElevatedButton(
+          if (session.isPaidExtra && !session.isCovered)
+            PayExtraSessionButton(session: session, student: widget.dashboardData.student)
+          else
+            ElevatedButton(
             onPressed: canJoinNow ? () => widget.onJoinLiveClassroom(session.sessionId) : null,
             style: ElevatedButton.styleFrom(
               backgroundColor: canJoinNow ? const Color(0xFFEF4444) : Colors.white.withValues(alpha: 0.08),

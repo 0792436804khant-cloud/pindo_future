@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import '../../../../../core/config/platform_payment_config.dart';
 import '../../../../../core/constants/algerian_education_constants.dart';
+import '../../../../cohorts/presentation/widgets/cohort_offers_editor.dart';
 import '../../../../institutions/domain/institution_entities.dart';
 
 class CreateCohortModal extends StatefulWidget {
@@ -41,9 +41,7 @@ class _CreateCohortModalState extends State<CreateCohortModal> {
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
   final _descriptionController = TextEditingController();
-  final _livePriceController = TextEditingController(text: '2500');
-  final _libraryPriceController = TextEditingController(text: '1500');
-  final _bundlePriceController = TextEditingController(text: '3500');
+  final _offers = CohortOffersController();
   final _maxStudentsController = TextEditingController(text: '50');
   final _includedSessionsController = TextEditingController(text: '8');
   final _extraSessionsController = TextEditingController(text: '0');
@@ -56,7 +54,6 @@ class _CreateCohortModalState extends State<CreateCohortModal> {
   late String _selectedLevel;
   late String _selectedStream;
   late String _selectedSubject;
-  bool _includeLibrary = true;
   bool _extraSessionsIsPaid = false;
   bool _isOpenRegistration = true;
   bool _isSubmitting = false;
@@ -84,13 +81,6 @@ class _CreateCohortModalState extends State<CreateCohortModal> {
     _subjects = _buildSubjectOptions(_selectedLevel, stream: _selectedStream);
     _selectedSubject = _subjects.first;
 
-    _livePriceController.addListener(_refreshPricingPreview);
-    _libraryPriceController.addListener(_refreshPricingPreview);
-    _bundlePriceController.addListener(_refreshPricingPreview);
-  }
-
-  void _refreshPricingPreview() {
-    if (mounted) setState(() {});
   }
 
   List<String> _buildSubjectOptions(String level, {String? stream}) {
@@ -139,9 +129,7 @@ class _CreateCohortModalState extends State<CreateCohortModal> {
     _nameController.dispose();
     _levelLabelController.dispose();
     _descriptionController.dispose();
-    _livePriceController.dispose();
-    _libraryPriceController.dispose();
-    _bundlePriceController.dispose();
+    _offers.dispose();
     _maxStudentsController.dispose();
     _includedSessionsController.dispose();
     _extraSessionsController.dispose();
@@ -150,13 +138,8 @@ class _CreateCohortModalState extends State<CreateCohortModal> {
   }
 
   Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (!_formKey.currentState!.validate() || _offers.error != null) return;
 
-    final livePrice = double.tryParse(_livePriceController.text.trim()) ?? 2500.0;
-    final libPrice = _includeLibrary ? (double.tryParse(_libraryPriceController.text.trim()) ?? 1500.0) : 0.0;
-    final bundlePrice = _includeLibrary
-        ? (double.tryParse(_bundlePriceController.text.trim()) ?? (livePrice + libPrice))
-        : livePrice;
     final includedSessions = (int.tryParse(_includedSessionsController.text.trim()) ?? 8).clamp(1, 100);
     final extraSessions = (int.tryParse(_extraSessionsController.text.trim()) ?? 0).clamp(0, 50);
     final extraPrice = _extraSessionsIsPaid
@@ -178,12 +161,8 @@ class _CreateCohortModalState extends State<CreateCohortModal> {
         catalog: _catalog,
       ),
       'description': _descriptionController.text.trim(),
-      'monthly_price': bundlePrice,
-      'live_sessions_price': livePrice,
-      'library_price': libPrice,
-      'bundle_price': bundlePrice,
+      ..._offers.toPayload(),
       'max_students': int.tryParse(_maxStudentsController.text) ?? 50,
-      'include_library': _includeLibrary,
       'included_sessions_count': includedSessions,
       'extra_sessions_count': extraSessions,
       'extra_sessions_is_paid': _extraSessionsIsPaid,
@@ -220,27 +199,6 @@ class _CreateCohortModalState extends State<CreateCohortModal> {
 
   @override
   Widget build(BuildContext context) {
-    final liveInt = int.tryParse(_livePriceController.text.trim()) ?? 0;
-    final libInt = _includeLibrary ? (int.tryParse(_libraryPriceController.text.trim()) ?? 0) : 0;
-    final bundleInt = _includeLibrary ? (int.tryParse(_bundlePriceController.text.trim()) ?? (liveInt + libInt)) : liveInt;
-    final liveNet = PlatformPaymentConfig.calculateCommission(
-      totalPriceDzd: liveInt,
-      packageName: 'live_only',
-      packageType: PlatformPaymentConfig.packageLiveOnly,
-    ).teacherPayoutDzd;
-    final libNet = PlatformPaymentConfig.calculateCommission(
-      totalPriceDzd: libInt,
-      packageName: 'library_only',
-      packageType: PlatformPaymentConfig.packageLibraryOnly,
-    ).teacherPayoutDzd;
-    final bundleNet = PlatformPaymentConfig.calculateCommission(
-      totalPriceDzd: bundleInt,
-      packageName: 'full_bundle',
-      packageType: PlatformPaymentConfig.packageFullBundle,
-      livePriceDzd: liveInt,
-      libraryPriceDzd: libInt,
-    ).teacherPayoutDzd;
-
     return Container(
       padding: EdgeInsets.only(
         top: 20,
@@ -423,7 +381,7 @@ class _CreateCohortModalState extends State<CreateCohortModal> {
                         SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            'تقسيم الأسعار الشهرية والباقة المتكاملة (دج)',
+                            'ماذا تبيع في هذا الفوج، وبكم؟',
                             style: TextStyle(
                               color: Colors.white,
                               fontWeight: FontWeight.bold,
@@ -435,115 +393,7 @@ class _CreateCohortModalState extends State<CreateCohortModal> {
                     ),
                     const SizedBox(height: 12),
 
-                    _buildLabel('1. سعر الحصص المباشرة / الحضورية فقط (دج) *'),
-                    TextFormField(
-                      controller: _livePriceController,
-                      keyboardType: TextInputType.number,
-                      style: const TextStyle(color: Colors.white),
-                      decoration: _inputDecoration(hint: '2500'),
-                      validator: (val) {
-                        if (val == null || val.trim().isEmpty) return 'مطلوب';
-                        if (double.tryParse(val.trim()) == null) return 'رقم غير صالح';
-                        return null;
-                      },
-                    ),
-                    const SizedBox(height: 8),
-
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      activeThumbColor: _brightCyan,
-                      title: const Text(
-                        'إتاحة مكتبة التسجيلات الإلكترونية للطلاب',
-                        style: TextStyle(color: Colors.white, fontSize: 13),
-                      ),
-                      subtitle: const Text(
-                        'تمكين خيار شراء المكتبة منفردة أو ضمن الباقة المتكاملة',
-                        style: TextStyle(color: Colors.white54, fontSize: 11),
-                      ),
-                      value: _includeLibrary,
-                      onChanged: (val) => setState(() => _includeLibrary = val),
-                    ),
-
-                    if (_includeLibrary) ...[
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                _buildLabel('2. سعر المكتبة فقط (دج) *'),
-                                TextFormField(
-                                  controller: _libraryPriceController,
-                                  keyboardType: TextInputType.number,
-                                  style: const TextStyle(color: Colors.white),
-                                  decoration: _inputDecoration(hint: '1500'),
-                                  validator: (val) {
-                                    if (!_includeLibrary) return null;
-                                    if (val == null || val.trim().isEmpty) return 'مطلوب';
-                                    if (double.tryParse(val.trim()) == null) return 'رقم غير صالح';
-                                    return null;
-                                  },
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                _buildLabel('3. الباقة المتكاملة (الكل) *'),
-                                TextFormField(
-                                  controller: _bundlePriceController,
-                                  keyboardType: TextInputType.number,
-                                  style: const TextStyle(color: Colors.white),
-                                  decoration: _inputDecoration(hint: '3500'),
-                                  validator: (val) {
-                                    if (!_includeLibrary) return null;
-                                    if (val == null || val.trim().isEmpty) return 'مطلوب';
-                                    if (double.tryParse(val.trim()) == null) return 'رقم غير صالح';
-                                    return null;
-                                  },
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                    const SizedBox(height: 10),
-
-                    // ملخص صافي أرباح الأستاذ والمنصة بدقة
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF10B981).withValues(alpha: 0.10),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: const Color(0xFF10B981).withValues(alpha: 0.25)),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'صافي ربحك التقديري لكل تلميذ بعد عمولة المنصة:',
-                            style: TextStyle(color: Color(0xFF34D399), fontSize: 11, fontWeight: FontWeight.bold),
-                          ),
-                          const SizedBox(height: 4),
-                          Wrap(
-                            spacing: 10,
-                            runSpacing: 4,
-                            children: [
-                              Text('الحصص (85%): $liveNet دج', style: const TextStyle(color: Colors.white70, fontSize: 11)),
-                              if (_includeLibrary) ...[
-                                Text('المكتبة (90%): $libNet دج', style: const TextStyle(color: Colors.white70, fontSize: 11)),
-                                Text('المتكاملة (صافي الربح): $bundleNet دج', style: const TextStyle(color: _brightCyan, fontSize: 11, fontWeight: FontWeight.bold)),
-                              ],
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
+                    CohortOffersEditor(controller: _offers),
                   ],
                 ),
               ),

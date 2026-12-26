@@ -84,9 +84,16 @@
                                 <div class="rounded-2xl bg-slate-900/80 border border-white/10 p-5 space-y-2">
                                     <div class="flex items-center justify-between">
                                         <span class="font-extrabold text-sm text-white">{{ $cohort->name }}</span>
-                                        <span class="text-xs font-mono font-bold text-amber-400">{{ number_format((float)$cohort->monthly_price, 0) }} دج</span>
+                                        <span class="text-xs font-mono font-bold text-amber-400">{{ $cohort->isFree() ? 'مجاني' : number_format($cohort->mainPrice(), 0) . ' دج' }}</span>
                                     </div>
                                     <div class="text-xs text-cyan-300">{{ $cohort->subject }} • {{ $cohort->academic_level }}</div>
+                                    @unless ($cohort->isFree())
+                                        <ul class="text-[11px] text-slate-300 space-y-0.5">
+                                            @foreach ($cohort->offers() as $offer)
+                                                <li>{{ $offer['name'] }}: {{ $offer['price_dzd'] > 0 ? number_format($offer['price_dzd'], 0) . ' دج' : 'مجاني' }}</li>
+                                            @endforeach
+                                        </ul>
+                                    @endunless
                                     <div class="text-[11px] text-slate-400 font-mono">{{ $cohort->cohort_code }}</div>
                                 </div>
                             @endforeach

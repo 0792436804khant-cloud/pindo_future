@@ -1,4 +1,5 @@
 import '../../../../core/constants/algerian_education_constants.dart';
+import 'cohort_offers.dart';
 
 class StudyCohortEntity {
   final int id;
@@ -18,6 +19,7 @@ class StudyCohortEntity {
   final double libraryPrice;
   final double bundlePrice;
   final bool includeLibrary;
+  final CohortOffers? _offers;
   final int includedSessionsCount;
   final int extraSessionsCount;
   final bool extraSessionsIsPaid;
@@ -65,25 +67,23 @@ class StudyCohortEntity {
     this.isActive = true,
     this.description,
     this.sessions = const [],
-  })  : liveSessionsPrice = liveSessionsPrice ?? monthlyPrice,
+    CohortOffers? offers,
+  })  : _offers = offers,
+        liveSessionsPrice = liveSessionsPrice ?? monthlyPrice,
         bundlePrice = bundlePrice ?? monthlyPrice;
 
-  /// What the server charges for each package. The same rules as StudyCohort in the backend: cohorts
-  /// from before separate prices keep their price in [monthlyPrice].
-  double get livePackagePrice {
-    if (liveSessionsPrice > 0) return liveSessionsPrice;
-    if (includeLibrary && libraryPrice > 0 && bundlePrice > 0) {
-      return (bundlePrice - libraryPrice).clamp(0, double.infinity).toDouble();
-    }
-    return monthlyPrice;
-  }
+  /// What is sold here, each at its own price.
+  CohortOffers get offers =>
+      _offers ??
+      CohortOffers.fromPrices(
+        monthly: monthlyPrice,
+        live: liveSessionsPrice,
+        library: libraryPrice,
+        bundle: bundlePrice,
+        hasLibrary: includeLibrary,
+      );
 
-  double get fullPackagePrice =>
-      bundlePrice > 0 ? bundlePrice : livePackagePrice + (includeLibrary ? libraryPrice : 0);
-
-  double get libraryPackagePrice => libraryPrice > 0 ? libraryPrice : fullPackagePrice;
-
-  bool get isFree => fullPackagePrice <= 0;
+  bool get isFree => offers.isFree;
 
   bool get isFull => enrolledCount >= maxStudents;
 

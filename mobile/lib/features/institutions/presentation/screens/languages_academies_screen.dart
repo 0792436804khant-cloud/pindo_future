@@ -95,7 +95,7 @@ class _LanguagesAcademiesScreenState extends State<LanguagesAcademiesScreen> {
     final isPaid = !c.isFree;
     if (!isPaid) {
       try {
-        await _api.joinFreeCohort(c.id);
+        await _api.joinFreeCohort(c.id, packageType: c.offers.choices.last);
         messenger.showSnackBar(const SnackBar(content: Text('تم الانضمام إلى الفوج. تجده في «حصصي».')));
       } catch (e) {
         messenger.showSnackBar(SnackBar(content: Text(institutionErrorMessage(e)), backgroundColor: Colors.redAccent));
@@ -108,11 +108,7 @@ class _LanguagesAcademiesScreenState extends State<LanguagesAcademiesScreen> {
       cohortName: c.name,
       teacherName: item.institutionName ?? c.teacherName ?? 'الأستاذ',
       subject: c.subject,
-      currentPackageName: c.includeLibrary ? 'الباقة المتكاملة' : 'باقة الحصص فقط',
-      liveSessionsPriceDzd: c.livePackagePrice.round(),
-      libraryPriceDzd: c.libraryPackagePrice.round(),
-      fullBundlePriceDzd: c.fullPackagePrice.round(),
-      hasLibrary: c.includeLibrary,
+      offers: c.offers,
       includedSessionsCount: c.includedSessionsCount,
       extraSessionsCount: c.extraSessionsCount,
       extraSessionsIsPaid: c.extraSessionsIsPaid,
@@ -383,7 +379,7 @@ class _LanguagesAcademiesScreenState extends State<LanguagesAcademiesScreen> {
             Text(c.description!, style: InstitutionUi.muted, maxLines: 2, overflow: TextOverflow.ellipsis),
           const SizedBox(height: 8),
           Row(children: [
-            Text(isPaid ? '${c.bundlePrice.toStringAsFixed(0)} دج شهرياً' : 'مجاني',
+            Text(c.offers.priceLabel,
                 style: const TextStyle(color: Color(0xFF22C55E), fontWeight: FontWeight.bold)),
             const Spacer(),
             FilledButton.icon(

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../cohorts/domain/entities/cohort_offers.dart';
+import '../../../cohorts/presentation/widgets/cohort_offers_editor.dart';
 import '../../../classroom/presentation/widgets/speaking_report_dialog.dart';
 import '../../data/institution_remote_datasource.dart';
 import '../../domain/institution_entities.dart';
@@ -144,7 +146,7 @@ class _InstitutionCohortsTabState extends State<InstitutionCohortsTab> {
             const SizedBox(height: 4),
             Text(c.levelSummary.isEmpty ? c.subject : '${c.subject} • ${c.levelSummary}', style: InstitutionUi.muted),
             Text(
-              'الأستاذ: ${c.teacherName ?? '-'} • التلاميذ: ${c.enrolledCount}/${c.maxStudents} • ${c.monthlyPrice.toStringAsFixed(0)} دج شهرياً',
+              'الأستاذ: ${c.teacherName ?? '-'} • التلاميذ: ${c.enrolledCount}/${c.maxStudents} • ${c.offers.priceLabel} شهرياً',
               style: InstitutionUi.muted,
             ),
             const SizedBox(height: 8),
@@ -212,7 +214,7 @@ class InstitutionCohortForm extends StatefulWidget {
     String? cefrLevel,
     String? field,
     String? levelLabel,
-    required double monthlyPrice,
+    required Map<String, dynamic> offers,
     required int maxStudents,
     required int includedSessions,
     String? description,
@@ -223,7 +225,7 @@ class InstitutionCohortForm extends StatefulWidget {
       'teacher_id': teacherId,
       if (isLanguageSchool) ...{'language': language, 'cefr_level': cefrLevel} else 'field': field,
       if (levelLabel != null && levelLabel.isNotEmpty) 'level_label': levelLabel,
-      'monthly_price': monthlyPrice,
+      ...offers,
       'max_students': maxStudents,
       'included_sessions_count': includedSessions,
       if (description != null && description.isNotEmpty) 'description': description,
@@ -239,7 +241,13 @@ class _InstitutionCohortFormState extends State<InstitutionCohortForm> {
   late final _name = TextEditingController(text: widget.cohort?.name);
   late final _subject = TextEditingController(text: widget.cohort?.subject);
   late final _levelLabel = TextEditingController(text: widget.cohort?.levelLabel);
-  late final _price = TextEditingController(text: widget.cohort == null ? '' : widget.cohort!.monthlyPrice.toStringAsFixed(0));
+  late final _offers = widget.cohort == null
+      ? CohortOffersController(offers: const CohortOffers(live: 3000))
+      : CohortOffersController(
+          offers: widget.cohort!.offers,
+          extraIsPaid: widget.cohort!.extraSessionsIsPaid,
+          extraPriceDzd: widget.cohort!.extraSessionPrice,
+        );
   late final _max = TextEditingController(text: '${widget.cohort?.maxStudents ?? 30}');
   late final _sessions = TextEditingController(text: '${widget.cohort?.includedSessions ?? 8}');
   late final _description = TextEditingController(text: widget.cohort?.description);
@@ -251,14 +259,16 @@ class _InstitutionCohortFormState extends State<InstitutionCohortForm> {
 
   @override
   void dispose() {
-    for (final c in [_name, _subject, _levelLabel, _price, _max, _sessions, _description]) {
+    for (final c in [_name, _subject, _levelLabel, _max, _sessions, _description]) {
       c.dispose();
     }
+    _offers.dispose();
     super.dispose();
   }
 
   Future<void> _save() async {
     if (!_formKey.currentState!.validate() || _teacherId == null) return;
+    if (_offers.error != null || _offers.extraError != null) return;
     setState(() => _saving = true);
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
@@ -271,7 +281,7 @@ class _InstitutionCohortFormState extends State<InstitutionCohortForm> {
       cefrLevel: _cefr,
       field: _field,
       levelLabel: _levelLabel.text.trim(),
-      monthlyPrice: double.tryParse(_price.text.trim()) ?? 0,
+      offers: {..._offers.toPayload(), ..._offers.extraPayload()},
       maxStudents: int.tryParse(_max.text.trim()) ?? 30,
       includedSessions: int.tryParse(_sessions.text.trim()) ?? 8,
       description: _description.text.trim(),
@@ -378,12 +388,17 @@ class _InstitutionCohortFormState extends State<InstitutionCohortForm> {
                 _text(_levelLabel, 'المستوى (مثال: مبتدئ)', required: false),
               ],
               Row(children: [
-                Expanded(child: _text(_price, 'السعر الشهري (دج)', number: true, key: const Key('cohort_form_price'))),
-                const SizedBox(width: 8),
                 Expanded(child: _text(_max, 'أقصى عدد', number: true)),
                 const SizedBox(width: 8),
                 Expanded(child: _text(_sessions, 'حصص شهرياً', number: true)),
               ]),
+              const Padding(
+                padding: EdgeInsets.only(bottom: 8),
+                child: Text('ماذا تبيعون في هذا الفوج، وبكم؟',
+                    style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+              ),
+              CohortOffersEditor(controller: _offers, withExtraSessions: true, netLabel: 'للمؤسسة'),
+              const SizedBox(height: 8),
               _text(_description, 'وصف (اختياري)', required: false, lines: 3),
               const Text('مال الفوج يدخل رصيد المؤسسة بعد عمولة المنصة (15% للحصص و10% للمكتبة).',
                   style: InstitutionUi.muted),

@@ -1,3 +1,4 @@
+import '../../domain/entities/cohort_offers.dart';
 import '../../domain/entities/study_cohort_entity.dart';
 
 class StudyCohortModel extends StudyCohortEntity {
@@ -33,6 +34,7 @@ class StudyCohortModel extends StudyCohortEntity {
     super.isActive,
     super.description,
     super.sessions,
+    super.offers,
   });
 
   factory StudyCohortModel.fromJson(Map<String, dynamic> json) {
@@ -163,6 +165,7 @@ class StudyCohortModel extends StudyCohortEntity {
       isActive: isActive,
       description: json['description'] as String?,
       sessions: json['sessions'] as List<dynamic>? ?? [],
+      offers: CohortOffers.fromJson(json),
     );
   }
 

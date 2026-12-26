@@ -31,11 +31,19 @@ class CohortInvitationService
             }
 
             $quota = max(1, (int) ($cohort->included_sessions_count ?? 8));
-            $free = $cohort->isFree();
+            // Enters at once with whatever is free here; anything paid needs a receipt.
+            $freeLive = in_array(0.0, [$cohort->priceOf(StudyCohort::PACKAGE_LIVE_ONLY), $cohort->priceOf(StudyCohort::PACKAGE_FULL_BUNDLE)], true);
+            $freeLibrary = in_array(0.0, [$cohort->priceOf(StudyCohort::PACKAGE_LIBRARY_ONLY), $cohort->priceOf(StudyCohort::PACKAGE_FULL_BUNDLE)], true);
+            $free = $freeLive || $freeLibrary;
             $member->fill([
                 'status' => $free ? 'active' : 'pending',
-                'live_access' => $free,
-                'library_access' => $free && $cohort->include_library,
+                'package_type' => match (true) {
+                    $freeLive && ! $freeLibrary => StudyCohort::PACKAGE_LIVE_ONLY,
+                    $freeLibrary && ! $freeLive => StudyCohort::PACKAGE_LIBRARY_ONLY,
+                    default => StudyCohort::PACKAGE_FULL_BUNDLE,
+                },
+                'live_access' => $freeLive,
+                'library_access' => $freeLibrary,
                 'sessions_quota' => $quota,
                 'sessions_attended' => 0,
                 'first_session_number' => 1,

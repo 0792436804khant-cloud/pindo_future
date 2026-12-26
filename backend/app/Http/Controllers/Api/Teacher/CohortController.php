@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Services\CacheManagerService;
 use App\Services\Cohorts\CohortCreationService;
 use App\Services\Cohorts\CohortInvitationService;
+use App\Support\CohortOffers;
 use App\Support\TeachingTracks;
 use App\Services\CohortSessionSyncService;
 use App\Services\NotificationService;
@@ -32,7 +33,8 @@ class CohortController extends Controller
             ->withCount(['members as active_students_count' => fn ($q) => $q->where('status', 'active')])
             ->withCount('sessions')
             ->orderByDesc('created_at')
-            ->get();
+            ->get()
+            ->append('offers');
 
         return response()->json([
             'status' => 'success',
@@ -99,7 +101,7 @@ class CohortController extends Controller
             'schedule' => ['nullable', 'array'],
             'is_active' => ['sometimes', 'boolean'],
             'description' => ['nullable', 'string'],
-        ] + array_map(
+        ] + CohortOffers::rules() + array_map(
             fn (array $rules) => array_map(fn ($r) => $r === 'nullable' ? 'sometimes' : $r, $rules),
             TeachingTracks::rules()
         ));
@@ -117,7 +119,7 @@ class CohortController extends Controller
             $validated = array_merge($validated, CohortCreationService::trackColumns($validated + $cohort->only(['language', 'cefr_level', 'field', 'level_label'])));
         }
 
-        $cohort->update($validated);
+        CohortOffers::fill($cohort, $validated)->save();
         app(CacheManagerService::class)->invalidateTeacher($teacher->id);
 
         return response()->json([

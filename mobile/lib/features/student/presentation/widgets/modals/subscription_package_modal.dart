@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:pindo_future_mobile/features/monetization/web_handoff/web_handoff_service.dart';
-import '../../../../../core/config/platform_payment_config.dart';
+import '../../../../../core/errors/exceptions.dart';
+import '../../../../cohorts/domain/entities/cohort_offers.dart';
+import '../../../../monetization/services/subscription_payment_service.dart';
 import 'algerian_payment_sheet_modal.dart';
 
 class SubscriptionPackageModal extends StatefulWidget {
@@ -8,11 +10,10 @@ class SubscriptionPackageModal extends StatefulWidget {
   final String cohortName;
   final String teacherName;
   final String subject;
-  final String currentPackageName;
-  final int liveSessionsPriceDzd;
-  final int libraryPriceDzd;
-  final int fullBundlePriceDzd;
-  final bool hasLibrary;
+  final CohortOffers offers;
+
+  /// The package the student has now, chosen first when it is still sold.
+  final String? currentPackageType;
   final int includedSessionsCount;
   final int extraSessionsCount;
   final bool extraSessionsIsPaid;
@@ -30,11 +31,8 @@ class SubscriptionPackageModal extends StatefulWidget {
     required this.cohortName,
     required this.teacherName,
     required this.subject,
-    required this.currentPackageName,
-    this.liveSessionsPriceDzd = 2500,
-    this.libraryPriceDzd = 1500,
-    this.fullBundlePriceDzd = 3500,
-    this.hasLibrary = true,
+    required this.offers,
+    this.currentPackageType,
     this.includedSessionsCount = 8,
     this.extraSessionsCount = 0,
     this.extraSessionsIsPaid = false,
@@ -53,11 +51,8 @@ class SubscriptionPackageModal extends StatefulWidget {
     required String cohortName,
     required String teacherName,
     required String subject,
-    required String currentPackageName,
-    int liveSessionsPriceDzd = 2500,
-    int libraryPriceDzd = 1500,
-    int fullBundlePriceDzd = 3500,
-    bool hasLibrary = true,
+    required CohortOffers offers,
+    String? currentPackageType,
     int includedSessionsCount = 8,
     int extraSessionsCount = 0,
     bool extraSessionsIsPaid = false,
@@ -78,11 +73,8 @@ class SubscriptionPackageModal extends StatefulWidget {
         cohortName: cohortName,
         teacherName: teacherName,
         subject: subject,
-        currentPackageName: currentPackageName,
-        liveSessionsPriceDzd: liveSessionsPriceDzd,
-        libraryPriceDzd: libraryPriceDzd,
-        fullBundlePriceDzd: fullBundlePriceDzd,
-        hasLibrary: hasLibrary,
+        offers: offers,
+        currentPackageType: currentPackageType,
         includedSessionsCount: includedSessionsCount,
         extraSessionsCount: extraSessionsCount,
         extraSessionsIsPaid: extraSessionsIsPaid,
@@ -102,10 +94,8 @@ class SubscriptionPackageModal extends StatefulWidget {
 }
 
 class _SubscriptionPackageModalState extends State<SubscriptionPackageModal> {
-  // 0: الحصص المباشرة فقط (live_only)
-  // 1: المكتبة الرقمية فقط (library_only)
-  // 2: الباقة المتكاملة - الكل في واحد (full_bundle)
-  int _selectedPackage = 0;
+  late String _selected;
+  bool _joining = false;
 
   static const Color _brightCyan = Color(0xFF00E5FF);
   static const Color _electricPurple = Color(0xFF7C4DFF);
@@ -114,44 +104,47 @@ class _SubscriptionPackageModalState extends State<SubscriptionPackageModal> {
   @override
   void initState() {
     super.initState();
-    final lower = widget.currentPackageName.toLowerCase();
-    if (widget.hasLibrary &&
-        (widget.currentPackageName.contains('متكاملة') ||
-            (widget.currentPackageName.contains('المكتبة') && widget.currentPackageName.contains('الحصص')) ||
-            lower.contains('bundle'))) {
-      _selectedPackage = 2;
-    } else if (widget.hasLibrary && widget.currentPackageName.contains('المكتبة')) {
-      _selectedPackage = 1;
-    } else {
-      _selectedPackage = _sellsLive || !widget.hasLibrary ? 0 : 1;
+    final choices = widget.offers.choices;
+    _selected = choices.contains(widget.currentPackageType)
+        ? widget.currentPackageType!
+        : (choices.contains(CohortOffers.fullBundle)
+            ? CohortOffers.fullBundle
+            : (choices.firstOrNull ?? CohortOffers.liveOnly));
+  }
+
+  int get _selectedPrice => widget.offers.priceOf(_selected) ?? 0;
+
+  /// A free offer opens at once, without a receipt.
+  Future<void> _joinFree() async {
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _joining = true);
+    try {
+      await SubscriptionPaymentService.instance.joinFreeOffer(
+        cohortId: widget.cohortId,
+        packageType: _selected,
+        token: widget.studentToken,
+      );
+      widget.onReceiptSubmitted?.call();
+      if (mounted) Navigator.of(context).pop();
+      messenger.showSnackBar(const SnackBar(
+        content: Text('تم الانضمام. مرحباً بك 🎉', textDirection: TextDirection.rtl),
+        backgroundColor: Color(0xFF10B981),
+      ));
+    } catch (e) {
+      if (mounted) setState(() => _joining = false);
+      messenger.showSnackBar(SnackBar(
+        content: Text(e is ServerException ? e.message : 'تعذر الانضمام. حاول مرة أخرى.',
+            textDirection: TextDirection.rtl),
+        backgroundColor: const Color(0xFFEF4444),
+      ));
     }
   }
 
-  /// A cohort without a price for the live sessions sells only its library.
-  bool get _sellsLive => widget.liveSessionsPriceDzd > 0;
-
-  int get _selectedPrice {
-    if (_selectedPackage == 1 && widget.hasLibrary) return widget.libraryPriceDzd;
-    if (_selectedPackage == 2 && widget.hasLibrary) return widget.fullBundlePriceDzd;
-    return widget.liveSessionsPriceDzd;
-  }
-
-  String get _selectedPackageType {
-    if (_selectedPackage == 1 && widget.hasLibrary) return PlatformPaymentConfig.packageLibraryOnly;
-    if (_selectedPackage == 2 && widget.hasLibrary) return PlatformPaymentConfig.packageFullBundle;
-    return PlatformPaymentConfig.packageLiveOnly;
-  }
-
-  String get _selectedPackageTitle {
-    if (_selectedPackage == 1 && widget.hasLibrary) return 'باقة المكتبة الرقمية فقط';
-    if (_selectedPackage == 2 && widget.hasLibrary) return 'الباقة المتكاملة (الحصص + المكتبة الشاملة)';
-    return 'باقة الحصص المباشرة والحضورية فقط';
-  }
-
   Future<void> _proceedToPayment() async {
-    final chosenPackage = _selectedPackageTitle;
-    final packageType = _selectedPackageType;
+    final packageType = _selected;
+    final chosenPackage = CohortOffers.nameOf(packageType);
     final price = _selectedPrice;
+    if (price <= 0) return _joinFree();
 
     if (widget.onPackageConfirmed != null) {
       await widget.onPackageConfirmed!(packageType, chosenPackage, price);
@@ -169,20 +162,26 @@ class _SubscriptionPackageModalState extends State<SubscriptionPackageModal> {
       packageName: chosenPackage,
       priceDzd: price,
       packageType: packageType,
-      livePriceDzd: widget.liveSessionsPriceDzd,
-      libraryPriceDzd: widget.libraryPriceDzd,
+      livePriceDzd: widget.offers.live,
+      libraryPriceDzd: widget.offers.library,
       isQuickRenewal: false,
       studentToken: widget.studentToken,
       studentName: widget.studentName,
       studentEmail: widget.studentEmail,
       studentCode: widget.studentCode,
-      includedSessionsCount: widget.includedSessionsCount,
+      includedSessionsCount: packageType == CohortOffers.libraryOnly ? null : widget.includedSessionsCount,
       onReceiptSubmitted: widget.onReceiptSubmitted,
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final extraLine = widget.extraSessionsCount <= 0
+        ? null
+        : widget.extraSessionsIsPaid
+            ? 'حصص إضافية بالدفع: ${widget.extraSessionPriceDzd} دج للحصة'
+            : '${widget.extraSessionsCount} حصص إضافية مجانية 🎁';
+
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Container(
@@ -256,52 +255,41 @@ class _SubscriptionPackageModalState extends State<SubscriptionPackageModal> {
             ),
             const SizedBox(height: 16),
 
-            // Option 0: باقة الحصص المباشرة / الحضورية فقط
-            if (_sellsLive || !widget.hasLibrary) _packageCard(
-              index: 0,
-              title: 'باقة الحصص فقط (Live Only)',
-              price: '${widget.liveSessionsPriceDzd} دج / دورة',
-              badge: 'الحصص (${widget.includedSessionsCount})',
-              badgeColor: _brightCyan,
-              features: [
-                'عدد الحصص المشمولة: من الحصة 1 إلى الحصة ${widget.includedSessionsCount}',
-                if (widget.extraSessionsCount > 0)
-                  widget.extraSessionsIsPaid
-                      ? '${widget.extraSessionsCount} حصص إضافية متاحة (${widget.extraSessionPriceDzd} دج للحصة)'
-                      : '${widget.extraSessionsCount} حصص إضافية مجانية للمشتركين 🎁',
-                'سبورة تفاعلية ذكية ومشاركة حلول التمارين + محادثة الفوج 💬',
-              ],
-            ),
-
-            if (widget.hasLibrary) ...[
-              const SizedBox(height: 12),
-              // Option 1: باقة المكتبة الرقمية فقط
-              _packageCard(
-                index: 1,
-                title: 'باقة المكتبة الرقمية فقط (Library Only)',
-                price: '${widget.libraryPriceDzd} دج / دورة',
-                badge: 'التسجيلات والملفات',
-                badgeColor: const Color(0xFF10B981),
-                features: const [
-                  'وصول كامل لمكتبة الفيديوهات والتسجيلات المحمية 🎬',
-                  'تحميل الملخصات، السلاسل والحلول النموذجية 📚',
-                  'مثالية للمراجعة الحرة في أي وقت بدون التزام بمواعيد البث',
-                ],
-              ),
-              const SizedBox(height: 12),
-              // Option 2: الباقة المتكاملة (كل شيء في واحد)
-              _packageCard(
-                index: 2,
-                title: 'الباقة المتكاملة — الكل في واحد (Full Bundle)',
-                price: '${widget.fullBundlePriceDzd} دج / دورة',
-                badge: 'شامل الكل • الأفضل ⭐',
-                badgeColor: const Color(0xFFF59E0B),
-                features: [
-                  'جميع الحصص المباشرة/الحضورية (${widget.includedSessionsCount} حصص كاملة من 1 إلى ${widget.includedSessionsCount})',
-                  'وصول غير محدود لمكتبة التسجيلات المحمية والملخصات 🎬📚',
-                  'بنك الفروض والامتحانات + توفير مدمج مقارنة بالشراء المنفصل ⭐',
-                ],
-              ),
+            for (final (i, type) in widget.offers.choices.indexed) ...[
+              if (i > 0) const SizedBox(height: 12),
+              switch (type) {
+                CohortOffers.liveOnly => _packageCard(
+                    type: type,
+                    badge: '${widget.includedSessionsCount} حصص',
+                    badgeColor: _brightCyan,
+                    features: [
+                      '${widget.includedSessionsCount} حصص مباشرة في كل اشتراك',
+                      'السبورة التفاعلية ومحادثة الفوج 💬',
+                      'لا تشمل مكتبة التسجيلات',
+                      if (extraLine != null) extraLine,
+                    ],
+                  ),
+                CohortOffers.libraryOnly => _packageCard(
+                    type: type,
+                    badge: 'التسجيلات والملفات',
+                    badgeColor: const Color(0xFF10B981),
+                    features: const [
+                      'تسجيلات الحصص والملخصات والحلول 🎬📚',
+                      'مراجعة في أي وقت، بدون مواعيد',
+                      'لا تشمل دخول الحصص المباشرة',
+                    ],
+                  ),
+                _ => _packageCard(
+                    type: type,
+                    badge: 'الكل معاً ⭐',
+                    badgeColor: const Color(0xFFF59E0B),
+                    features: [
+                      '${widget.includedSessionsCount} حصص مباشرة في كل اشتراك',
+                      'مكتبة التسجيلات والملخصات كاملة 🎬📚',
+                      if (extraLine != null) extraLine,
+                    ],
+                  ),
+              },
             ],
             const SizedBox(height: 20),
 
@@ -310,7 +298,7 @@ class _SubscriptionPackageModalState extends State<SubscriptionPackageModal> {
               width: double.infinity,
               height: 48,
               child: ElevatedButton.icon(
-                onPressed: _proceedToPayment,
+                onPressed: _joining || widget.offers.choices.isEmpty ? null : _proceedToPayment,
                 style: ElevatedButton.styleFrom(
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   backgroundColor: _brightCyan,
@@ -320,7 +308,9 @@ class _SubscriptionPackageModalState extends State<SubscriptionPackageModal> {
                 ),
                 icon: Icon(WebHandoffService.joinsOnWeb ? Icons.group_add_rounded : Icons.payment, size: 18),
                 label: Text(
-                  WebHandoffService.ctaLabel('المتابعة إلى الدفع ($_selectedPrice دج) 💳'),
+                  _selectedPrice <= 0
+                      ? 'انضم مجاناً'
+                      : WebHandoffService.ctaLabel('المتابعة إلى الدفع ($_selectedPrice دج) 💳'),
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
                 ),
@@ -334,17 +324,19 @@ class _SubscriptionPackageModalState extends State<SubscriptionPackageModal> {
   }
 
   Widget _packageCard({
-    required int index,
-    required String title,
-    required String price,
+    required String type,
     required String badge,
     required Color badgeColor,
     required List<String> features,
   }) {
-    final isSelected = _selectedPackage == index;
+    final isSelected = _selected == type;
+    final title = CohortOffers.nameOf(type);
+    final amount = widget.offers.priceOf(type) ?? 0;
+    final price = amount <= 0 ? 'مجاني' : '$amount دج / اشتراك';
 
     return InkWell(
-      onTap: () => setState(() => _selectedPackage = index),
+      key: Key('package_$type'),
+      onTap: () => setState(() => _selected = type),
       borderRadius: BorderRadius.circular(16),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),

@@ -87,6 +87,14 @@ void main() {
     expect(back.isQuickRenewal, isFalse);
   });
 
+  test('an extra session or a course survives the trip too', () {
+    const intent = WebSubscriptionIntent(
+      cohortId: 7, sessionId: 'SES_5', courseId: 3, cohortName: 'c', teacherName: 't', subject: 's', packageName: 'p', priceDzd: 600,
+    );
+    final back = WebSubscriptionIntent.fromJson(intent.toJson());
+    expect([back.sessionId, back.courseId], ['SES_5', 3]);
+  });
+
   test('the one-time code is removed from the address, nothing else', () {
     expect(addressWithout(Uri.parse('https://x.app/app/?handoff=abc'), 'handoff'), '/app/');
     expect(addressWithout(Uri.parse('https://x.app/app/?handoff=abc&lang=ar#/home'), 'handoff'), '/app/?lang=ar#/home');

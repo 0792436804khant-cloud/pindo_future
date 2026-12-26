@@ -129,6 +129,7 @@ class _CourseDetailsScreenState extends State<CourseDetailsScreen> {
           courseTitle: course.title,
           price: course.price,
           category: course.category,
+          teacherName: course.teacherName,
           monetizationController: monetizationController,
           onPaymentSuccess: () {
             if (mounted) {

@@ -78,7 +78,7 @@ class ReturnToAppDialog extends StatelessWidget {
           ],
         ),
         content: Text(
-          'سيتم انضمامك إلى الفوج ${reviewEtaPhrase(reviewEtaHours)} على الأكثر بعد تأكيد الوصل. '
+          'سيُفتح لك ما دفعته ${reviewEtaPhrase(reviewEtaHours)} على الأكثر بعد تأكيد الوصل. '
           'ارجع الآن إلى التطبيق، وستصلك رسالة فور القبول.',
           style: const TextStyle(color: Colors.white70, fontSize: 13, height: 1.5),
         ),

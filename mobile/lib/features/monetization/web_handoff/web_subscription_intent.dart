@@ -1,6 +1,10 @@
 /// The subscription a student chose in the Google Play app, finished on the website.
 class WebSubscriptionIntent {
   final int? cohortId;
+
+  /// Set when one extra session, or a course, is paid instead of a cohort offer.
+  final String? sessionId;
+  final int? courseId;
   final String cohortName;
   final String teacherName;
   final String subject;
@@ -14,6 +18,8 @@ class WebSubscriptionIntent {
 
   const WebSubscriptionIntent({
     this.cohortId,
+    this.sessionId,
+    this.courseId,
     required this.cohortName,
     required this.teacherName,
     required this.subject,
@@ -28,6 +34,8 @@ class WebSubscriptionIntent {
 
   Map<String, dynamic> toJson() => {
         if (cohortId != null) 'cohort_id': cohortId,
+        if (sessionId != null) 'session_id': sessionId,
+        if (courseId != null) 'course_id': courseId,
         'cohort_name': cohortName,
         'teacher_name': teacherName,
         'subject': subject,
@@ -45,6 +53,8 @@ class WebSubscriptionIntent {
 
     return WebSubscriptionIntent(
       cohortId: asInt(json['cohort_id']),
+      sessionId: json['session_id']?.toString(),
+      courseId: asInt(json['course_id']),
       cohortName: (json['cohort_name'] ?? '').toString(),
       teacherName: (json['teacher_name'] ?? '').toString(),
       subject: (json['subject'] ?? '').toString(),

@@ -1,3 +1,5 @@
+import 'package:pindo_future_mobile/features/cohorts/domain/entities/cohort_offers.dart';
+import 'package:pindo_future_mobile/features/teachers/presentation/widgets/modals/edit_cohort_offers_modal.dart';
 import 'package:flutter/material.dart';
 import 'package:pindo_future_mobile/core/network/api_client.dart';
 import 'package:pindo_future_mobile/features/auth/data/datasources/auth_local_datasource.dart';
@@ -14,6 +16,7 @@ import 'package:pindo_future_mobile/features/chat/presentation/widgets/cohort_ch
 class TeacherGroupsTab extends StatefulWidget {
   final List<TeacherCohortItem> cohorts;
   final Future<void> Function(Map<String, dynamic> payload)? onCreateCohort;
+  final Future<void> Function(int cohortId, Map<String, dynamic> payload)? onUpdateCohort;
   final VoidCallback? onRefresh;
   final String? teacherName;
   final List<String> allowedTeachingYears;
@@ -23,6 +26,7 @@ class TeacherGroupsTab extends StatefulWidget {
     super.key,
     required this.cohorts,
     this.onCreateCohort,
+    this.onUpdateCohort,
     this.onRefresh,
     this.teacherName,
     this.allowedTeachingYears = const [],
@@ -335,27 +339,43 @@ class _TeacherGroupsTabState extends State<TeacherGroupsTab> {
                   value: '${cohort.enrolledCount}/${cohort.maxStudents}',
                   color: const Color(0xFF10B981),
                 ),
-                _buildMetric(
-                  icon: Icons.payments_rounded,
-                  label: 'الحصص المباشرة',
-                  value: '${cohort.liveSessionsPrice.toStringAsFixed(0)} دج',
-                  color: Colors.amber,
-                ),
-                _buildMetric(
-                  icon: Icons.video_library_rounded,
-                  label: cohort.hasLibrary ? 'المكتبة فقط' : 'المكتبة الرقمية',
-                  value: cohort.hasLibrary ? '${cohort.libraryPrice.toStringAsFixed(0)} دج' : 'غير متاحة',
-                  color: cohort.hasLibrary ? _brightCyan : Colors.white38,
-                ),
-                _buildMetric(
-                  icon: Icons.all_inclusive_rounded,
-                  label: 'الباقة المتكاملة',
-                  value: '${cohort.bundlePrice.toStringAsFixed(0)} دج',
-                  color: const Color(0xFFA855F7),
-                ),
+                for (final offer in cohort.offers.choices)
+                  _buildMetric(
+                    icon: switch (offer) {
+                      CohortOffers.liveOnly => Icons.payments_rounded,
+                      CohortOffers.libraryOnly => Icons.video_library_rounded,
+                      _ => Icons.all_inclusive_rounded,
+                    },
+                    label: CohortOffers.shortNameOf(offer),
+                    value: cohort.offers.priceOf(offer) == 0 ? 'مجاني' : '${cohort.offers.priceOf(offer)} دج',
+                    color: switch (offer) {
+                      CohortOffers.liveOnly => Colors.amber,
+                      CohortOffers.libraryOnly => _brightCyan,
+                      _ => const Color(0xFFA855F7),
+                    },
+                  ),
               ],
             ),
           ),
+
+          // An institution's cohort is priced by the institution.
+          if (!cohort.belongsToInstitution && widget.onUpdateCohort != null) ...[
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                key: Key('cohort_offers_${cohort.id}'),
+                onPressed: () => EditCohortOffersModal.show(context, cohort: cohort, onSave: widget.onUpdateCohort!),
+                icon: const Icon(Icons.sell_outlined, size: 16, color: Colors.amber),
+                label: const Text('تعديل العروض والأسعار', style: TextStyle(color: Colors.white, fontSize: 12.5)),
+                style: OutlinedButton.styleFrom(
+                  side: BorderSide(color: Colors.amber.withValues(alpha: 0.6)),
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+              ),
+            ),
+          ],
 
           const SizedBox(height: 14),
 

@@ -90,6 +90,7 @@ class PaymentGatewayService
             $order = Order::create([
                 'user_id' => $student->id,
                 'course_id' => $course->id,
+                'package_type' => Order::PRODUCT_COURSE,
                 'amount' => $amount,
                 'currency' => 'DZD',
                 'status' => Order::STATUS_COMPLETED,
@@ -110,6 +111,7 @@ class PaymentGatewayService
                 'institution_id' => $course->institution_id,
                 'order_id' => $order->id,
                 'course_id' => $course->id,
+                'package_type' => Order::PRODUCT_COURSE,
                 'gross_amount' => $amount,
                 'platform_fee' => $platformFee,
                 'net_amount' => $netTeacherAmount,
@@ -184,6 +186,7 @@ class PaymentGatewayService
             $order = Order::create([
                 'user_id' => $student->id,
                 'course_id' => $course->id,
+                'package_type' => Order::PRODUCT_COURSE,
                 'amount' => $amount,
                 'currency' => 'DZD',
                 'status' => Order::STATUS_COMPLETED,
@@ -202,6 +205,7 @@ class PaymentGatewayService
                 'institution_id' => $course->institution_id,
                 'order_id' => $order->id,
                 'course_id' => $course->id,
+                'package_type' => Order::PRODUCT_COURSE,
                 'gross_amount' => $amount,
                 'platform_fee' => $voucherPlatformFee,
                 'net_amount' => round($amount - $voucherPlatformFee, 2),

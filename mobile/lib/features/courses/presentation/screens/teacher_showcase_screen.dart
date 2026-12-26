@@ -131,6 +131,7 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
           courseTitle: course.title,
           price: course.price,
           category: course.category,
+          teacherName: course.teacherName,
           monetizationController: monetizationController,
           onPaymentSuccess: () {
             widget.controller.loadTeacherShowcase(widget.teacherId);

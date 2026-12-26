@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pindo_future_mobile/features/cohorts/domain/entities/cohort_offers.dart';
+import 'package:pindo_future_mobile/features/cohorts/presentation/widgets/cohort_offers_editor.dart';
+import 'package:pindo_future_mobile/features/teachers/data/models/teacher_dashboard_model.dart';
+import 'package:pindo_future_mobile/features/teachers/presentation/widgets/tabs/teacher_groups_tab.dart';
 import 'package:pindo_future_mobile/core/config/platform_payment_config.dart';
 import 'package:pindo_future_mobile/core/constants/algerian_education_constants.dart';
 import 'package:pindo_future_mobile/features/courses/domain/entities/academic_curriculum.dart';
@@ -105,9 +109,9 @@ void main() {
 
     expect(find.text('ثالثة ثانوي (BAC)'), findsOneWidget);
     expect(find.text('رابعة متوسط (BEM)'), findsNothing);
-    expect(find.textContaining('سعر الحصص المباشرة'), findsOneWidget);
-    expect(find.textContaining('سعر المكتبة فقط'), findsOneWidget);
-    expect(find.textContaining('الباقة المتكاملة'), findsWidgets);
+    for (final offer in ['live_only', 'library_only', 'full_bundle']) {
+      expect(find.byKey(Key('offer_switch_$offer')), findsOneWidget);
+    }
 
     await tester.enterText(
       find.byType(TextFormField).first,
@@ -136,11 +140,7 @@ void main() {
                 cohortName: 'فوج النخبة',
                 teacherName: 'الأستاذ أمين',
                 subject: 'الاجتماعيات',
-                currentPackageName: 'باقة الحصص فقط',
-                liveSessionsPriceDzd: 2200,
-                libraryPriceDzd: 1400,
-                fullBundlePriceDzd: 3200,
-                hasLibrary: true,
+                offers: const CohortOffers(live: 2200, library: 1400, bundle: 3200),
               ),
               child: const Text('Packages'),
             ),
@@ -155,5 +155,65 @@ void main() {
     expect(find.textContaining('2200 دج'), findsWidgets);
     expect(find.textContaining('1400 دج'), findsWidgets);
     expect(find.textContaining('3200 دج'), findsWidgets);
+  });
+
+  TeacherCohortItem cohort({int? institutionId}) => TeacherCohortItem.fromJson({
+        'id': 9, 'name': 'فوج', 'subject': 'رياضيات', 'academic_level': '3AS', 'enrolled_count': 1, 'max_students': 20,
+        'sells_live': true, 'live_sessions_price': 2500, 'sells_library': false, 'library_price': 0,
+        'sells_bundle': false, 'bundle_price': 0, 'monthly_price': 2500, 'institution_id': institutionId,
+      });
+
+  Future<void> openEditor(WidgetTester tester, void Function(int, Map<String, dynamic>) onSaved, {int? institutionId}) async {
+    tester.view.physicalSize = const Size(900, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(body: TeacherGroupsTab(
+        cohorts: [cohort(institutionId: institutionId)],
+        onUpdateCohort: (id, payload) async => onSaved(id, payload),
+      )),
+    ));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('a teacher switches an open cohort to the library only', (tester) async {
+    int? savedId;
+    Map<String, dynamic>? saved;
+    await openEditor(tester, (id, p) {
+      savedId = id;
+      saved = p;
+    });
+    await tester.tap(find.byKey(const Key('cohort_offers_9')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('offer_switch_live_only')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('اختر عرضاً واحداً على الأقل'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('offers_save')));
+    await tester.pumpAndSettle();
+    expect(saved, isNull);
+
+    await tester.tap(find.byKey(const Key('offer_switch_library_only')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('offer_price_library_only')), '1000');
+    await tester.pumpAndSettle();
+    expect(find.text('ربحك: 900 دج'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('offers_save')));
+    await tester.pumpAndSettle();
+    expect(savedId, 9);
+    expect([saved!['sells_live'], saved!['sells_library'], saved!['library_price'], saved!['sells_bundle']], [false, true, 1000.0, false]);
+  });
+
+  testWidgets('the prices of an institution cohort are not edited by its teacher', (tester) async {
+    await openEditor(tester, (_, __) {}, institutionId: 3);
+    expect(find.byKey(const Key('cohort_offers_9')), findsNothing);
+  });
+
+  test('a bundle must make sense next to the single offers', () {
+    String? error(CohortOffers o) => CohortOffersController(offers: o).error;
+    expect(error(const CohortOffers(live: 2500, library: 1500, bundle: 3500)), isNull);
+    expect(error(const CohortOffers(live: 2500, library: 1500, bundle: 2000)), contains('أقل'));
+    expect(error(const CohortOffers(live: 2500, library: 1500, bundle: 4500)), contains('أكبر'));
+    expect(error(const CohortOffers(live: 0)), isNull);
   });
 }

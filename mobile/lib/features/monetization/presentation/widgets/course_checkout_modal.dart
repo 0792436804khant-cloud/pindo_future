@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../../../student/presentation/widgets/modals/algerian_payment_sheet_modal.dart';
+import '../../web_handoff/web_handoff_service.dart';
 import '../controllers/monetization_controller.dart';
 
 class CourseCheckoutModal extends StatefulWidget {
@@ -6,6 +8,7 @@ class CourseCheckoutModal extends StatefulWidget {
   final String courseTitle;
   final double price;
   final String category;
+  final String? teacherName;
   final MonetizationController monetizationController;
   final VoidCallback onPaymentSuccess;
 
@@ -15,6 +18,7 @@ class CourseCheckoutModal extends StatefulWidget {
     required this.courseTitle,
     required this.price,
     required this.category,
+    this.teacherName,
     required this.monetizationController,
     required this.onPaymentSuccess,
   });
@@ -25,6 +29,7 @@ class CourseCheckoutModal extends StatefulWidget {
     required String courseTitle,
     required double price,
     required String category,
+    String? teacherName,
     required MonetizationController monetizationController,
     required VoidCallback onPaymentSuccess,
   }) {
@@ -37,6 +42,7 @@ class CourseCheckoutModal extends StatefulWidget {
         courseTitle: courseTitle,
         price: price,
         category: category,
+        teacherName: teacherName,
         monetizationController: monetizationController,
         onPaymentSuccess: onPaymentSuccess,
       ),
@@ -48,7 +54,7 @@ class CourseCheckoutModal extends StatefulWidget {
 }
 
 class _CourseCheckoutModalState extends State<CourseCheckoutModal> {
-  // Tabs: 0 = Academic Voucher (بطاقة الاشتراك), 1 = Electronic Payment (Edahabia / CIB)
+  // Tabs: 0 = BaridiMob / CCP receipt, 1 = activation code
   int _selectedTab = 0;
 
   final _voucherCodeController = TextEditingController();
@@ -140,7 +146,7 @@ class _CourseCheckoutModalState extends State<CourseCheckoutModal> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text(
-                    'Course Enrollment',
+                    'الاشتراك في الدورة',
                     style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: Colors.white),
                   ),
                   const SizedBox(height: 2),
@@ -161,7 +167,7 @@ class _CourseCheckoutModalState extends State<CourseCheckoutModal> {
                 border: Border.all(color: const Color(0xFF2DD4BF).withValues(alpha: 0.3)),
               ),
               child: Text(
-                '${widget.price.toStringAsFixed(0)} DZD',
+                '${widget.price.toStringAsFixed(0)} دج',
                 style: const TextStyle(
                   fontSize: 15,
                   fontWeight: FontWeight.bold,
@@ -186,16 +192,16 @@ class _CourseCheckoutModalState extends State<CourseCheckoutModal> {
             children: [
               Expanded(
                 child: _tabButton(
-                  title: 'Academic Voucher (بطاقة الاشتراك)',
-                  icon: Icons.confirmation_number_outlined,
+                  title: 'بريدي موب / CCP',
+                  icon: Icons.receipt_long_rounded,
                   isSelected: _selectedTab == 0,
                   onTap: () => setState(() => _selectedTab = 0),
                 ),
               ),
               Expanded(
                 child: _tabButton(
-                  title: 'Edahabia / CIB Card',
-                  icon: Icons.credit_card_rounded,
+                  title: 'رمز التفعيل',
+                  icon: Icons.confirmation_number_outlined,
                   isSelected: _selectedTab == 1,
                   onTap: () => setState(() => _selectedTab = 1),
                 ),
@@ -232,7 +238,7 @@ class _CourseCheckoutModalState extends State<CourseCheckoutModal> {
         ],
 
         // Tab Content
-        if (_selectedTab == 0) _buildVoucherForm(ctrl) else _buildCardForm(ctrl),
+        if (_selectedTab == 0) _buildReceiptForm() else _buildVoucherForm(ctrl),
       ],
     );
   }
@@ -302,7 +308,7 @@ class _CourseCheckoutModalState extends State<CourseCheckoutModal> {
                 SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'Enter your teacher subscription card or academic activation voucher to unlock courses & live credits immediately.',
+                    'اكتب رمز التفعيل الذي تسلمته، وتُفتح الدورة فوراً.',
                     style: TextStyle(color: Color(0xFFCBD5E1), fontSize: 11.5, height: 1.4),
                   ),
                 ),
@@ -316,10 +322,9 @@ class _CourseCheckoutModalState extends State<CourseCheckoutModal> {
             textCapitalization: TextCapitalization.characters,
             style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, letterSpacing: 1.2),
             decoration: InputDecoration(
-              labelText: 'Voucher / Activation Code',
+              labelText: 'رمز التفعيل',
               labelStyle: const TextStyle(color: Color(0xFF2DD4BF), fontSize: 13),
-              hintText: 'e.g. PINDO2026 or BAC2026',
-              hintStyle: const TextStyle(color: Colors.white24, fontSize: 13),
+                      hintStyle: const TextStyle(color: Colors.white24, fontSize: 13),
               prefixIcon: const Icon(Icons.vpn_key_rounded, color: Color(0xFF2DD4BF), size: 20),
               filled: true,
               fillColor: Colors.white.withValues(alpha: 0.06),
@@ -328,7 +333,7 @@ class _CourseCheckoutModalState extends State<CourseCheckoutModal> {
                 borderSide: const BorderSide(color: Colors.white24),
               ),
             ),
-            validator: (v) => (v == null || v.trim().length < 4) ? 'Enter a valid voucher code' : null,
+            validator: (v) => (v == null || v.trim().length < 4) ? 'اكتب رمزاً صحيحاً' : null,
           ),
           const SizedBox(height: 16),
 
@@ -350,7 +355,7 @@ class _CourseCheckoutModalState extends State<CourseCheckoutModal> {
                       child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black),
                     )
                   : const Text(
-                      'Activate & Enroll Instantly',
+                      'تفعيل الدورة',
                       style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
                     ),
             ),
@@ -360,39 +365,46 @@ class _CourseCheckoutModalState extends State<CourseCheckoutModal> {
     );
   }
 
-  /// No real card acquirer (SATIM / CIB) is integrated yet, so the app never collects card
-  /// numbers. The server also refuses the simulated card checkout in production.
-  Widget _buildCardForm(MonetizationController ctrl) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF59E0B).withValues(alpha: 0.10),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFF59E0B).withValues(alpha: 0.4)),
-      ),
-      child: const Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.info_outline, color: Color(0xFFFBBF24), size: 20),
-              SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'الدفع بالبطاقة الذهبية / CIB غير متاح حالياً',
-                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13.5),
-                ),
-              ),
-            ],
+  /// BaridiMob / CCP receipt: the course opens once the administration approves it.
+  Widget _buildReceiptForm() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text(
+          'حوّل المبلغ ببريدي موب أو CCP ثم أرسل صورة الوصل. تُفتح لك الدورة 30 يوماً بعد قبوله.',
+          style: TextStyle(color: Colors.white70, fontSize: 12.5, height: 1.6),
+        ),
+        const SizedBox(height: 14),
+        FilledButton.icon(
+          key: const Key('course_pay_receipt'),
+          style: FilledButton.styleFrom(
+            backgroundColor: const Color(0xFF2DD4BF),
+            foregroundColor: Colors.black,
+            padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 12),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           ),
-          SizedBox(height: 8),
-          Text(
-            'يمكنك التفعيل برمز اشتراك تسلّمه المنصة، أو الدفع عبر بريدي موب / CCP وإرسال الوصل من صفحة الفوج ليتم التفعيل بعد المصادقة.',
-            style: TextStyle(color: Colors.white70, fontSize: 12.5, height: 1.5),
+          onPressed: () {
+            final rootContext = Navigator.of(context, rootNavigator: true).context;
+            Navigator.of(context).pop();
+            AlgerianPaymentSheetModal.show(
+              rootContext,
+              courseId: widget.courseId,
+              cohortName: widget.courseTitle,
+              teacherName: widget.teacherName ?? 'الأستاذ',
+              subject: widget.category,
+              packageName: 'الدورة كاملة',
+              packageType: 'course',
+              priceDzd: widget.price.round(),
+            );
+          },
+          icon: const Icon(Icons.receipt_long_rounded, size: 18),
+          label: Text(
+            WebHandoffService.ctaLabel('الدفع وإرسال الوصل (${widget.price.toStringAsFixed(0)} دج)'),
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontWeight: FontWeight.bold),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
@@ -434,12 +446,12 @@ class _CourseCheckoutModalState extends State<CourseCheckoutModal> {
         ),
         const SizedBox(height: 14),
         const Text(
-          'Enrollment Successful!',
+          'تم الاشتراك بنجاح',
           style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white),
         ),
         const SizedBox(height: 4),
         Text(
-          'You are now enrolled in ${widget.courseTitle}.',
+          'الدورة «${widget.courseTitle}» مفتوحة لك الآن.',
           textAlign: TextAlign.center,
           style: const TextStyle(fontSize: 12.5, color: Colors.white60),
         ),
@@ -454,13 +466,13 @@ class _CourseCheckoutModalState extends State<CourseCheckoutModal> {
           ),
           child: Column(
             children: [
-              _buildPriceRow('Order Number', order?.orderNumber ?? 'ORD_2026'),
+              _buildPriceRow('رقم الطلب', order?.orderNumber ?? '-'),
               const SizedBox(height: 6),
-              _buildPriceRow('Receipt Reference', order?.receiptNumber ?? 'RCP_XXXX'),
+              _buildPriceRow('رقم الوصل', order?.receiptNumber ?? '-'),
               const SizedBox(height: 6),
-              _buildPriceRow('Method', order?.paymentMethod == 'activation_voucher' ? 'Academic Voucher' : 'E-Payment'),
+              _buildPriceRow('الطريقة', 'رمز التفعيل'),
               const SizedBox(height: 6),
-              _buildPriceRow('Session Balance Added', '+4 Credits (Live)', isBold: true),
+              _buildPriceRow('رصيد الحصص المضاف', '+4 حصص', isBold: true),
             ],
           ),
         ),
@@ -477,7 +489,7 @@ class _CourseCheckoutModalState extends State<CourseCheckoutModal> {
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             ),
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Access Course Now', style: TextStyle(fontWeight: FontWeight.bold)),
+            child: const Text('فتح الدورة', style: TextStyle(fontWeight: FontWeight.bold)),
           ),
         ),
       ],

@@ -162,6 +162,12 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
     }
   }
 
+  Future<void> _updateCohort(int cohortId, Map<String, dynamic> payload) async {
+    final token = _currentUser.token ?? await AuthLocalDataSourceImpl().getToken();
+    await ApiClient().put('/teacher/cohorts/$cohortId', body: payload, token: token);
+    await _fetchDashboardData();
+  }
+
   Future<void> _createSession(Map<String, dynamic> payload) async {
     final cohortId = payload['cohort_id'];
     if (cohortId == null) {
@@ -664,6 +670,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
               TeacherGroupsTab(
                 cohorts: _dashboard.cohorts,
                 onCreateCohort: _createCohort,
+                onUpdateCohort: _updateCohort,
                 onRefresh: _fetchDashboardData,
                 teacherName: _currentUser.name,
                 allowedTeachingYears: _dashboard.teacherProfile.teachingYears.isNotEmpty

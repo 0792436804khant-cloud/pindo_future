@@ -12,6 +12,7 @@ use App\Models\TeacherEarning;
 use App\Models\User;
 use App\Services\CacheManagerService;
 use App\Services\Cohorts\CohortCreationService;
+use App\Support\CohortOffers;
 use App\Support\InstitutionAccess;
 use App\Support\TeachingTracks;
 
@@ -65,7 +66,7 @@ class InstitutionCohortService
         }
         unset($validated['track']);
 
-        $cohort->fill($validated)->save();
+        CohortOffers::fill($cohort, $validated)->save();
         app(CacheManagerService::class)->invalidateTeacher($cohort->teacher_id);
         if ($previousTeacher && $previousTeacher !== $cohort->teacher_id) {
             app(CacheManagerService::class)->invalidateTeacher($previousTeacher);
@@ -104,9 +105,16 @@ class InstitutionCohortService
             'max_students' => $cohort->max_students,
             'enrolled_count' => $cohort->enrolled_count,
             'monthly_price' => $cohort->monthly_price,
+            'sells_live' => $cohort->sells_live,
             'live_sessions_price' => $cohort->live_sessions_price,
+            'sells_library' => $cohort->sells_library,
             'library_price' => $cohort->library_price,
+            'sells_bundle' => $cohort->sells_bundle,
             'bundle_price' => $cohort->bundle_price,
+            'offers' => $cohort->offers(),
+            'extra_sessions_count' => (int) $cohort->extra_sessions_count,
+            'extra_sessions_is_paid' => (bool) $cohort->extra_sessions_is_paid,
+            'extra_session_price_dzd' => (float) $cohort->extra_session_price_dzd,
             'included_sessions_count' => $cohort->included_sessions_count,
             'schedule' => $cohort->schedule ?? [],
             'description' => $cohort->description,

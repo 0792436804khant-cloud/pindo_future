@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Institution;
 
+use App\Support\CohortOffers;
 use App\Support\TeachingTracks;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -28,6 +29,9 @@ class UpdateInstitutionCohortRequest extends FormRequest
             'bundle_price' => ['sometimes', 'numeric', 'min:0'],
             'include_library' => ['sometimes', 'boolean'],
             'included_sessions_count' => ['sometimes', 'integer', 'min:1', 'max:100'],
+            'extra_sessions_count' => ['sometimes', 'integer', 'min:0', 'max:50'],
+            'extra_sessions_is_paid' => ['sometimes', 'boolean'],
+            'extra_session_price_dzd' => ['sometimes', 'numeric', 'min:0'],
             'schedule' => ['nullable', 'array'],
             'is_active' => ['sometimes', 'boolean'],
             'description' => ['nullable', 'string'],
@@ -35,6 +39,6 @@ class UpdateInstitutionCohortRequest extends FormRequest
             'cefr_level' => [$track === TeachingTracks::LANGUAGES ? 'sometimes' : 'prohibited', 'string', 'in:' . implode(',', TeachingTracks::CEFR_LEVELS)],
             'field' => [$track === TeachingTracks::ACADEMY ? 'sometimes' : 'prohibited', 'string', 'in:' . implode(',', array_keys(TeachingTracks::ACADEMY_FIELDS))],
             'level_label' => ['nullable', 'string', 'max:60'],
-        ];
+        ] + CohortOffers::rules();
     }
 }

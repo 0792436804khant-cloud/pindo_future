@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pindo_future_mobile/features/cohorts/domain/entities/cohort_offers.dart';
 import 'package:pindo_future_mobile/features/auth/domain/entities/user.dart';
 import 'package:pindo_future_mobile/features/auth/presentation/controllers/auth_controller.dart';
 import 'package:pindo_future_mobile/features/auth/presentation/screens/dashboards/student_dashboard_screen.dart';
@@ -185,7 +186,8 @@ void main() {
                       cohortName: 'فوج النخبة للبكالوريا',
                       teacherName: 'الأستاذ بن عيسى',
                       subject: 'الرياضيات',
-                      currentPackageName: 'باقة الحصص فقط',
+                      offers: const CohortOffers(live: 2500, library: 1500, bundle: 3500),
+                      currentPackageType: 'live_only',
                     ),
                     child: const Text('Open Package Modal'),
                   ),
@@ -214,9 +216,9 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
 
       expect(find.textContaining('اختر باقة الاشتراك المناسبة'), findsOneWidget);
-      expect(find.textContaining('باقة الحصص فقط'), findsWidgets);
-      expect(find.textContaining('باقة المكتبة الرقمية فقط'), findsWidgets);
-      expect(find.textContaining('الباقة المتكاملة'), findsWidgets);
+      for (final offer in ['live_only', 'library_only', 'full_bundle']) {
+        expect(find.byKey(Key('package_$offer')), findsOneWidget);
+      }
 
       // Close modal
       await tester.tap(find.byIcon(Icons.close));
