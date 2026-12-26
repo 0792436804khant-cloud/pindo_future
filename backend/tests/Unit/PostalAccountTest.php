@@ -24,7 +24,7 @@ class PostalAccountTest extends TestCase
 
     public function test_a_ccp_number_with_or_without_its_key(): void
     {
-        foreach (['41475368', '0041475368', '0041475368 76', '٤١٤٧٥٣٦٨'] as $typed) {
+        foreach (['41475368', '0041475368', '0041475368 76', '41475368 clé 76', '٤١٤٧٥٣٦٨'] as $typed) {
             $this->assertSame('0041475368', PostalAccount::parse($typed)->number);
         }
         $this->assertSame('00799999004147536876', PostalAccount::ripOf('41475368'));

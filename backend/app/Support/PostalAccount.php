@@ -35,8 +35,9 @@ final class PostalAccount
             return null;
         }
 
-        // 11 or 12 digits: the CCP number followed by its two-digit key.
-        $ccp = str_pad($length > 10 ? substr($digits, 0, -2) : $digits, 10, '0', STR_PAD_LEFT);
+        // The CCP number followed by its two-digit key: 11 or 12 digits, or written apart («41475368 76»).
+        $keyApart = preg_match('/^\D*\d{3,10}\D+\d{2}\D*$/', self::latin((string) $typed)) === 1;
+        $ccp = str_pad($length > 10 || $keyApart ? substr($digits, 0, -2) : $digits, 10, '0', STR_PAD_LEFT);
 
         return new self($ccp, $ccp, null);
     }

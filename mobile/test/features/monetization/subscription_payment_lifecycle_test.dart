@@ -190,8 +190,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
 
       // Check RIP and Holder name are displayed
-      expect(find.textContaining(PlatformPaymentConfig.formattedRip), findsOneWidget);
-      expect(find.textContaining(PlatformPaymentConfig.accountHolderName), findsWidgets);
+      expect(find.textContaining('007 99999 0041475368 76'), findsOneWidget);
+      expect(find.textContaining('Pindo Future'), findsWidgets);
     });
   });
 }

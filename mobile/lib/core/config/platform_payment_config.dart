@@ -1,24 +1,6 @@
-/// Central configuration for Algerian payment gateways, BaridiMob / CCP accounts,
-/// and automated platform commission calculations.
+/// Package names and commission calculations. The platform account comes from the server
+/// (`PaymentAccountService`), because the owner can change it.
 class PlatformPaymentConfig {
-  /// Official platform BaridiMob Relevé d'Identité Postale (RIP)
-  static const String rip = '00799999004147536876';
-
-  /// Standard formatted RIP for visual readability
-  static const String formattedRip = '007 99999 0041475368 76';
-
-  /// Postal CCP account number
-  static const String ccpAccountNumber = '0041475368';
-
-  /// CCP Key
-  static const String ccpKey = '76';
-
-  /// Official account holder name displayed to students in BaridiMob
-  static const String accountHolderName = 'منصة بيندو فيوتشر للتعليم (Pindo Future)';
-
-  /// Bank / Postal provider
-  static const String bankProvider = 'بريد الجزائر (Algérie Poste)';
-
   // --- Platform Commission Rates (Admin & Teacher Split Analytics) ---
   /// Platform commission rate on live / in-person sessions (15%)
   static const double liveSessionsCommissionRate = 0.15;
