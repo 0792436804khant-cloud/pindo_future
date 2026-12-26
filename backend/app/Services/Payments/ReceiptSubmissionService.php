@@ -83,7 +83,7 @@ class ReceiptSubmissionService
                 'notes' => $input['notes'] ?? null,
                 'is_renewal' => $member?->status === 'active',
                 // Kept only when it differs: the student was shown another price than the one due.
-                'shown_price' => $shownPrice !== null && abs($shownPrice - $product->price()) >= 0.01 ? $shownPrice : null,
+                'shown_price' => $shownPrice !== null && abs($shownPrice - $product->price()) >= 1 ? $shownPrice : null,
             ],
         ]);
 

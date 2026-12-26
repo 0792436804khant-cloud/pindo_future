@@ -340,7 +340,7 @@ class StudyCohort extends Model
         $old = $this->previous_offers['prices'][$packageType] ?? null;
 
         return $old !== null
-            && abs($old - $shownPrice) < 0.01
+            && abs($old - $shownPrice) < 1   // the app shows whole dinars
             && now()->lt($this->previous_offers['until'] ?? '1970-01-01');
     }
 

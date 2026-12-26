@@ -187,7 +187,9 @@ class CohortEnrollmentController extends Controller
             'package_type' => ['nullable', 'string', Rule::in(StudyCohort::PACKAGES)],
         ]);
 
-        $packageType = $this->chosenPackage($cohort, $validated['package_type'] ?? null);
+        // Older apps always ask for the bundle of a free cohort, even when it has live sessions only.
+        $asked = $validated['package_type'] ?? null;
+        $packageType = $this->chosenPackage($cohort, $asked !== null && $cohort->isFree() && ! $cohort->sellsPackage($asked) ? null : $asked);
 
         $pricing = $cohort->resolvePackagePricing($packageType);
 

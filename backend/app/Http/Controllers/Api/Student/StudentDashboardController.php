@@ -171,6 +171,9 @@ class StudentDashboardController extends Controller
                             // Today's prices, for renewing or changing the package.
                             'renewal' => $cohort->is_active ? [
                                 'offers' => $cohort->offers(),
+                                'sells_live' => $cohort->sells_live,
+                                'sells_library' => $cohort->sells_library,
+                                'sells_bundle' => $cohort->sells_bundle,
                                 // Read by app versions from before separate offers.
                                 'live_price' => (int) round((float) $cohort->live_sessions_price),
                                 'library_price' => (int) round((float) $cohort->library_price),

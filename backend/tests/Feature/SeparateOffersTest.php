@@ -241,6 +241,13 @@ class SeparateOffersTest extends TestCase
         $this->assertSame(0, TeacherEarning::count());
     }
 
+    public function test_older_apps_join_a_free_cohort_without_library(): void
+    {
+        $cohort = $this->cohort(['sells_live' => true, 'live_sessions_price' => 0]);
+        $this->actingAs($this->makeUser('student'), 'sanctum')->postJson("/api/v1/student/cohorts/{$cohort->id}/join", ['package_type' => 'full_bundle'])->assertSuccessful();
+        $this->assertSame([true, false], [CohortMember::sole()->live_access, CohortMember::sole()->library_access]);
+    }
+
     public function test_an_invited_student_enters_with_what_is_free_only(): void
     {
         $free = ['sells_live' => true, 'live_sessions_price' => 0, 'sells_library' => true, 'library_price' => 800, 'sells_bundle' => false];
