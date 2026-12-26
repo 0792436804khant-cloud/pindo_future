@@ -6,6 +6,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 import '../../domain/entities/user.dart';
 import '../controllers/auth_controller.dart';
 import '../widgets/privacy_policy_modal.dart';
+import '../widgets/forgot_password_sheet.dart';
 import '../../../../core/constants/algerian_education_constants.dart';
 import '../../../../core/widgets/glassmorphism.dart';
 
@@ -187,6 +188,18 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
     // saves them for this account (and never attaches the password to another saved account).
     // A failed attempt is discarded so a wrong password is never offered for saving.
     TextInput.finishAutofillContext(shouldSave: success);
+  }
+
+  Future<void> _forgotPassword() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final email = await ForgotPasswordSheet.show(context, initialEmail: _loginEmailController.text.trim());
+    if (email == null || !mounted) return;
+    _loginEmailController.text = email;
+    _loginPasswordController.clear();
+    messenger.showSnackBar(const SnackBar(
+      content: Text('تم تغيير كلمة السر. ادخل الآن بكلمة السر الجديدة.', textDirection: TextDirection.rtl),
+      backgroundColor: Color(0xFF10B981),
+    ));
   }
 
   Future<String?> _askTwoFactorCode(String? message) {
@@ -1097,7 +1110,15 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
               return null;
             },
           ),
-          const SizedBox(height: 14),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton(
+              key: const Key('forgot_password_link'),
+              onPressed: _forgotPassword,
+              child: const Text('نسيت كلمة السر؟', style: TextStyle(color: Color(0xFF93C5FD), fontSize: 12.5)),
+            ),
+          ),
+          const SizedBox(height: 4),
 
           // Security Protection Badge
           Container(

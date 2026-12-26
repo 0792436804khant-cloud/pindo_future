@@ -24,6 +24,8 @@ class ApiConstants {
   // Authentication endpoints
   static const String registerEndpoint = '/auth/register';
   static const String loginEndpoint = '/auth/login';
+  static const String forgotPasswordEndpoint = '/auth/password/forgot';
+  static const String resetPasswordEndpoint = '/auth/password/reset';
   static const String logoutEndpoint = '/auth/logout';
   static const String impersonationExchangeEndpoint = '/auth/impersonation/exchange';
   static const String impersonationEndEndpoint = '/auth/impersonation/end';

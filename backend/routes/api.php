@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\CheckoutController;
 use App\Http\Controllers\Api\ClassroomSessionController;
 use App\Http\Controllers\Api\HealthController;
 use App\Http\Controllers\Api\ParentOversightController;
+use App\Http\Controllers\Api\PasswordResetController;
 use App\Http\Controllers\Api\PublicCourseController;
 use App\Http\Controllers\Api\Student\CohortEnrollmentController;
 use App\Http\Controllers\Api\Teacher\CohortController;
@@ -48,6 +49,14 @@ Route::prefix('auth')->group(function () {
         ->middleware('throttle:30,1')
         ->name('api.v1.auth.register');
     Route::post('/login', [AuthController::class, 'login'])->name('api.v1.auth.login');
+
+    // Forgotten password: a 6-digit code by email. Limits per account are in PasswordResetService.
+    Route::post('/password/forgot', [PasswordResetController::class, 'send'])
+        ->middleware('throttle:password-reset')
+        ->name('api.v1.auth.password.forgot');
+    Route::post('/password/reset', [PasswordResetController::class, 'reset'])
+        ->middleware('throttle:password-reset')
+        ->name('api.v1.auth.password.reset');
 
     Route::middleware('auth:sanctum')->group(function () {
         Route::get('/me', [AuthController::class, 'me'])->name('api.v1.auth.me');
