@@ -58,6 +58,7 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
         'remember_token',
         'two_factor_secret',
         'two_factor_recovery_codes',
+        'guardian_link_code', // secret: whoever has it can follow the student
     ];
 
     /**
@@ -108,64 +109,36 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
                     $user->student_id = 'STU_' . strtoupper(Str::random(6));
                 }
                 if (empty($user->guardian_link_code)) {
-                    $user->guardian_link_code = 'PINDO-STU-' . strtoupper(Str::random(5));
+                    $user->guardian_link_code = self::newGuardianCode();
                 }
             }
         });
     }
 
-    /**
-     * Resolve a student user by numeric ID, email, student_id, guardian_link_code,
-     * displayed passport code (PINDO-FAM-XXXX / STU_XXXX_YYYY), or guardian linking_code.
-     */
-    public static function resolveStudentByIdentifier(?string $identifier): ?self
+    /** Secret code a student gives to a guardian: 60 random bits, without look-alike characters. */
+    public static function newGuardianCode(): string
     {
-        $identifier = trim((string) $identifier);
-        if ($identifier === '') {
-            return null;
-        }
-
-        $lower = mb_strtolower($identifier, 'UTF-8');
-
-        $student = static::where('role', Role::STUDENT)
-            ->where(function ($query) use ($identifier, $lower) {
-                if (ctype_digit($identifier)) {
-                    $query->orWhere('id', (int) $identifier);
-                }
-
-                $query->orWhereRaw('LOWER(student_id) = ?', [$lower])
-                    ->orWhereRaw('LOWER(guardian_link_code) = ?', [$lower])
-                    ->orWhereRaw('LOWER(email) = ?', [$lower]);
-            })
-            ->first();
-
-        if ($student) {
-            return $student;
-        }
-
-        $student = static::where('role', Role::STUDENT)
-            ->whereHas('guardians', function ($q) use ($lower) {
-                $q->whereRaw('LOWER(linking_code) = ?', [$lower]);
-            })
-            ->first();
-
-        if ($student) {
-            return $student;
-        }
-
-        if (
-            preg_match('/^PINDO-FAM-0*(\d+)$/i', $identifier, $matches) ||
-            preg_match('/^STU_0*(\d+)_\d{4}$/i', $identifier, $matches)
-        ) {
-            $derivedId = (int) $matches[1];
-            if ($derivedId > 0) {
-                return static::where('role', Role::STUDENT)
-                    ->where('id', $derivedId)
-                    ->first();
+        $alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        $groups = [];
+        for ($g = 0; $g < 3; $g++) {
+            $group = '';
+            for ($i = 0; $i < 4; $i++) {
+                $group .= $alphabet[random_int(0, strlen($alphabet) - 1)];
             }
+            $groups[] = $group;
         }
 
-        return null;
+        return 'PINDO-STU-' . implode('-', $groups);
+    }
+
+    /** The student with exactly this e-mail or student number (STU_...), as a teacher types it. */
+    public static function findStudentByEmailOrNumber(?string $identifier): ?self
+    {
+        $identifier = mb_strtolower(trim((string) $identifier), 'UTF-8');
+
+        return $identifier === '' ? null : static::where('role', Role::STUDENT)
+            ->where(fn ($q) => $q->whereRaw('LOWER(student_id) = ?', [$identifier])->orWhereRaw('LOWER(email) = ?', [$identifier]))
+            ->first();
     }
 
     /**

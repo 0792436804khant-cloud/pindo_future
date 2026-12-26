@@ -113,7 +113,6 @@ class TeacherPublicController extends Controller
             return [
                 'id' => $teacher->id,
                 'name' => $teacher->name,
-                'email' => $teacher->email,
                 'teacher_id' => $teacher->teacher_id,
                 'deep_link_url' => $teacher->deep_link_url,
                 'teaching_levels' => $teacher->teaching_levels ?? [],
@@ -224,7 +223,6 @@ class TeacherPublicController extends Controller
                 'teacher' => [
                     'id' => $teacher->id,
                     'name' => $teacher->name,
-                    'email' => $teacher->email,
                     'teacher_id' => $teacher->teacher_id,
                     'deep_link_url' => $teacher->deep_link_url,
                     'teaching_levels' => $teacher->teaching_levels ?? [],

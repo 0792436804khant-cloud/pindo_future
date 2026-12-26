@@ -133,7 +133,7 @@ Route::middleware(['auth:sanctum', 'teacher'])->prefix('teacher')->group(functio
     Route::put('/cohorts/{id}', [CohortController::class, 'update'])->name('api.v1.teacher.cohorts.update');
     Route::delete('/cohorts/{id}', [CohortController::class, 'destroy'])->name('api.v1.teacher.cohorts.destroy');
     Route::get('/cohorts/{id}/members', [CohortController::class, 'members'])->name('api.v1.teacher.cohorts.members');
-    Route::post('/cohorts/{id}/members', [CohortController::class, 'addMember'])->name('api.v1.teacher.cohorts.members.add');
+    Route::post('/cohorts/{id}/members', [CohortController::class, 'addMember'])->middleware('throttle:30,1,add-member')->name('api.v1.teacher.cohorts.members.add');
     Route::delete('/cohorts/{id}/members/{studentId}', [CohortController::class, 'removeMember'])->name('api.v1.teacher.cohorts.members.remove');
     Route::post('/cohorts/{id}/sessions', [CohortController::class, 'createSession'])->name('api.v1.teacher.cohorts.sessions.store');
 
@@ -298,7 +298,9 @@ Route::middleware('auth:sanctum')->group(function () {
     // Phase 1: Student Study Cohorts
     Route::get('/student/cohorts', [CohortEnrollmentController::class, 'myCohorts'])->name('api.v1.student.cohorts.index');
     Route::post('/student/cohorts/{id}/join', [CohortEnrollmentController::class, 'join'])->name('api.v1.student.cohorts.join');
-    Route::post('/student/cohorts/{id}/subscribe-receipt', [CohortEnrollmentController::class, 'subscribeWithReceipt'])->name('api.v1.student.cohorts.subscribe_receipt');
+    Route::get('/student/guardians', [\App\Http\Controllers\Api\Student\GuardianController::class, 'index'])->name('api.v1.student.guardians.index');
+    Route::delete('/student/guardians/{guardianId}', [\App\Http\Controllers\Api\Student\GuardianController::class, 'destroy'])->whereNumber('guardianId')->name('api.v1.student.guardians.destroy');
+    Route::post('/student/cohorts/{id}/subscribe-receipt', [CohortEnrollmentController::class, 'subscribeWithReceipt'])->middleware('throttle:10,1,receipt')->name('api.v1.student.cohorts.subscribe_receipt');
     Route::delete('/student/cohorts/{id}/leave', [CohortEnrollmentController::class, 'leave'])->name('api.v1.student.cohorts.leave');
 
     // Real-Time Cohort Chat & Social Read Receipts
@@ -339,7 +341,7 @@ Route::prefix('exams')->group(function () {
 
 // Phase 6: Parent Portal & Guardian Oversight Engine (Protected: auth:sanctum + parent)
 Route::middleware(['auth:sanctum', 'parent'])->prefix('parent')->group(function () {
-    Route::post('/link-child', [ParentOversightController::class, 'linkChild'])->name('api.v1.parent.link_child');
+    Route::post('/link-child', [ParentOversightController::class, 'linkChild'])->middleware('throttle:10,1,link-child')->name('api.v1.parent.link_child');
     Route::get('/children', [ParentOversightController::class, 'getChildren'])->name('api.v1.parent.children.index');
     Route::get('/children/{studentId}/academics', [ParentOversightController::class, 'getAcademics'])->name('api.v1.parent.children.academics');
     Route::get('/children/{studentId}/attendance', [ParentOversightController::class, 'getAttendance'])->name('api.v1.parent.children.attendance');
