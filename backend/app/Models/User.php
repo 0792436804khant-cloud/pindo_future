@@ -389,6 +389,21 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
         return $this->role === Role::ADMIN;
     }
 
+    /**
+     * The account of an address. Phone keyboards capitalise the first letter, so another case is
+     * accepted when it can only mean one account.
+     */
+    public static function findByEmail(string $email): ?self
+    {
+        $exact = self::where('email', $email)->first();
+        if ($exact) {
+            return $exact;
+        }
+        $same = self::whereRaw('lower(email) = ?', [mb_strtolower($email)])->limit(2)->get();
+
+        return $same->count() === 1 ? $same->first() : null;
+    }
+
     /** A staff account (users.role = staff) whose powers come only from its staff roles. */
     public function isStaff(): bool
     {

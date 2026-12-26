@@ -140,7 +140,7 @@ class AuthController extends Controller
             ], 429);
         }
 
-        $user = User::where('email', $validated['email'])->first();
+        $user = User::findByEmail($validated['email']);
 
         if (! $user || ! Hash::check($validated['password'], $user->password)) {
             RateLimiter::hit($throttleKey, 60);
