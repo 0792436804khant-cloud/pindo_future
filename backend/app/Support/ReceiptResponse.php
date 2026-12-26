@@ -22,6 +22,7 @@ class ReceiptResponse
                 'payment_method' => $order->payment_method,
                 'package_type' => $order->package_type,
                 'product_name' => $order->productLabel(),
+                'review_due_at' => $order->review_due_at?->toIso8601String(),
                 'receipt_image_url' => $order->receiptViewUrl(),
             ],
         ], 201);

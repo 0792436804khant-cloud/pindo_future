@@ -8,6 +8,7 @@ use App\Models\Order;
 use App\Models\User;
 use App\Services\Admin\AdminActionException;
 use App\Services\CacheManagerService;
+use App\Support\PostalAccount;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -15,10 +16,14 @@ use Illuminate\Support\Facades\Storage;
 /** A student sends a payment receipt. Nothing opens until the administration approves it. */
 class ReceiptSubmissionService
 {
-    public function __construct(private readonly CacheManagerService $cache) {}
+    public function __construct(
+        private readonly CacheManagerService $cache,
+        private readonly ReceiptQueue $queue,
+    ) {}
 
     /**
-     * @param  array{payment_method: string, tx_reference?: ?string, notes?: ?string, shown_price?: ?float}  $input
+     * @param  array{payment_method: string, tx_reference?: ?string, notes?: ?string, shown_price?: ?float, sender_account?: ?string,
+     *     sender_name?: ?string, paid_amount?: ?float, transfer_date?: ?string, destination_account?: ?string}  $input
      *
      * @throws ReceiptAlreadyPending
      */
@@ -65,6 +70,8 @@ class ReceiptSubmissionService
             : null;
         $shownPrice = isset($input['shown_price']) ? (float) $input['shown_price'] : null;
 
+        $sender = PostalAccount::parse($input['sender_account'] ?? null);
+
         $order = Order::create($product->target + [
             'user_id' => $student->id,
             'package_type' => $product->type,
@@ -76,6 +83,13 @@ class ReceiptSubmissionService
             'receipt_image_path' => $path,
             'receipt_hash' => hash_file('sha256', $file->getRealPath()),
             'tx_reference' => mb_strtoupper(preg_replace('/\s+/u', '', $input['tx_reference'] ?? '')) ?: null,
+            'sender_account' => $sender?->number,
+            'sender_ccp' => $sender?->ccp,
+            'sender_name' => $input['sender_name'] ?? null,
+            'paid_amount' => $input['paid_amount'] ?? null,
+            'transfer_date' => $input['transfer_date'] ?? null,
+            'destination_account' => $input['destination_account'] ?? null,
+            'review_due_at' => $this->queue->dueAt($product),
             'payment_metadata' => [
                 'original_filename' => $file->getClientOriginalName(),
                 'mime_type' => $file->getClientMimeType(),

@@ -81,6 +81,7 @@ done) &
 (while true; do
     sleep 60
     php artisan pindo:scan-live-alerts >/dev/null 2>&1 || true
+    php artisan pindo:alert-late-receipts >/dev/null 2>&1 || true
 done) &
 
 (while true; do

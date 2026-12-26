@@ -196,31 +196,50 @@ class ReceiptReviewService
     }
 
     /**
-     * Other orders that used the same receipt image (hash) or the same BaridiMob transaction
-     * reference: the classic way one payment is submitted twice.
+     * Other orders that show the same receipt image (hash), the same transaction number, or the
+     * same sender, amount and day: the classic ways one payment is submitted twice.
      *
      * @return Collection<int, Order>
      */
     public function duplicatesOf(Order $order): Collection
     {
-        if (blank($order->receipt_hash) && blank($order->tx_reference)) {
+        $sameTransfer = $order->sender_account !== null && $order->paid_amount !== null && $order->transfer_date !== null;
+        if (blank($order->receipt_hash) && blank($order->tx_reference) && ! $sameTransfer) {
             return new Collection;
         }
 
         return Order::query()
             ->with('user:id,name')
             ->whereKeyNot($order->id)
-            ->where(function ($q) use ($order) {
+            ->where(function ($q) use ($order, $sameTransfer) {
                 if (filled($order->receipt_hash)) {
                     $q->orWhere('receipt_hash', $order->receipt_hash);
                 }
                 if (filled($order->tx_reference)) {
                     $q->orWhere('tx_reference', $order->tx_reference);
                 }
+                if ($sameTransfer) {
+                    // Two different transaction numbers prove two different transfers.
+                    $q->orWhere(fn ($q) => $q
+                        ->where('sender_account', $order->sender_account)
+                        ->where('paid_amount', $order->paid_amount)
+                        ->whereDate('transfer_date', $order->transfer_date)
+                        ->when(filled($order->tx_reference), fn ($q) => $q->whereNull('tx_reference')));
+                }
             })
             ->latest()
             ->limit(10)
             ->get();
+    }
+
+    /** Why another order is in duplicatesOf(). */
+    public function matchLabel(Order $order, Order $other): string
+    {
+        return match (true) {
+            filled($order->receipt_hash) && $order->receipt_hash === $other->receipt_hash => 'نفس صورة الوصل',
+            filled($order->tx_reference) && $order->tx_reference === $other->tx_reference => 'نفس رقم العملية',
+            default => 'نفس المرسل والمبلغ والتاريخ',
+        };
     }
 
     /** @return array{0: int|null, 1: Carbon, 2: string} teacher id, end date, what the student has now */

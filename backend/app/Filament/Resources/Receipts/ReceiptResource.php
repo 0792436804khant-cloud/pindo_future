@@ -11,7 +11,12 @@ use App\Models\Order;
 use App\Models\StudyCohort;
 use App\Models\User;
 use App\Services\Admin\ReceiptReviewService;
+use App\Services\Payments\PlatformAccount;
+use App\Services\Payments\ReceiptChecks;
+use App\Services\Payments\ReceiptQueue;
+use App\Support\PostalAccount;
 use BackedEnum;
+use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\ViewAction;
 use Filament\Infolists\Components\ImageEntry;
@@ -69,14 +74,27 @@ class ReceiptResource extends Resource
 
     public static function getNavigationBadge(): ?string
     {
-        $n = Order::where('status', Order::STATUS_PENDING)->whereNotNull('receipt_image_path')->count();
+        $n = self::counts()['waiting'];
 
         return $n > 0 ? (string) $n : null;
     }
 
     public static function getNavigationBadgeColor(): ?string
     {
-        return 'warning';
+        return self::counts()['late'] > 0 ? 'danger' : 'warning';
+    }
+
+    public static function getNavigationBadgeTooltip(): ?string
+    {
+        $late = self::counts()['late'];
+
+        return $late > 0 ? "تجاوزت مهلتها: {$late}" : null;
+    }
+
+    /** @return array{waiting: int, late: int} */
+    private static function counts(): array
+    {
+        return once(fn () => app(ReceiptQueue::class)->counts());
     }
 
     public static function getEloquentQuery(): Builder
@@ -88,7 +106,8 @@ class ReceiptResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
-            ->defaultSort('created_at', 'desc')
+            // The nearest deadline first: the oldest receipts, and extra sessions about to start.
+            ->defaultSort('review_due_at')
             ->poll('20s')
             ->groups([self::teacherGroup()])
             ->defaultGroup('teacher')
@@ -112,14 +131,17 @@ class ReceiptResource extends Resource
                     // An extra session is worth nothing once it is over: its time is shown to review it first.
                     ->description(fn (Order $r) => $r->classroomSession?->scheduled_at?->copy()->timezone('Africa/Algiers')->format('m-d H:i')),
                 TextColumn::make('amount')->label('المبلغ')->formatStateUsing(fn ($state) => AdminFormat::dzd($state))->sortable(),
-                IconColumn::make('duplicate')->label('تكرار؟')->boolean()
-                    ->getStateUsing(fn (Order $r) => self::hasDuplicate($r))
+                IconColumn::make('problems')->label('تنبيه')->boolean()
+                    ->getStateUsing(fn (Order $r) => self::problems($r) !== [])
                     ->trueIcon(Heroicon::OutlinedExclamationTriangle)->trueColor('danger')->falseIcon(Heroicon::OutlinedCheckCircle)->falseColor('gray')
-                    ->tooltip(fn (Order $r) => self::hasDuplicate($r) ? 'نفس صورة الوصل أو رقم العملية مستعمل في طلب آخر' : null),
+                    ->tooltip(fn (Order $r) => collect(self::problems($r))->implode("\n") ?: null),
                 TextColumn::make('status')->label('الحالة')->badge()
                     ->formatStateUsing(fn ($state) => self::STATUSES[$state] ?? $state)
                     ->color(fn ($state) => match ($state) { 'completed' => 'success', 'pending' => 'warning', 'failed' => 'danger', default => 'gray' }),
-                TextColumn::make('created_at')->label('أُرسل')->since()->sortable(),
+                TextColumn::make('review_due_at')->label('الوقت الباقي')->sortable()->badge()->placeholder('—')
+                    ->getStateUsing(fn (Order $r) => $r->status === Order::STATUS_PENDING ? self::timeLeft($r) : null)
+                    ->color(fn (Order $r) => self::timeColor($r))
+                    ->description(fn (Order $r) => 'أُرسل ' . $r->created_at?->copy()->locale('ar')->diffForHumans()),
             ])
             ->filters([
                 SelectFilter::make('status')->label('الحالة')->options(self::STATUSES)->default('pending'),
@@ -172,7 +194,7 @@ class ReceiptResource extends Resource
             ->getKeyFromRecordUsing(fn (Order $record) => (string) ($record->taughtBy()?->id ?? 0))
             ->getTitleFromRecordUsing(fn (Order $record) => self::teacherLabel($record->taughtBy()) ?? 'بلا أستاذ')
             ->getDescriptionFromRecordUsing(function (Order $record) use (&$waiting) {
-                $waiting ??= Order::where('status', Order::STATUS_PENDING)->whereNotNull('receipt_image_path')
+                $waiting ??= Order::awaitingReview()
                     ->selectRaw(Order::TEACHER_ID_SQL . ' as teacher, count(*) as n, sum(amount) as total')
                     ->groupByRaw('1')->get()->keyBy(fn ($r) => (int) $r->teacher);
                 $row = $waiting[$record->taughtBy()?->id ?? 0] ?? null;
@@ -190,6 +212,20 @@ class ReceiptResource extends Resource
     public static function infolist(Schema $schema): Schema
     {
         return $schema->components([
+            Section::make('تأكد من هذا قبل القبول')->columnSpanFull()
+                ->icon(Heroicon::OutlinedExclamationTriangle)->iconColor('danger')
+                ->visible(fn (Order $r) => self::checks($r, ReceiptChecks::PROBLEM) !== [])
+                ->schema([
+                    TextEntry::make('problems')->hiddenLabel()->color('danger')->weight('bold')->bulleted()
+                        ->getStateUsing(fn (Order $r) => self::checks($r, ReceiptChecks::PROBLEM)),
+                ]),
+            Section::make('للعلم')->columnSpanFull()
+                ->icon(Heroicon::OutlinedInformationCircle)->iconColor('info')
+                ->visible(fn (Order $r) => self::checks($r, ReceiptChecks::NOTICE) !== [])
+                ->schema([
+                    TextEntry::make('notices')->hiddenLabel()->bulleted()
+                        ->getStateUsing(fn (Order $r) => self::checks($r, ReceiptChecks::NOTICE)),
+                ]),
             Grid::make(2)->columnSpanFull()->schema([
                 Section::make('صورة الوصل')->columnSpan(1)->schema([
                     ImageEntry::make('receipt')->hiddenLabel()
@@ -199,11 +235,31 @@ class ReceiptResource extends Resource
                         ->url(fn (Order $r) => $r->receiptViewUrl(), shouldOpenInNewTab: true)
                         ->placeholder('لا توجد صورة'),
                 ]),
-                Section::make('تفاصيل الطلب')->columnSpan(1)->schema([
+                Section::make('قارن بالصورة')->columnSpan(1)->columns(2)
+                    ->description('ما كتبه التلميذ من وصله. يجب أن يطابق الصورة وحساب المنصة.')
+                    ->schema([
+                        TextEntry::make('paid_amount')->label('المبلغ المدفوع')->placeholder('لم يُكتب')->weight('bold')
+                            ->formatStateUsing(fn ($state) => AdminFormat::dzd($state))
+                            ->color(fn (Order $r) => $r->paid_amount !== null && (float) $r->paid_amount <= (float) $r->amount - 1 ? 'danger' : 'success'),
+                        TextEntry::make('amount')->label('السعر المطلوب')->formatStateUsing(fn ($state) => AdminFormat::dzd($state))->weight('bold'),
+                        TextEntry::make('sender_account')->label('حساب المرسل')->placeholder('لم يُكتب')->copyable()
+                            ->formatStateUsing(fn (string $state) => self::ltr(PostalAccount::format($state)))
+                            ->helperText(fn (Order $r) => match (true) {
+                                $r->sender_account === null, $r->sender_ccp === null => null,
+                                strlen($r->sender_account) === 20 => 'CCP: ' . $r->sender_ccp,
+                                default => 'RIP: ' . self::ltr(PostalAccount::format(PostalAccount::ripOf($r->sender_ccp))),
+                            }),
+                        TextEntry::make('sender_name')->label('اسم المرسل')->placeholder('لم يُكتب'),
+                        TextEntry::make('tx_reference')->label('رقم العملية')->placeholder('لم يُكتب')->copyable(),
+                        TextEntry::make('transfer_date')->label('تاريخ التحويل')->placeholder('لم يُكتب')->date('Y-m-d'),
+                        TextEntry::make('destination_account')->label('الحساب الذي عُرض عليه ليدفع إليه')->placeholder('نسخة قديمة من التطبيق')
+                            ->formatStateUsing(fn (string $state) => self::ltr(PostalAccount::format($state)))
+                            ->color(fn (Order $r) => $r->destination_account !== null && $r->destination_account !== app(PlatformAccount::class)->rip() ? 'danger' : null),
+                        TextEntry::make('payment_method')->label('طريقة الدفع'),
+                    ]),
+                Section::make('تفاصيل الطلب')->columnSpanFull()->columns(3)->schema([
                     TextEntry::make('order_number')->label('رقم الطلب')->copyable(),
-                    TextEntry::make('tx_reference')->label('رقم العملية BaridiMob')->placeholder('—')->copyable(),
                     TextEntry::make('status')->label('الحالة')->badge()->formatStateUsing(fn ($state) => self::STATUSES[$state] ?? $state),
-                    TextEntry::make('amount')->label('المبلغ المصرّح')->formatStateUsing(fn ($state) => AdminFormat::dzd($state))->weight('bold'),
                     TextEntry::make('product')->label('ماذا اشترى')->badge()
                         ->getStateUsing(fn (Order $r) => $r->productLabel())
                         ->color(fn (Order $r) => self::PRODUCT_COLORS[$r->package_type] ?? 'gray'),
@@ -231,9 +287,8 @@ class ReceiptResource extends Resource
                     TextEntry::make('institution')->label('المدرسة أو الأكاديمية')
                         ->getStateUsing(fn (Order $r) => $r->institution()?->name)
                         ->visible(fn (Order $r) => $r->institution() !== null),
-                    TextEntry::make('payment_method')->label('طريقة الدفع'),
-                    TextEntry::make('created_at')->label('تاريخ الإرسال')->dateTime('Y-m-d H:i'),
-                    TextEntry::make('rejection_reason')->label('سبب الرفض')->placeholder('—'),
+                    TextEntry::make('created_at')->label('تاريخ الإرسال')->dateTime('Y-m-d H:i', 'Africa/Algiers'),
+                    TextEntry::make('rejection_reason')->label('سبب الرفض')->visible(fn (Order $r) => filled($r->rejection_reason)),
                 ]),
             ]),
             Section::make('تحذير: احتمال وصل مكرر')->columnSpanFull()
@@ -246,7 +301,7 @@ class ReceiptResource extends Resource
                                 'order' => $o->order_number,
                                 'student' => $o->user?->name,
                                 'status' => self::STATUSES[$o->status] ?? $o->status,
-                                'match' => $o->receipt_hash === $r->receipt_hash ? 'نفس الصورة' : 'نفس رقم العملية',
+                                'match' => app(ReceiptReviewService::class)->matchLabel($r, $o),
                                 'date' => $o->created_at?->format('Y-m-d H:i'),
                             ])->all())
                         ->columns(5)
@@ -284,11 +339,70 @@ class ReceiptResource extends Resource
         return self::teacherLabel($order->taughtBy()) ?? 'الأستاذ';
     }
 
-    public static function hasDuplicate(Order $order): bool
+    private static function hasDuplicate(Order $order): bool
     {
-        static $cache = [];
+        return self::cached($order, 'duplicate', fn () => app(ReceiptReviewService::class)->duplicatesOf($order)->isNotEmpty());
+    }
 
-        return $cache[$order->id] ??= app(ReceiptReviewService::class)->duplicatesOf($order)->isNotEmpty();
+    /** @return list<string> */
+    private static function problems(Order $order): array
+    {
+        return self::cached($order, 'problems', fn () => array_column(app(ReceiptChecks::class)->problems($order), 'text'));
+    }
+
+    /** @return list<string> */
+    private static function checks(Order $order, string $level): array
+    {
+        $all = self::cached($order, 'checks', fn () => app(ReceiptChecks::class)->all($order));
+
+        return array_column(array_filter($all, fn (array $check) => $check['level'] === $level), 'text');
+    }
+
+    /** The table asks for the same answer several times per row; it lives as long as the row does. */
+    private static function cached(Order $order, string $what, Closure $answer): mixed
+    {
+        static $answers = new \WeakMap;
+        $answers[$order] ??= [];
+        if (! array_key_exists($what, $answers[$order])) {
+            $answers[$order] = $answers[$order] + [$what => $answer()];
+        }
+
+        return $answers[$order][$what];
+    }
+
+    public static function timeLeft(Order $order): ?string
+    {
+        if (! $order->review_due_at) {
+            return null;
+        }
+        $minutes = (int) now()->diffInMinutes($order->review_due_at);
+        $time = abs($minutes) >= 60 ? intdiv(abs($minutes), 60) . ' سا ' . (abs($minutes) % 60) . ' د' : abs($minutes) . ' د';
+
+        return $order->isLate() ? "متأخر {$time}" : "بقي {$time}";
+    }
+
+    private static function timeColor(Order $order): string
+    {
+        return match (true) {
+            $order->isLate() => 'danger',
+            $order->review_due_at !== null && now()->diffInMinutes($order->review_due_at) < 240 => 'warning',
+            default => 'gray',
+        };
+    }
+
+    /** Keeps the groups of an account number in their order inside Arabic text. */
+    private static function ltr(string $number): string
+    {
+        return "\u{2066}{$number}\u{2069}";
+    }
+
+    /** On the review page the next receipt opens by itself; from the list, the list stays. */
+    private static function openNext(bool $done, Order $order, mixed $page): void
+    {
+        if ($done && $page instanceof Pages\ViewReceipt) {
+            $next = app(ReceiptQueue::class)->next($order);
+            $page->redirect($next ? static::getUrl('view', ['record' => $next]) : static::getUrl('index'));
+        }
     }
 
     public static function approveAction(): Action
@@ -303,13 +417,13 @@ class ReceiptResource extends Resource
                 ? [UserActions::reasonField('هذا الوصل قُبل من قبل. لماذا تقبله مرة ثانية؟')]
                 : [])
             ->modalHeading('قبول الوصل')
-            ->modalDescription(fn (Order $record) => self::hasDuplicate($record)
-                ? '⚠️ هذا الوصل يشبه وصلاً آخر (نفس الصورة أو رقم العملية). تأكد قبل القبول.'
+            ->modalDescription(fn (Order $record) => self::problems($record) !== []
+                ? '⚠️ ' . implode(' ', self::problems($record))
                 : "سيُفتح للتلميذ: {$record->productLabel()}، «{$record->productTitle()}»، وتُحتسب المستحقات.")
-            ->action(fn (Order $record, array $data) => RunsAdminActions::run(
+            ->action(fn (Order $record, array $data, $livewire) => self::openNext(RunsAdminActions::run(
                 fn () => app(ReceiptReviewService::class)->approve($record, static::staff(), $data['reason'] ?? null),
-                'تم قبول الوصل.'
-            ));
+                "تم قبول وصل {$record->user?->name}."
+            ), $record, $livewire));
     }
 
     public static function rejectAction(): Action
@@ -323,15 +437,17 @@ class ReceiptResource extends Resource
                 \Filament\Forms\Components\Select::make('preset')->label('سبب جاهز')->options([
                     'الوصل غير واضح.' => 'غير واضح',
                     'المبلغ في الوصل لا يطابق سعر الباقة.' => 'المبلغ غير مطابق',
+                    'رقم حساب المرسل الذي كتبته لا يطابق الوصل.' => 'حساب المرسل غير مطابق',
+                    'المال لم يُرسل إلى حساب المنصة.' => 'أُرسل إلى حساب آخر',
                     'هذا الوصل مستعمل في طلب سابق.' => 'وصل مكرر',
                     'لم نجد هذه العملية في حساب المنصة.' => 'العملية غير موجودة',
                 ])->live()->afterStateUpdated(fn ($state, $set) => $set('reason', $state)),
                 UserActions::reasonField('السبب الذي سيصل للتلميذ'),
             ])
-            ->action(fn (Order $record, array $data) => RunsAdminActions::run(
+            ->action(fn (Order $record, array $data, $livewire) => self::openNext(RunsAdminActions::run(
                 fn () => app(ReceiptReviewService::class)->reject($record, $data['reason'], static::staff()),
-                'تم رفض الوصل وإشعار التلميذ.'
-            ));
+                "تم رفض وصل {$record->user?->name} وإشعاره."
+            ), $record, $livewire));
     }
 
     public static function getPages(): array

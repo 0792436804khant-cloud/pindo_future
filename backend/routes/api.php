@@ -309,6 +309,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/student/cohorts/{id}/join', [CohortEnrollmentController::class, 'join'])->name('api.v1.student.cohorts.join');
     Route::get('/student/guardians', [\App\Http\Controllers\Api\Student\GuardianController::class, 'index'])->name('api.v1.student.guardians.index');
     Route::delete('/student/guardians/{guardianId}', [\App\Http\Controllers\Api\Student\GuardianController::class, 'destroy'])->whereNumber('guardianId')->name('api.v1.student.guardians.destroy');
+    Route::get('/student/payment-account', \App\Http\Controllers\Api\Student\PaymentAccountController::class)->name('api.v1.student.payment_account');
     Route::post('/student/cohorts/{id}/subscribe-receipt', [CohortEnrollmentController::class, 'subscribeWithReceipt'])->middleware('throttle:10,1,receipt')->name('api.v1.student.cohorts.subscribe_receipt');
     Route::post('/student/sessions/{sessionId}/receipt', [\App\Http\Controllers\Api\Student\ProductReceiptController::class, 'extraSession'])->middleware('throttle:10,1,receipt')->name('api.v1.student.sessions.receipt');
     Route::post('/student/courses/{courseId}/receipt', [\App\Http\Controllers\Api\Student\ProductReceiptController::class, 'course'])->whereNumber('courseId')->middleware('throttle:10,1,receipt')->name('api.v1.student.courses.receipt');
