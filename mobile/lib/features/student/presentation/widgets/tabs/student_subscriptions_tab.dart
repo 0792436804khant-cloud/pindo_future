@@ -287,9 +287,9 @@ class _StudentSubscriptionsTabState extends State<StudentSubscriptionsTab> {
                   borderRadius: BorderRadius.circular(20),
                   border: Border.all(color: statusColor),
                 ),
-                child: Text(
+                child: const Text(
                   'فعال ومفعل ✓',
-                  style: const TextStyle(color: statusColor, fontSize: 11, fontWeight: FontWeight.bold),
+                  style: TextStyle(color: statusColor, fontSize: 11, fontWeight: FontWeight.bold),
                 ),
               ),
               Text(
