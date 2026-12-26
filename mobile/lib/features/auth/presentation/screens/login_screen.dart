@@ -1244,8 +1244,8 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
           if (_registerRole == UserRole.parent) ...[
             _buildGlassField(
               controller: _registerStudentIdController,
-              label: 'رمز التلميذ أو رمز العائلة (إجباري)',
-              hint: 'مثال: PINDO-FAM-0002 أو PINDO-STU-... أو بريد التلميذ',
+              label: 'رمز ربط ولي الأمر (إجباري)',
+              hint: 'PINDO-STU-XXXX-XXXX-XXXX',
               icon: Icons.family_restroom,
               validator: (v) {
                 if (v == null || v.trim().isEmpty) {
@@ -1268,7 +1268,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
                   SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'لحماية خصوصية التلميذ، يُربط حساب الولي برمز تلميذ موجود فقط.',
+                      'اطلب من ابنك الرمز السري الظاهر في «حسابي» داخل تطبيقه. الرموز القديمة لم تعد تعمل.',
                       style: TextStyle(color: Color(0xFF99F6E4), fontSize: 11),
                     ),
                   ),

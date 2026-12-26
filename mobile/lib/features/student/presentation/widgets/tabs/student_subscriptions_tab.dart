@@ -3,18 +3,70 @@ import 'package:pindo_future_mobile/features/monetization/web_handoff/web_handof
 import 'package:pindo_future_mobile/features/student/data/models/student_dashboard_model.dart';
 import 'package:pindo_future_mobile/features/monetization/services/subscription_payment_service.dart';
 import 'package:pindo_future_mobile/features/monetization/domain/entities/subscription_payment_receipt.dart';
+import 'package:pindo_future_mobile/core/network/api_client.dart';
+import 'package:pindo_future_mobile/features/auth/data/datasources/auth_local_datasource.dart';
 import '../modals/subscription_package_modal.dart';
 import '../modals/algerian_payment_sheet_modal.dart';
 
-class StudentSubscriptionsTab extends StatelessWidget {
+class StudentSubscriptionsTab extends StatefulWidget {
   final StudentDashboardData dashboardData;
   final VoidCallback onOpenCohortsExplorer;
+
+  /// Replaces the server in tests; null means the payments could not be loaded.
+  final Future<List<Map<String, dynamic>>?> Function()? loadOrders;
 
   const StudentSubscriptionsTab({
     super.key,
     required this.dashboardData,
     required this.onOpenCohortsExplorer,
+    this.loadOrders,
   });
+
+  @override
+  State<StudentSubscriptionsTab> createState() => _StudentSubscriptionsTabState();
+}
+
+class _StudentSubscriptionsTabState extends State<StudentSubscriptionsTab> {
+  /// Payments known by the server; null until loaded.
+  List<Map<String, dynamic>>? _orders;
+
+  StudentDashboardData get dashboardData => widget.dashboardData;
+  VoidCallback get onOpenCohortsExplorer => widget.onOpenCohortsExplorer;
+
+  @override
+  void initState() {
+    super.initState();
+    SubscriptionPaymentService.instance.receiptsListenable.addListener(_loadOrders);
+    _loadOrders();
+  }
+
+  @override
+  void didUpdateWidget(StudentSubscriptionsTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.dashboardData != widget.dashboardData) _loadOrders();
+  }
+
+  @override
+  void dispose() {
+    SubscriptionPaymentService.instance.receiptsListenable.removeListener(_loadOrders);
+    super.dispose();
+  }
+
+  Future<void> _loadOrders() async {
+    try {
+      final orders = await (widget.loadOrders ?? _fetchOrders)();
+      if (mounted && orders != null) setState(() => _orders = orders);
+    } catch (_) {
+      // The list stays as it was; it is loaded again with the next refresh.
+    }
+  }
+
+  static Future<List<Map<String, dynamic>>?> _fetchOrders() async {
+    final token = await AuthLocalDataSourceImpl().getToken();
+    if (token == null || token.isEmpty) return null;
+    final response = await ApiClient().get('/student/orders', token: token);
+    return (response['data'] as List<dynamic>? ?? const []).whereType<Map<String, dynamic>>().toList();
+  }
 
   static const Color _brightCyan = Color(0xFF00E5FF);
   static const Color _electricPurple = Color(0xFF7C4DFF);
@@ -25,7 +77,8 @@ class StudentSubscriptionsTab extends StatelessWidget {
     return ValueListenableBuilder<List<SubscriptionPaymentReceipt>>(
       valueListenable: SubscriptionPaymentService.instance.receiptsListenable,
       builder: (context, receipts, _) {
-        final pendingReceipts = receipts.where((r) => r.isPending).toList();
+        final history = _history(receipts);
+        final pending = history.where((h) => h.isPending).toList();
 
         return SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(18, 12, 18, 90),
@@ -50,7 +103,7 @@ class StudentSubscriptionsTab extends StatelessWidget {
               const SizedBox(height: 16),
 
               // Pending Subscriptions Banner (Live Reactive Sync)
-              if (pendingReceipts.isNotEmpty) ...[
+              if (pending.isNotEmpty) ...[
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
@@ -71,14 +124,14 @@ class StudentSubscriptionsTab extends StatelessWidget {
                           const Icon(Icons.hourglass_top_rounded, color: Color(0xFFFBBF24), size: 20),
                           const SizedBox(width: 8),
                           Text(
-                            'طلب اشتراك قيد المراجعة ⏱️ (${pendingReceipts.length})',
+                            'طلب اشتراك قيد المراجعة ⏱️ (${pending.length})',
                             style: const TextStyle(color: Color(0xFFFDE68A), fontWeight: FontWeight.bold, fontSize: 13),
                           ),
                         ],
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        'تم استلام وصل الدفع بنجاح (${pendingReceipts.first.referenceNumber} - ${pendingReceipts.first.packageName}). سيتم تفعيل الحصص تلقائياً فور مراجعة ومصادقة الإدارة على التحويل.',
+                        'تم استلام وصل الدفع بنجاح (${pending.first.reference} - ${pending.first.cohort}). سيتم تفعيل الحصص تلقائياً فور مراجعة ومصادقة الإدارة على التحويل.',
                         style: const TextStyle(color: Colors.white70, fontSize: 11.5, height: 1.4),
                       ),
                     ],
@@ -119,7 +172,7 @@ class StudentSubscriptionsTab extends StatelessWidget {
               ),
               const SizedBox(height: 12),
 
-              if (dashboardData.subscriptions.activeCohortsCount == 0 && dashboardData.nextSession == null)
+              if (dashboardData.enrolledCohorts.isEmpty)
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(28),
@@ -157,20 +210,11 @@ class StudentSubscriptionsTab extends StatelessWidget {
                     ],
                   ),
                 )
-              else if (dashboardData.nextSession != null)
-                _subscriptionCard(
-                  context,
-                  cohortName: dashboardData.nextSession!.cohortName,
-                  teacherName: dashboardData.nextSession!.teacherName,
-                  subject: dashboardData.nextSession!.subject,
-                  packageName: dashboardData.subscriptions.packageName,
-                  priceDzd: 2500,
-                  remainingCredits: dashboardData.subscriptions.remainingCredits,
-                  totalCredits: 8,
-                  expiresAt: dashboardData.subscriptions.expiresAt.isNotEmpty ? dashboardData.subscriptions.expiresAt : 'اشتراك مفعل',
-                  status: 'فعال ومفعل ✓',
-                  statusColor: const Color(0xFF10B981),
-                ),
+              else
+                for (final cohort in dashboardData.enrolledCohorts) ...[
+                  _subscriptionCard(context, cohort),
+                  const SizedBox(height: 12),
+                ],
               const SizedBox(height: 20),
 
               // Explore Additional Cohorts
@@ -196,44 +240,13 @@ class StudentSubscriptionsTab extends StatelessWidget {
               ),
               const SizedBox(height: 10),
 
-              if (receipts.isEmpty) ...[
-                _paymentHistoryItem(
-                  date: '2026-10-20',
-                  cohort: 'فوج التفوق في العلوم الفيزيائية',
-                  package: 'باقة الحصص والمكتبة',
-                  amount: '3,800 دج',
-                  method: 'بريدي موب (BaridiMob)',
-                  status: 'مقبول ومفعل',
-                  refNumber: 'REF-ALG-8891',
-                  statusColor: const Color(0xFF10B981),
-                ),
-                _paymentHistoryItem(
-                  date: '2026-10-15',
-                  cohort: 'فوج النخبة للبكالوريا — الرياضيات',
-                  package: 'باقة الحصص فقط',
-                  amount: '2,500 دج',
-                  method: 'البطاقة الذهبية CIB',
-                  status: 'مقبول ومفعل',
-                  refNumber: 'REF-ALG-7420',
-                  statusColor: const Color(0xFF10B981),
-                ),
-              ] else ...[
-                for (final r in receipts)
-                  _paymentHistoryItem(
-                    date: '${r.submittedAt.year}-${r.submittedAt.month.toString().padLeft(2, '0')}-${r.submittedAt.day.toString().padLeft(2, '0')}',
-                    cohort: r.cohortName,
-                    package: r.packageName,
-                    amount: '${r.priceDzd} دج',
-                    method: r.paymentMethod,
-                    status: r.isApproved
-                        ? 'مقبول ومفعل ✓'
-                        : (r.isRejected ? 'مرفوض ❌' : 'قيد المراجعة ⏱️'),
-                    refNumber: r.referenceNumber,
-                    statusColor: r.isApproved
-                        ? const Color(0xFF10B981)
-                        : (r.isRejected ? const Color(0xFFEF4444) : const Color(0xFFF59E0B)),
-                  ),
-              ],
+              if (history.isEmpty)
+                Text(
+                  _orders == null ? 'تعذر تحميل سجل الدفع. حدّث الصفحة بعد الاتصال بالإنترنت.' : 'لا توجد عمليات دفع بعد.',
+                  style: const TextStyle(color: Colors.white54, fontSize: 12),
+                )
+              else
+                for (final h in history) _paymentHistoryItem(h),
             ],
           ),
         );
@@ -241,19 +254,18 @@ class StudentSubscriptionsTab extends StatelessWidget {
     );
   }
 
-  Widget _subscriptionCard(
-    BuildContext context, {
-    required String cohortName,
-    required String teacherName,
-    required String subject,
-    required String packageName,
-    required int priceDzd,
-    required int remainingCredits,
-    required int totalCredits,
-    required String expiresAt,
-    required String status,
-    required Color statusColor,
-  }) {
+  /// What the server knows, or what was sent from this phone while it cannot be reached.
+  List<_PaymentLine> _history(List<SubscriptionPaymentReceipt> receipts) {
+    final orders = _orders;
+    if (orders == null) return receipts.map(_PaymentLine.fromReceipt).toList();
+    return orders.map(_PaymentLine.fromOrder).toList();
+  }
+
+  Widget _subscriptionCard(BuildContext context, StudentEnrolledCohortItem cohort) {
+    const statusColor = Color(0xFF10B981);
+    final offer = cohort.renewal;
+    final renewalPrice = offer?.priceOf(cohort.packageType) ?? 0;
+
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -276,12 +288,14 @@ class StudentSubscriptionsTab extends StatelessWidget {
                   border: Border.all(color: statusColor),
                 ),
                 child: Text(
-                  status,
-                  style: TextStyle(color: statusColor, fontSize: 11, fontWeight: FontWeight.bold),
+                  'فعال ومفعل ✓',
+                  style: const TextStyle(color: statusColor, fontSize: 11, fontWeight: FontWeight.bold),
                 ),
               ),
               Text(
-                'الرصيد المتبقي: $remainingCredits / $totalCredits حصص',
+                cohort.liveAccess
+                    ? 'الرصيد المتبقي: ${cohort.remainingSessions} / ${cohort.sessionsQuota} حصص'
+                    : 'المكتبة فقط',
                 style: const TextStyle(color: _brightCyan, fontSize: 12, fontWeight: FontWeight.bold),
               ),
             ],
@@ -290,12 +304,12 @@ class StudentSubscriptionsTab extends StatelessWidget {
 
           // Cohort Title & Details
           Text(
-            cohortName,
+            cohort.cohortName,
             style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 3),
           Text(
-            'المادة: $subject • الأستاذ: $teacherName',
+            'المادة: ${cohort.subject} • الأستاذ: ${cohort.teacherName}',
             style: const TextStyle(color: Colors.white70, fontSize: 12),
           ),
           const SizedBox(height: 8),
@@ -313,7 +327,7 @@ class StudentSubscriptionsTab extends StatelessWidget {
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    'الباقة الحالية: $packageName ($priceDzd دج)',
+                    'الباقة الحالية: ${cohort.packageName}${renewalPrice > 0 ? ' ($renewalPrice دج)' : ''}',
                     style: const TextStyle(color: Color(0xFFFDE68A), fontSize: 11.5, fontWeight: FontWeight.w600),
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -323,9 +337,10 @@ class StudentSubscriptionsTab extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Text(
-            'تاريخ انتهاء الصلاحية: $expiresAt',
+            'تاريخ انتهاء الصلاحية: ${cohort.endsAt ?? 'بدون تاريخ محدد'}',
             style: const TextStyle(color: Colors.white54, fontSize: 11),
           ),
+          if (offer != null && offer.isPaid) ...[
           const SizedBox(height: 14),
 
           // The Two Essential Action Buttons
@@ -339,10 +354,19 @@ class StudentSubscriptionsTab extends StatelessWidget {
                 child: OutlinedButton.icon(
                   onPressed: () => SubscriptionPackageModal.show(
                     context,
-                    cohortName: cohortName,
-                    teacherName: teacherName,
-                    subject: subject,
-                    currentPackageName: packageName,
+                    cohortId: cohort.cohortId,
+                    cohortName: cohort.cohortName,
+                    teacherName: cohort.teacherName,
+                    subject: cohort.subject,
+                    currentPackageName: cohort.packageName,
+                    liveSessionsPriceDzd: offer.livePrice,
+                    libraryPriceDzd: offer.libraryPrice,
+                    fullBundlePriceDzd: offer.bundlePrice,
+                    hasLibrary: offer.includeLibrary,
+                    includedSessionsCount: offer.includedSessionsCount,
+                    extraSessionsCount: offer.extraSessionsCount,
+                    extraSessionsIsPaid: offer.extraSessionsIsPaid,
+                    extraSessionPriceDzd: offer.extraSessionPrice,
                     studentName: dashboardData.student.name,
                     studentEmail: dashboardData.student.email,
                   ),
@@ -361,17 +385,23 @@ class StudentSubscriptionsTab extends StatelessWidget {
                 ),
               ),
 
-              // Action 2: تجديد الاشتراك
+              // Action 2: تجديد الاشتراك (only while this package is still sold)
+              if (renewalPrice > 0)
               SizedBox(
                 width: 140,
                 child: ElevatedButton.icon(
                   onPressed: () => AlgerianPaymentSheetModal.show(
                     context,
-                    cohortName: cohortName,
-                    teacherName: teacherName,
-                    subject: subject,
-                    packageName: packageName,
-                    priceDzd: priceDzd,
+                    cohortId: cohort.cohortId,
+                    cohortName: cohort.cohortName,
+                    teacherName: cohort.teacherName,
+                    subject: cohort.subject,
+                    packageName: cohort.packageName,
+                    packageType: cohort.packageType,
+                    priceDzd: renewalPrice,
+                    livePriceDzd: offer.livePrice,
+                    libraryPriceDzd: offer.libraryPrice,
+                    includedSessionsCount: offer.includedSessionsCount,
                     isQuickRenewal: true,
                     studentName: dashboardData.student.name,
                     studentEmail: dashboardData.student.email,
@@ -392,21 +422,14 @@ class StudentSubscriptionsTab extends StatelessWidget {
               ),
             ],
           ),
+          ],
         ],
       ),
     );
   }
 
-  Widget _paymentHistoryItem({
-    required String date,
-    required String cohort,
-    required String package,
-    required String amount,
-    required String method,
-    required String status,
-    required String refNumber,
-    Color statusColor = const Color(0xFF10B981),
-  }) {
+  Widget _paymentHistoryItem(_PaymentLine line) {
+    final statusColor = line.statusColor;
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(12),
@@ -422,17 +445,17 @@ class StudentSubscriptionsTab extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(cohort, style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.bold), overflow: TextOverflow.ellipsis),
+                Text(line.cohort, style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.bold), overflow: TextOverflow.ellipsis),
                 const SizedBox(height: 2),
-                Text('$package • $method • $date', style: const TextStyle(color: Colors.white60, fontSize: 10.5)),
-                Text('المرجع: $refNumber', style: const TextStyle(color: Colors.white38, fontSize: 9.5)),
+                Text([line.package, line.method, line.date].where((v) => v.isNotEmpty).join(' • '), style: const TextStyle(color: Colors.white60, fontSize: 10.5)),
+                Text('المرجع: ${line.reference}', style: const TextStyle(color: Colors.white38, fontSize: 9.5)),
               ],
             ),
           ),
           Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Text(amount, style: const TextStyle(color: _brightCyan, fontSize: 12.5, fontWeight: FontWeight.bold)),
+              Text('${line.amount} دج', style: const TextStyle(color: _brightCyan, fontSize: 12.5, fontWeight: FontWeight.bold)),
               const SizedBox(height: 2),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
@@ -441,7 +464,7 @@ class StudentSubscriptionsTab extends StatelessWidget {
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: Text(
-                  status,
+                  line.statusLabel,
                   style: TextStyle(
                     color: statusColor == const Color(0xFF10B981) ? const Color(0xFF34D399) : statusColor,
                     fontSize: 9.5,
@@ -455,4 +478,65 @@ class StudentSubscriptionsTab extends StatelessWidget {
       ),
     );
   }
+}
+
+class _PaymentLine {
+  final String cohort;
+  final String package;
+  final String method;
+  final String date;
+  final String amount;
+  final String reference;
+  final String status;
+
+  const _PaymentLine({
+    required this.cohort,
+    required this.package,
+    required this.method,
+    required this.date,
+    required this.amount,
+    required this.reference,
+    required this.status,
+  });
+
+  factory _PaymentLine.fromOrder(Map<String, dynamic> json) => _PaymentLine(
+        cohort: (json['course'] as Map?)?['title']?.toString() ?? 'فوج أو دورة محذوفة',
+        package: switch (json['package_type']) {
+          'live_only' => 'باقة الحصص فقط',
+          'library_only' => 'باقة المكتبة فقط',
+          'full_bundle' => 'الباقة المتكاملة',
+          _ => '',
+        },
+        method: json['payment_method']?.toString() ?? '',
+        date: (json['submitted_at'] ?? json['paid_at'] ?? '').toString().split('T').first,
+        amount: (num.tryParse('${json['amount']}') ?? 0).round().toString(),
+        reference: json['order_number']?.toString() ?? '',
+        status: json['status']?.toString() ?? '',
+      );
+
+  factory _PaymentLine.fromReceipt(SubscriptionPaymentReceipt r) => _PaymentLine(
+        cohort: r.cohortName,
+        package: r.packageName,
+        method: r.paymentMethod,
+        date: r.submittedAt.toIso8601String().split('T').first,
+        amount: '${r.priceDzd}',
+        reference: r.referenceNumber,
+        status: r.isApproved ? 'completed' : (r.isRejected ? 'failed' : 'pending'),
+      );
+
+  bool get isPending => status == 'pending';
+
+  String get statusLabel => switch (status) {
+        'completed' => 'مقبول ومفعل ✓',
+        'pending' => 'قيد المراجعة ⏱️',
+        'refunded' => 'أُرجع المال',
+        _ => 'مرفوض ❌',
+      };
+
+  Color get statusColor => switch (status) {
+        'completed' => const Color(0xFF10B981),
+        'pending' => const Color(0xFFF59E0B),
+        'refunded' => const Color(0xFF94A3B8),
+        _ => const Color(0xFFEF4444),
+      };
 }

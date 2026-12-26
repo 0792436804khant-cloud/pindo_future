@@ -1,6 +1,52 @@
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:pindo_future_mobile/core/utils/session_window_helper.dart';
 
+/// Today's prices of a cohort, for renewing or changing the package.
+class CohortRenewalOffer {
+  final int livePrice;
+  final int libraryPrice;
+  final int bundlePrice;
+  final bool includeLibrary;
+  final int includedSessionsCount;
+  final int extraSessionsCount;
+  final bool extraSessionsIsPaid;
+  final int extraSessionPrice;
+
+  const CohortRenewalOffer({
+    required this.livePrice,
+    required this.libraryPrice,
+    required this.bundlePrice,
+    this.includeLibrary = true,
+    this.includedSessionsCount = 8,
+    this.extraSessionsCount = 0,
+    this.extraSessionsIsPaid = false,
+    this.extraSessionPrice = 0,
+  });
+
+  factory CohortRenewalOffer.fromJson(Map<String, dynamic> json) {
+    int number(String key) => (json[key] as num?)?.round() ?? 0;
+    return CohortRenewalOffer(
+      livePrice: number('live_price'),
+      libraryPrice: number('library_price'),
+      bundlePrice: number('bundle_price'),
+      includeLibrary: json['include_library'] == true,
+      includedSessionsCount: number('included_sessions_count'),
+      extraSessionsCount: number('extra_sessions_count'),
+      extraSessionsIsPaid: json['extra_sessions_is_paid'] == true,
+      extraSessionPrice: number('extra_session_price'),
+    );
+  }
+
+  bool get isPaid => bundlePrice > 0 || livePrice > 0;
+
+  /// Price of [packageType] today; 0 when it is no longer sold.
+  int priceOf(String packageType) => switch (packageType) {
+        'live_only' => livePrice,
+        'library_only' => includeLibrary ? libraryPrice : 0,
+        _ => bundlePrice,
+      };
+}
+
 class StudentEnrolledCohortItem {
   final int cohortId;
   final String cohortName;
@@ -12,6 +58,9 @@ class StudentEnrolledCohortItem {
   final bool hasRemainingSessions;
   final bool liveAccess;
   final bool libraryAccess;
+  final String packageType;
+  final String? endsAt;
+  final CohortRenewalOffer? renewal;
   final StudentNextSession? nextSession;
   final List<StudentNextSession> upcomingSessions;
 
@@ -26,9 +75,18 @@ class StudentEnrolledCohortItem {
     required this.hasRemainingSessions,
     required this.liveAccess,
     required this.libraryAccess,
+    this.packageType = 'full_bundle',
+    this.endsAt,
+    this.renewal,
     this.nextSession,
     this.upcomingSessions = const [],
   });
+
+  String get packageName => switch (packageType) {
+        'live_only' => 'باقة الحصص فقط',
+        'library_only' => 'باقة المكتبة الرقمية فقط',
+        _ => 'الباقة المتكاملة (الحصص + المكتبة)',
+      };
 
   factory StudentEnrolledCohortItem.fromJson(Map<String, dynamic> json) {
     final rawNext = json['next_session'] is Map<String, dynamic>
@@ -74,6 +132,11 @@ class StudentEnrolledCohortItem {
       hasRemainingSessions: json['has_remaining_sessions'] != false,
       liveAccess: json['live_access'] != false,
       libraryAccess: json['library_access'] == true,
+      packageType: json['package_type']?.toString() ?? 'full_bundle',
+      endsAt: json['ends_at']?.toString(),
+      renewal: json['renewal'] is Map<String, dynamic>
+          ? CohortRenewalOffer.fromJson(json['renewal'] as Map<String, dynamic>)
+          : null,
       nextSession: validNext,
       upcomingSessions: effectiveUpcoming,
     );

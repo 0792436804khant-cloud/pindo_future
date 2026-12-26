@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:pindo_future_mobile/features/student/data/models/student_dashboard_model.dart';
 import 'package:pindo_future_mobile/features/student/presentation/widgets/modals/support_ticket_modal.dart';
-import '../modals/subscription_package_modal.dart';
+import '../guardians_card.dart';
 
 class StudentMyAccountTab extends StatefulWidget {
   final StudentDashboardData dashboardData;
@@ -469,71 +469,12 @@ class _StudentMyAccountTabState extends State<StudentMyAccountTab> {
                 'معرف التلميذ:',
                 student.studentId ?? 'STU_${student.id.toString().padLeft(4, '0')}_2026',
               ),
-              if (student.guardianLinkCode != null && student.guardianLinkCode!.isNotEmpty)
-                _passportInfoPill(Icons.verified_user_outlined, 'الرمز الشخصي للربط:', student.guardianLinkCode!),
               _passportInfoPill(Icons.location_on_outlined, 'الولاية:', 'الجزائر العاصمة (القبة)'),
               _passportInfoPill(Icons.school_outlined, 'المؤسسة:', 'ثانوية الرياضيات بالقبة'),
             ],
           ),
           const SizedBox(height: 12),
-          Builder(
-            builder: (context) {
-              final familyCode = student.familyCode ?? 'PINDO-FAM-${student.id.toString().padLeft(4, '0')}';
-              return Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.05),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: _brightCyan.withValues(alpha: 0.3)),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Row(
-                      children: [
-                        const Icon(Icons.family_restroom, color: _brightCyan, size: 16),
-                        const SizedBox(width: 8),
-                        const Text('كود ربط ولي الأمر:', style: TextStyle(color: Colors.white70, fontSize: 11)),
-                        const SizedBox(width: 6),
-                        Text(
-                          familyCode,
-                          style: const TextStyle(color: _brightCyan, fontSize: 12, fontWeight: FontWeight.bold, fontFamily: 'monospace'),
-                        ),
-                      ],
-                    ),
-                    InkWell(
-                      onTap: () {
-                        Clipboard.setData(ClipboardData(text: familyCode));
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: const Text('تم نسخ كود ربط ولي الأمر لمشاركته مع الوالد.'),
-                            backgroundColor: const Color(0xFF0F172A),
-                            behavior: SnackBarBehavior.floating,
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                          ),
-                        );
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: _brightCyan.withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.copy, color: _brightCyan, size: 12),
-                            SizedBox(width: 4),
-                            Text('نسخ', style: TextStyle(color: _brightCyan, fontSize: 10.5, fontWeight: FontWeight.bold)),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
+          GuardiansCard(initialCode: student.guardianLinkCode),
         ],
       ),
     );
@@ -694,22 +635,10 @@ class _StudentMyAccountTabState extends State<StudentMyAccountTab> {
             icon: Icons.credit_card_rounded,
             color: _brightCyan,
             title: 'اشتراكاتي وباقات الدفع 💳',
-            description: 'الرصيد: ${subs.remainingCredits} حصص متبقية • ينتهي: ${subs.expiresAt.isNotEmpty ? subs.expiresAt : '2026-11-20'}',
+            description: 'الرصيد: ${subs.remainingCredits} حصص متبقية${subs.expiresAt.length > 1 ? ' • ينتهي: ${subs.expiresAt}' : ''}',
             actionText: 'إدارة الباقات والتجديد',
             onTap: () {
-              if (widget.onNavigateToTab != null) {
-                widget.onNavigateToTab!(2); // Switch to Tab 2: الاشتراكات
-              } else {
-                SubscriptionPackageModal.show(
-                  context,
-                  cohortName: 'فوج النخبة للبكالوريا — الرياضيات',
-                  teacherName: 'الأستاذ محمد أمين بن عيسى',
-                  subject: 'الرياضيات',
-                  currentPackageName: subs.packageName,
-                  studentName: widget.dashboardData.student.name,
-                  studentEmail: widget.dashboardData.student.email,
-                );
-              }
+              widget.onNavigateToTab?.call(2); // Switch to Tab 2: الاشتراكات
             },
           ),
           const Divider(color: Colors.white10, height: 18),

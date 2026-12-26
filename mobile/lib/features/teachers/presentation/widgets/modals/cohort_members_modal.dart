@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:pindo_future_mobile/core/network/api_client.dart';
 import 'package:pindo_future_mobile/features/auth/data/datasources/auth_local_datasource.dart';
+import 'package:pindo_future_mobile/features/institutions/data/institution_remote_datasource.dart' show institutionErrorMessage;
 
 class CohortMembersModal extends StatefulWidget {
   final int cohortId;
@@ -137,7 +138,7 @@ class _CohortMembersModalState extends State<CohortMembersModal> {
                       setDialogState(() => submitting = true);
                       try {
                         final token = await AuthLocalDataSourceImpl().getToken();
-                        await _apiClient.post(
+                        final response = await _apiClient.post(
                           '/teacher/cohorts/${widget.cohortId}/members',
                           body: {'student_identifier': identifier},
                           token: token,
@@ -147,9 +148,11 @@ class _CohortMembersModalState extends State<CohortMembersModal> {
                         widget.onMembersChanged?.call();
                         if (mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('تمت إضافة التلميذ إلى الفوج بنجاح ✅'),
-                              backgroundColor: Color(0xFF10B981),
+                            SnackBar(
+                              content: Text(
+                                (response is Map ? response['message'] : null)?.toString() ?? 'تمت العملية بنجاح ✅',
+                              ),
+                              backgroundColor: const Color(0xFF10B981),
                             ),
                           );
                         }
@@ -158,7 +161,7 @@ class _CohortMembersModalState extends State<CohortMembersModal> {
                         if (mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
-                              content: Text('تعذر إضافة التلميذ: $e'),
+                              content: Text(institutionErrorMessage(e)),
                               backgroundColor: Colors.redAccent,
                             ),
                           );
@@ -290,7 +293,8 @@ class _CohortMembersModalState extends State<CohortMembersModal> {
                               final student = (m['student'] as Map?) ?? {};
                               final studentId = (m['student_id'] ?? student['id'] ?? 0) as int;
                               final name = student['name']?.toString() ?? 'طالب #$studentId';
-                              final email = student['email']?.toString() ?? '';
+                              final number = student['student_id']?.toString() ?? '';
+                              final isPending = m['status'] == 'pending';
                               final pkg = m['package_type']?.toString() ?? 'full_bundle';
 
                               return Container(
@@ -329,22 +333,24 @@ class _CohortMembersModalState extends State<CohortMembersModal> {
                                             name,
                                             style: const TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.bold),
                                           ),
-                                          if (email.isNotEmpty)
-                                            Text(email, style: const TextStyle(color: Colors.white54, fontSize: 11)),
+                                          if (number.isNotEmpty)
+                                            Text(number, style: const TextStyle(color: Colors.white54, fontSize: 11)),
                                         ],
                                       ),
                                     ),
                                     Container(
                                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                       decoration: BoxDecoration(
-                                        color: const Color(0xFF10B981).withValues(alpha: 0.15),
+                                        color: (isPending ? const Color(0xFFF59E0B) : const Color(0xFF10B981)).withValues(alpha: 0.15),
                                         borderRadius: BorderRadius.circular(6),
                                       ),
                                       child: Text(
-                                        pkg == 'library_only'
-                                            ? 'مكتبة'
-                                            : (pkg == 'live_only' ? 'حصص' : 'متكاملة'),
-                                        style: const TextStyle(color: Color(0xFF34D399), fontSize: 10.5, fontWeight: FontWeight.bold),
+                                        isPending
+                                            ? 'ينتظر الدفع'
+                                            : pkg == 'library_only'
+                                                ? 'مكتبة'
+                                                : (pkg == 'live_only' ? 'حصص' : 'متكاملة'),
+                                        style: TextStyle(color: isPending ? const Color(0xFFFBBF24) : const Color(0xFF34D399), fontSize: 10.5, fontWeight: FontWeight.bold),
                                       ),
                                     ),
                                     IconButton(

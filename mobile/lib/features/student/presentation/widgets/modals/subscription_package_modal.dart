@@ -123,9 +123,12 @@ class _SubscriptionPackageModalState extends State<SubscriptionPackageModal> {
     } else if (widget.hasLibrary && widget.currentPackageName.contains('المكتبة')) {
       _selectedPackage = 1;
     } else {
-      _selectedPackage = 0;
+      _selectedPackage = _sellsLive || !widget.hasLibrary ? 0 : 1;
     }
   }
+
+  /// A cohort without a price for the live sessions sells only its library.
+  bool get _sellsLive => widget.liveSessionsPriceDzd > 0;
 
   int get _selectedPrice {
     if (_selectedPackage == 1 && widget.hasLibrary) return widget.libraryPriceDzd;
@@ -254,7 +257,7 @@ class _SubscriptionPackageModalState extends State<SubscriptionPackageModal> {
             const SizedBox(height: 16),
 
             // Option 0: باقة الحصص المباشرة / الحضورية فقط
-            _packageCard(
+            if (_sellsLive || !widget.hasLibrary) _packageCard(
               index: 0,
               title: 'باقة الحصص فقط (Live Only)',
               price: '${widget.liveSessionsPriceDzd} دج / دورة',

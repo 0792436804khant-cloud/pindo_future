@@ -92,7 +92,7 @@ class _LanguagesAcademiesScreenState extends State<LanguagesAcademiesScreen> {
   Future<void> _subscribe(TrackCohort item) async {
     final c = item.cohort;
     final messenger = ScaffoldMessenger.of(context);
-    final isPaid = c.bundlePrice > 0 || c.liveSessionsPrice > 0;
+    final isPaid = !c.isFree;
     if (!isPaid) {
       try {
         await _api.joinFreeCohort(c.id);
@@ -109,9 +109,9 @@ class _LanguagesAcademiesScreenState extends State<LanguagesAcademiesScreen> {
       teacherName: item.institutionName ?? c.teacherName ?? 'الأستاذ',
       subject: c.subject,
       currentPackageName: c.includeLibrary ? 'الباقة المتكاملة' : 'باقة الحصص فقط',
-      liveSessionsPriceDzd: c.liveSessionsPrice.toInt(),
-      libraryPriceDzd: c.libraryPrice.toInt(),
-      fullBundlePriceDzd: c.bundlePrice.toInt(),
+      liveSessionsPriceDzd: c.livePackagePrice.round(),
+      libraryPriceDzd: c.libraryPackagePrice.round(),
+      fullBundlePriceDzd: c.fullPackagePrice.round(),
       hasLibrary: c.includeLibrary,
       includedSessionsCount: c.includedSessionsCount,
       extraSessionsCount: c.extraSessionsCount,
@@ -358,7 +358,7 @@ class _LanguagesAcademiesScreenState extends State<LanguagesAcademiesScreen> {
     final level = _track == 'languages'
         ? [_catalog.languageLabel(d.language), if (d.cefrLevel != null) d.cefrLevel!].join(' • ')
         : [_catalog.fieldLabel(d.field), if (d.levelLabel != null) d.levelLabel!].join(' • ');
-    final isPaid = c.bundlePrice > 0 || c.liveSessionsPrice > 0;
+    final isPaid = !c.isFree;
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: InstitutionUi.box(

@@ -164,7 +164,7 @@ class StudentDashboardController extends Controller
                             // Today's prices, for renewing or changing the package.
                             'renewal' => $cohort->is_active ? [
                                 'live_price' => (int) round($cohort->livePrice()),
-                                'library_price' => (int) round($cohort->libraryPrice()),
+                                'library_price' => (int) round($cohort->resolvePackagePricing(StudyCohort::PACKAGE_LIBRARY_ONLY)['gross_amount']),
                                 'bundle_price' => (int) round($cohort->resolvePackagePricing()['gross_amount']),
                                 'include_library' => (bool) $cohort->include_library,
                                 'included_sessions_count' => (int) ($cohort->included_sessions_count ?? 8),

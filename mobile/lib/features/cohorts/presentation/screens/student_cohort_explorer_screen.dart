@@ -331,8 +331,8 @@ class _StudentCohortExplorerScreenState extends State<StudentCohortExplorerScree
             spacing: 8,
             runSpacing: 6,
             children: [
-              _buildSmallBadge(
-                'الحصص: ${cohort.liveSessionsPrice > 0 ? "${cohort.liveSessionsPrice.toStringAsFixed(0)} دج" : "مجاني"}',
+              if (cohort.isFree || cohort.livePackagePrice > 0) _buildSmallBadge(
+                'الحصص: ${cohort.livePackagePrice > 0 ? "${cohort.livePackagePrice.toStringAsFixed(0)} دج" : "مجاني"}',
                 const Color(0xFF00E5FF),
               ),
               _buildSmallBadge(
@@ -352,7 +352,7 @@ class _StudentCohortExplorerScreenState extends State<StudentCohortExplorerScree
                   const Color(0xFF10B981),
                 ),
                 _buildSmallBadge(
-                  'المتكاملة: ${cohort.bundlePrice > 0 ? "${cohort.bundlePrice.toStringAsFixed(0)} دج" : "مجاني"}',
+                  'المتكاملة: ${cohort.isFree ? "مجاني" : "${cohort.fullPackagePrice.toStringAsFixed(0)} دج"}',
                   const Color(0xFFF59E0B),
                 ),
               ],
@@ -397,7 +397,7 @@ class _StudentCohortExplorerScreenState extends State<StudentCohortExplorerScree
                     ),
                     icon: const Icon(Icons.group_add, size: 17),
                     label: Text(
-                      (cohort.bundlePrice > 0 || cohort.liveSessionsPrice > 0)
+                      !cohort.isFree
                           ? 'اشتراك الآن'
                           : 'انضمام مجاني',
                       style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
@@ -405,7 +405,7 @@ class _StudentCohortExplorerScreenState extends State<StudentCohortExplorerScree
                     onPressed: cohort.isFull
                         ? null
                         : () async {
-                            final isPaid = cohort.bundlePrice > 0 || cohort.liveSessionsPrice > 0;
+                            final isPaid = !cohort.isFree;
                             if (!isPaid) {
                               if (widget.student.token != null) {
                                 final success = await widget.cohortController.joinCohort(widget.student.token!, cohort.id);
@@ -429,9 +429,9 @@ class _StudentCohortExplorerScreenState extends State<StudentCohortExplorerScree
                               teacherName: cohort.teacherName ?? 'أستاذ المادة',
                               subject: cohort.subject,
                               currentPackageName: cohort.includeLibrary ? 'الباقة المتكاملة' : 'باقة الحصص فقط',
-                              liveSessionsPriceDzd: cohort.liveSessionsPrice.toInt(),
-                              libraryPriceDzd: cohort.libraryPrice.toInt(),
-                              fullBundlePriceDzd: cohort.bundlePrice.toInt(),
+                              liveSessionsPriceDzd: cohort.livePackagePrice.round(),
+                              libraryPriceDzd: cohort.libraryPackagePrice.round(),
+                              fullBundlePriceDzd: cohort.fullPackagePrice.round(),
                               hasLibrary: cohort.includeLibrary,
                               includedSessionsCount: cohort.includedSessionsCount,
                               extraSessionsCount: cohort.extraSessionsCount,

@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:pindo_future_mobile/core/config/platform_payment_config.dart';
 import 'package:pindo_future_mobile/features/auth/domain/entities/user.dart';
 import 'package:pindo_future_mobile/features/auth/presentation/controllers/auth_controller.dart';
 import 'package:pindo_future_mobile/features/auth/presentation/screens/dashboards/parent_dashboard_screen.dart';
@@ -11,7 +10,6 @@ import 'package:pindo_future_mobile/features/parent/domain/entities/child_schedu
 import 'package:pindo_future_mobile/features/parent/domain/entities/guardian_note_entity.dart';
 import 'package:pindo_future_mobile/features/parent/domain/repositories/parent_repository.dart';
 import 'package:pindo_future_mobile/features/parent/presentation/controllers/parent_controller.dart';
-import 'package:pindo_future_mobile/features/student/presentation/widgets/modals/algerian_payment_sheet_modal.dart';
 
 class MockParentRepository implements ParentRepository {
   List<ChildOverviewEntity> mockChildren = [
@@ -208,12 +206,12 @@ void main() {
       expect(controller.errorMessage, contains('تعذر تحميل'));
     });
 
-    test('Linking child via Family Code (PINDO-FAM-XXXX) adds child to portal', () async {
+    test('Linking child via the guardian code adds child to portal', () async {
       await controller.loadChildren();
       final initialCount = controller.children.length;
 
       await controller.linkChild(
-        linkingCode: 'PINDO-FAM-7892',
+        linkingCode: 'PINDO-STU-AAAA-BBBB-CCCC',
         relationship: 'ولي الأمر',
       );
 
@@ -279,48 +277,9 @@ void main() {
       expect(find.text('ملاحظات الأساتذة'), findsOneWidget);
       expect(find.text('استكشاف الأساتذة'), findsOneWidget);
 
-      // Check direct payment button in Academics tab
-      expect(find.text('تجديد ودفع اشتراك الابن ببريدي موب ⚡'), findsWidgets);
-    });
-
-    testWidgets('Tapping direct BaridiMob payment button opens AlgerianPaymentSheetModal with official RIP', (tester) async {
-      tester.view.physicalSize = const Size(1200, 1600);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
-
-      final mockRepo = MockParentRepository();
-      final controller = ParentController(repository: mockRepo, authToken: 'test_token');
-      await controller.loadChildren();
-
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Directionality(
-            textDirection: TextDirection.rtl,
-            child: ParentDashboardScreen(
-              user: testParentUser,
-              authController: FakeAuthController(),
-              parentController: controller,
-            ),
-          ),
-        ),
-      );
-
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 600));
-
-      // Find the direct payment button and tap it
-      final payButton = find.text('تجديد ودفع اشتراك الابن ببريدي موب ⚡').first;
-      await tester.ensureVisible(payButton);
-      await tester.tap(payButton);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 600));
-
-      // Verify the AlgerianPaymentSheetModal opened
-      expect(find.byType(AlgerianPaymentSheetModal), findsOneWidget);
-
-      // Verify official platform RIP and formatted RIP are displayed
-      expect(find.text(PlatformPaymentConfig.formattedRip), findsOneWidget);
-      expect(find.text(PlatformPaymentConfig.accountHolderName), findsOneWidget);
+      // Only the student can send a receipt: the parent is told where, without a dead button.
+      expect(find.textContaining('التجديد من حساب ابنك'), findsWidgets);
+      expect(find.textContaining('دفع اشتراك الابن'), findsNothing);
     });
 
     test('Linking child surfaces real repository error instead of creating fake local child', () async {
@@ -330,7 +289,7 @@ void main() {
       final initialCount = failCtrl.children.length;
 
       failRepo.shouldThrowOnLink = true;
-      final ok = await failCtrl.linkChild(linkingCode: 'PINDO-FAM-9999', relationship: 'ولي الأمر');
+      final ok = await failCtrl.linkChild(linkingCode: 'PINDO-STU-ZZZZ-ZZZZ-ZZZZ', relationship: 'ولي الأمر');
 
       expect(ok, isFalse);
       expect(failCtrl.children.length, initialCount);
@@ -338,7 +297,7 @@ void main() {
       expect(failCtrl.successMessage, isNull);
     });
 
-    testWidgets('Link child dialog sends linkingCode for PINDO-FAM-0002 rather than email', (tester) async {
+    testWidgets('Link child dialog accepts only the secret guardian code', (tester) async {
       tester.view.physicalSize = const Size(1200, 1600);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
@@ -369,15 +328,21 @@ void main() {
       await tester.pumpAndSettle();
 
       final codeField = find.byType(TextFormField).first;
-      await tester.enterText(codeField, 'PINDO-FAM-0002');
-      await tester.pump();
-
       final submitBtn = find.text('ربط الحساب الآن');
+      for (final guessable in ['PINDO-FAM-0002', 'student@pindo.dz', '2']) {
+        await tester.enterText(codeField, guessable);
+        await tester.tap(submitBtn);
+        await tester.pump();
+        expect(repo.lastLinkingCode, isNull);
+      }
+
+      await tester.enterText(codeField, 'PINDO-STU-AAAA-BBBB-CCCC');
+      await tester.pump();
       await tester.tap(submitBtn);
       await tester.pumpAndSettle();
 
       expect(repo.lastLinkedEmail, isNull);
-      expect(repo.lastLinkingCode, 'PINDO-FAM-0002');
+      expect(repo.lastLinkingCode, 'PINDO-STU-AAAA-BBBB-CCCC');
       expect(ctrl.successMessage, contains('بنجاح'));
     });
   });
