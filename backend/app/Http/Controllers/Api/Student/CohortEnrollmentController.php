@@ -10,6 +10,7 @@ use App\Models\Order;
 use App\Models\StudyCohort;
 use App\Support\TeachingTracks;
 use App\Models\TeacherEarning;
+use App\Models\User;
 use App\Services\BilingualTaxonomyService;
 use App\Services\CacheManagerService;
 use Illuminate\Http\JsonResponse;
@@ -204,11 +205,8 @@ class CohortEnrollmentController extends Controller
         ]);
 
         $packageType = $validated['package_type'] ?? StudyCohort::PACKAGE_FULL_BUNDLE;
-        if ($packageType === StudyCohort::PACKAGE_LIBRARY_ONLY && ! $cohort->include_library) {
-            return response()->json([
-                'status' => 'error',
-                'message' => 'المكتبة الرقمية غير متاحة في هذا الفوج',
-            ], 422);
+        if (! $cohort->sellsPackage($packageType)) {
+            return $this->packageNotSold($packageType);
         }
 
         $pricing = $cohort->resolvePackagePricing($packageType);
@@ -227,9 +225,7 @@ class CohortEnrollmentController extends Controller
 
         $member = DB::transaction(function () use ($cohort, $student, $pricing) {
             $includedQuota = max(1, (int) ($cohort->included_sessions_count ?? 8));
-            $member = CohortMember::create([
-                'cohort_id' => $cohort->id,
-                'student_id' => $student->id,
+            $member = CohortMember::updateOrCreate(['cohort_id' => $cohort->id, 'student_id' => $student->id], [
                 'status' => 'active',
                 'package_type' => $pricing['package_type'],
                 'price_paid_dzd' => 0,
@@ -338,7 +334,7 @@ class CohortEnrollmentController extends Controller
                     'max_students' => (int) $cohort->max_students,
                     'enrolled_count' => (int) $cohort->enrolled_count,
                     'available_seats' => max(0, (int) $cohort->max_students - (int) $cohort->enrolled_count),
-                    'live_sessions_price' => (float) ($cohort->live_sessions_price > 0 ? $cohort->live_sessions_price : $cohort->monthly_price),
+                    'live_sessions_price' => $cohort->livePrice(),
                     'library_price' => $cohort->include_library ? (float) $cohort->library_price : 0.0,
                     'bundle_price' => (float) ($cohort->bundle_price > 0 ? $cohort->bundle_price : $cohort->monthly_price),
                     'include_library' => (bool) $cohort->include_library,
@@ -414,11 +410,11 @@ class CohortEnrollmentController extends Controller
         ]);
 
         $packageType = $validated['package_type'] ?? StudyCohort::PACKAGE_FULL_BUNDLE;
-        if ($packageType === StudyCohort::PACKAGE_LIBRARY_ONLY && ! $cohort->include_library) {
-            return response()->json([
-                'status' => 'error',
-                'message' => 'المكتبة الرقمية غير متاحة في هذا الفوج',
-            ], 422);
+        if (! $cohort->sellsPackage($packageType)) {
+            return $this->packageNotSold($packageType);
+        }
+        if ($this->hasPendingReceipt($cohort, $student)) {
+            return $this->receiptAlreadyPending();
         }
 
         $existingMembership = CohortMember::where('cohort_id', $cohort->id)
@@ -452,17 +448,24 @@ class CohortEnrollmentController extends Controller
         $pricing = $cohort->resolvePackagePricing($packageType);
 
         $order = DB::transaction(function () use ($cohort, $student, $pricing, $validated, $storedPath, $receiptHash, $existingMembership) {
+            // One receipt at a time per cohort, even when the button is pressed twice.
+            User::whereKey($student->id)->lockForUpdate()->first();
+            if ($this->hasPendingReceipt($cohort, $student)) {
+                return null;
+            }
+
             $order = Order::create([
                 'user_id' => $student->id,
                 'cohort_id' => $cohort->id,
                 'package_type' => $pricing['package_type'],
                 'amount' => $pricing['gross_amount'],
+                'pricing_snapshot' => $pricing + ['included_sessions_count' => max(1, (int) ($cohort->included_sessions_count ?? 8))],
                 'currency' => 'DZD',
                 'status' => Order::STATUS_PENDING,
                 'payment_method' => $validated['payment_method'],
                 'receipt_image_path' => $storedPath,
                 'receipt_hash' => $receiptHash,
-                'tx_reference' => ! empty($validated['tx_reference']) ? trim($validated['tx_reference']) : null,
+                'tx_reference' => mb_strtoupper(preg_replace('/\s+/u', '', $validated['tx_reference'] ?? '')) ?: null,
                 'payment_metadata' => [
                     'original_filename' => request()->file('receipt')?->getClientOriginalName(),
                     'mime_type' => request()->file('receipt')?->getClientMimeType(),
@@ -487,6 +490,8 @@ class CohortEnrollmentController extends Controller
                     'first_session_number' => 1,
                     'last_session_number' => $includedQuota,
                 ]);
+            } elseif ($existingMembership->status === 'cancelled') {
+                $existingMembership->update(['status' => 'pending', 'live_access' => false, 'library_access' => false]);
             }
 
             AppNotification::create([
@@ -516,6 +521,11 @@ class CohortEnrollmentController extends Controller
 
             return $order;
         });
+        if ($order === null) {
+            Storage::disk('public')->delete($storedPath);
+
+            return $this->receiptAlreadyPending();
+        }
 
         $cache = app(CacheManagerService::class);
         $cache->invalidateStudent($student->id);
@@ -535,5 +545,32 @@ class CohortEnrollmentController extends Controller
                 'receipt_image_url' => $order->receiptViewUrl(),
             ],
         ], 201);
+    }
+
+    private function hasPendingReceipt(StudyCohort $cohort, User $student): bool
+    {
+        return Order::where('user_id', $student->id)
+            ->where('cohort_id', $cohort->id)
+            ->where('status', Order::STATUS_PENDING)
+            ->exists();
+    }
+
+    private function receiptAlreadyPending(): JsonResponse
+    {
+        return response()->json([
+            'status' => 'error',
+            'message' => 'لديك وصل قيد المراجعة لهذا الفوج. انتظر الرد عليه قبل إرسال وصل آخر.',
+            'receipt_pending' => true,
+        ], 422);
+    }
+
+    private function packageNotSold(string $packageType): JsonResponse
+    {
+        return response()->json([
+            'status' => 'error',
+            'message' => $packageType === StudyCohort::PACKAGE_LIBRARY_ONLY
+                ? 'المكتبة الرقمية غير متاحة في هذا الفوج'
+                : 'هذا الفوج يبيع المكتبة فقط. اختر باقة المكتبة.',
+        ], 422);
     }
 }

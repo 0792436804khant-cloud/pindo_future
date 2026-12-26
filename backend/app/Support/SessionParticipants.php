@@ -8,6 +8,7 @@ use App\Models\CreditLedger;
 use App\Models\Enrollment;
 use App\Models\Role;
 use App\Models\User;
+use App\Services\Cohorts\SessionQuotaService;
 
 /**
  * Who belongs to a live session: its instructor, admins, active cohort members (or students who
@@ -27,10 +28,17 @@ class SessionParticipants
         }
 
         if ($session->cohort_id) {
-            return CohortMember::where('cohort_id', $session->cohort_id)
+            $member = CohortMember::where('cohort_id', $session->cohort_id)
                 ->where('student_id', $user->id)
                 ->where('status', 'active')
-                ->exists()
+                ->first();
+            $regular = ($session->session_category ?? ClassroomSession::CATEGORY_REGULAR) === ClassroomSession::CATEGORY_REGULAR;
+            if ($member && ! $member->hasEnded() && ($member->live_access || ! $regular)) {
+                return true;
+            }
+
+            // A subscription that ends during the class does not cut the student off from it.
+            return ($member && app(SessionQuotaService::class)->hasEntered($session, $user->id))
                 || CreditLedger::where('student_id', $user->id)
                     ->where('classroom_session_id', $session->id)
                     ->exists();
@@ -41,7 +49,7 @@ class SessionParticipants
         if ($course) {
             return Enrollment::where('user_id', $user->id)
                 ->where('course_id', $course->id)
-                ->where('status', Enrollment::STATUS_ACTIVE)
+                ->active()
                 ->exists();
         }
 

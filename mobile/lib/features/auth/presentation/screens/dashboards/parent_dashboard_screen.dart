@@ -21,7 +21,6 @@ import '../../../../parent/data/datasources/parent_remote_datasource.dart';
 import '../../../../parent/data/repositories/parent_repository_impl.dart';
 import '../../../../parent/domain/entities/child_overview_entity.dart';
 import '../../../../parent/presentation/controllers/parent_controller.dart';
-import '../../../../student/presentation/widgets/modals/algerian_payment_sheet_modal.dart';
 
 class ParentDashboardScreen extends StatefulWidget {
   final User user;
@@ -879,25 +878,12 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
                             ],
                           );
 
-                          final payBtn = FuturisticCapsuleButton(
-                            text: WebHandoffService.joinsOnWeb ? 'واصل مع ابنك رحلة التفوق 🚀' : 'تجديد ودفع اشتراك الابن ببريدي موب ⚡',
-                            icon: Icons.flash_on_rounded,
-                            height: 38,
-                            fontSize: 11.5,
-                            accentColor: const Color(0xFF10B981),
-                            secondaryColor: const Color(0xFF047857),
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                            onPressed: () {
-                              AlgerianPaymentSheetModal.show(
-                                context,
-                                cohortName: course.title,
-                                teacherName: course.teacherName,
-                                subject: course.category,
-                                packageName: 'الباقة المباشرة + المكتبة الشاملة',
-                                priceDzd: 3800,
-                                isQuickRenewal: true,
-                              );
-                            },
+                          // Only the student's own account can send a receipt.
+                          final renewalHint = Text(
+                            WebHandoffService.joinsOnWeb
+                                ? 'يواصل ابنك من حسابه: «اشتراكاتي» ثم «واصل معنا».'
+                                : 'التجديد من حساب ابنك: «اشتراكاتي» ثم «تجديد الاشتراك».',
+                            style: const TextStyle(color: Color(0xFF6EE7B7), fontSize: 11.5, height: 1.4),
                           );
 
                           if (isCompact) {
@@ -906,7 +892,7 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
                               children: [
                                 creditCounter,
                                 const SizedBox(height: 10),
-                                payBtn,
+                                renewalHint,
                               ],
                             );
                           }
@@ -915,7 +901,8 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
                               creditCounter,
-                              payBtn,
+                              const SizedBox(width: 12),
+                              Flexible(child: renewalHint),
                             ],
                           );
                         },
@@ -1337,7 +1324,7 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
   // Dialog: Link Child
   // ==========================================
   void _showLinkChildDialog(ParentController ctrl) {
-    final emailController = TextEditingController();
+    final codeController = TextEditingController();
     final relationshipController = TextEditingController(text: 'ولي الأمر');
     final formKey = GlobalKey<FormState>();
 
@@ -1388,17 +1375,17 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
                   ),
                   const SizedBox(height: 14),
                   Text(
-                    'أدخل رمز العائلة (PINDO-FAM-XXXX) الموجود في حساب الابن، أو بريده الإلكتروني المسجل في منصة بيندو:',
+                    'اطلب من ابنك رمز الربط السري الظاهر في «حسابي» داخل تطبيقه، وأدخله هنا. الرموز القديمة لم تعد تعمل.',
                     style: TextStyle(fontSize: 12.5, color: Colors.white.withValues(alpha: 0.7)),
                   ),
                   const SizedBox(height: 16),
                   TextFormField(
-                    controller: emailController,
+                    controller: codeController,
                     style: const TextStyle(color: Colors.white, fontSize: 13.5),
                     decoration: InputDecoration(
-                      labelText: 'رمز العائلة أو البريد الإلكتروني للابن',
+                      labelText: 'رمز ربط ولي الأمر',
                       labelStyle: TextStyle(color: Colors.white.withValues(alpha: 0.7)),
-                      hintText: 'مثال: PINDO-FAM-0001 أو student@pindo.dz',
+                      hintText: 'PINDO-STU-XXXX-XXXX-XXXX',
                       hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.35)),
                       prefixIcon: const Icon(Icons.link_rounded, color: _brightCyan, size: 20),
                       filled: true,
@@ -1417,16 +1404,8 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
                       ),
                     ),
                     validator: (val) {
-                      if (val == null || val.trim().isEmpty) return 'يرجى إدخال رمز العائلة أو البريد الإلكتروني';
-                      final text = val.trim();
-                      final upper = text.toUpperCase();
-                      final isEmail = text.contains('@');
-                      final isCode = upper.startsWith('PINDO-FAM-') ||
-                          upper.startsWith('PINDO-STU-') ||
-                          upper.startsWith('STU_') ||
-                          RegExp(r'^\d+$').hasMatch(text);
-                      if (!isEmail && !isCode) {
-                        return 'أدخل رمز عائلة صحيح (PINDO-FAM-XXXX أو PINDO-STU-...) أو بريد إلكتروني';
+                      if (!(val ?? '').trim().toUpperCase().startsWith('PINDO-STU-')) {
+                        return 'أدخل الرمز الذي يبدأ بـ PINDO-STU- كاملاً';
                       }
                       return null;
                     },
@@ -1480,10 +1459,8 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
                           onPressed: () async {
                             if (formKey.currentState?.validate() ?? false) {
                               Navigator.of(ctx).pop();
-                              final input = emailController.text.trim();
                               await ctrl.linkChild(
-                                email: input.contains('@') ? input : null,
-                                linkingCode: input.contains('@') ? null : input,
+                                linkingCode: codeController.text.trim(),
                                 relationship: relationshipController.text.trim(),
                               );
                             }

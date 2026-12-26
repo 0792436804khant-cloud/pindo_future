@@ -68,6 +68,23 @@ class StudyCohortEntity {
   })  : liveSessionsPrice = liveSessionsPrice ?? monthlyPrice,
         bundlePrice = bundlePrice ?? monthlyPrice;
 
+  /// What the server charges for each package. The same rules as StudyCohort in the backend: cohorts
+  /// from before separate prices keep their price in [monthlyPrice].
+  double get livePackagePrice {
+    if (liveSessionsPrice > 0) return liveSessionsPrice;
+    if (includeLibrary && libraryPrice > 0 && bundlePrice > 0) {
+      return (bundlePrice - libraryPrice).clamp(0, double.infinity).toDouble();
+    }
+    return monthlyPrice;
+  }
+
+  double get fullPackagePrice =>
+      bundlePrice > 0 ? bundlePrice : livePackagePrice + (includeLibrary ? libraryPrice : 0);
+
+  double get libraryPackagePrice => libraryPrice > 0 ? libraryPrice : fullPackagePrice;
+
+  bool get isFree => fullPackagePrice <= 0;
+
   bool get isFull => enrolledCount >= maxStudents;
 
   int get availableSeats => (maxStudents - enrolledCount).clamp(0, maxStudents);

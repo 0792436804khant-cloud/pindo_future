@@ -35,6 +35,12 @@ class ExpireSubscriptionsCommand extends Command
             ->where('ends_at', '<=', $now)
             ->update(['status' => 'suspended']);
 
+        // A library that was not renewed with the live sessions ends on its own date.
+        CohortMember::where('library_access', true)
+            ->whereNotNull('library_ends_at')
+            ->where('library_ends_at', '<=', $now)
+            ->update(['library_access' => false, 'library_ends_at' => null]);
+
         // 2. Expire lapsed course enrollments
         $expiredEnrollmentsCount = Enrollment::where('status', 'active')
             ->whereNotNull('ends_at')

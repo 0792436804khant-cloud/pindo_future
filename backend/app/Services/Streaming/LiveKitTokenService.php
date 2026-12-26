@@ -120,15 +120,13 @@ class LiveKitTokenService
             'roomRecord' => false,
         ];
 
-        $watermark = $student->guardian_link_code
-            ? "{$student->name} • {$student->guardian_link_code}"
-            : "{$student->name} • {$student->email}";
+        // Shown on this student's own screen only. Metadata reaches everyone in the class: it never carries it.
+        $watermark = "{$student->name} • {$student->student_id}";
 
         $metadata = [
             'user_id' => $student->id,
             'role' => 'student',
             'session_id' => $session->session_id,
-            'watermark' => $watermark,
         ];
 
         $server = $this->forSession($session);

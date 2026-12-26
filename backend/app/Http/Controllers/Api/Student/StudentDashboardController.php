@@ -9,6 +9,7 @@ use App\Models\ClassroomSession;
 use App\Models\CohortMember;
 use App\Models\CreditLedger;
 use App\Models\SessionRecording;
+use App\Models\StudyCohort;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -35,10 +36,10 @@ class StudentDashboardController extends Controller
                 $activeMemberships = CohortMember::where('student_id', $user->id)
                     ->active()
                     ->with([
-                        'cohort:id,teacher_id,name,subject,academic_level,stream,included_sessions_count',
+                        'cohort:id,teacher_id,name,subject,academic_level,stream,included_sessions_count,extra_sessions_count,extra_sessions_is_paid,extra_session_price_dzd,monthly_price,live_sessions_price,library_price,bundle_price,include_library,is_active',
                         'cohort.teacher:id,name',
                     ])
-                    ->get(['id', 'cohort_id', 'ends_at', 'live_access', 'library_access', 'library_access_since', 'joined_at', 'created_at', 'sessions_quota', 'sessions_attended']);
+                    ->get(['id', 'cohort_id', 'ends_at', 'live_access', 'library_access', 'library_access_since', 'library_ends_at', 'package_type', 'joined_at', 'created_at', 'sessions_quota', 'sessions_attended']);
                 $cohortIds = $activeMemberships->pluck('cohort_id')->toArray();
                 $activeCohortsCount = count($cohortIds);
                 $remainingCredits = CreditLedger::getStudentBalance($user->id);
@@ -157,7 +158,20 @@ class StudentDashboardController extends Controller
                             'remaining_sessions' => max(0, $quota - $attended),
                             'has_remaining_sessions' => ($quota - $attended) > 0 || $remainingCredits > 0,
                             'live_access' => (bool) ($m->live_access ?? true),
-                            'library_access' => ($m->library_access ?? true) && (! $m->ends_at || ! $m->ends_at->isPast()),
+                            'library_access' => $m->hasLibraryNow(),
+                            'package_type' => $m->package_type ?? StudyCohort::PACKAGE_FULL_BUNDLE,
+                            'ends_at' => $m->ends_at?->toDateString(),
+                            // Today's prices, for renewing or changing the package.
+                            'renewal' => $cohort->is_active ? [
+                                'live_price' => (int) round($cohort->livePrice()),
+                                'library_price' => (int) round($cohort->resolvePackagePricing(StudyCohort::PACKAGE_LIBRARY_ONLY)['gross_amount']),
+                                'bundle_price' => (int) round($cohort->resolvePackagePricing()['gross_amount']),
+                                'include_library' => (bool) $cohort->include_library,
+                                'included_sessions_count' => (int) ($cohort->included_sessions_count ?? 8),
+                                'extra_sessions_count' => (int) ($cohort->extra_sessions_count ?? 0),
+                                'extra_sessions_is_paid' => (bool) $cohort->extra_sessions_is_paid,
+                                'extra_session_price' => (int) round((float) $cohort->extra_session_price_dzd),
+                            ] : null,
                             'next_session' => $cohortNext ? $formatSessionPayload($cohortNext) : null,
                             'upcoming_sessions' => $cohortSessionsList
                                 ->map(fn (ClassroomSession $s) => $formatSessionPayload($s))
@@ -168,7 +182,7 @@ class StudentDashboardController extends Controller
 
                 // 4. Protected Recordings across Enrolled Library Cohorts (Real Data)
                 $libraryCohortIds = $activeMemberships
-                    ->filter(fn ($m) => ($m->library_access ?? true) && (! $m->ends_at || ! $m->ends_at->isPast()))
+                    ->filter(fn ($m) => $m->hasLibraryNow())
                     ->pluck('cohort_id')
                     ->toArray();
 
@@ -243,8 +257,9 @@ class StudentDashboardController extends Controller
                         'email' => $user->email,
                         'role' => $user->role ?? 'student',
                         'student_id' => $user->student_id ?: ('STU_' . str_pad((string) $user->id, 4, '0', STR_PAD_LEFT) . '_2026'),
-                        'guardian_link_code' => $user->guardian_link_code ?: ('PINDO-FAM-' . str_pad((string) $user->id, 4, '0', STR_PAD_LEFT)),
-                        'family_code' => 'PINDO-FAM-' . str_pad((string) $user->id, 4, '0', STR_PAD_LEFT),
+                        'guardian_link_code' => $user->guardian_link_code,
+                        // Older apps show this field: it is the same secret code.
+                        'family_code' => $user->guardian_link_code,
                     ],
                     'next_session' => $nextSessionData,
                     'subscriptions' => [

@@ -69,7 +69,7 @@ class CohortLibraryController extends Controller
             return ['member' => $member, 'has_access' => false, 'reason' => 'expired'];
         }
 
-        if ($member->library_access === false) {
+        if (! $member->hasLibraryNow()) {
             return ['member' => $member, 'has_access' => false, 'reason' => 'no_library_package'];
         }
 
@@ -280,9 +280,7 @@ class CohortLibraryController extends Controller
 
         $recording->increment('views_count');
 
-        $watermarkText = $student->guardian_link_code
-            ? "{$student->name} • {$student->guardian_link_code}"
-            : "{$student->name} • {$student->email}";
+        $watermarkText = "{$student->name} • " . ($student->student_id ?: $student->email);
 
         $signedStreamUrl = self::buildSignedRecordingUrl($recording, $student->id, 2);
 
@@ -301,7 +299,6 @@ class CohortLibraryController extends Controller
                 'watermark_text' => $watermarkText,
                 'student_name' => $student->name,
                 'student_id' => $student->id,
-                'guardian_link_code' => $student->guardian_link_code,
             ],
         ]);
     }

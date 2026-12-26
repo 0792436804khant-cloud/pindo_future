@@ -29,12 +29,22 @@ class StudentEnrollmentController extends Controller
             ], 404);
         }
 
+        $existing = Enrollment::where('user_id', $user->id)
+            ->where('course_id', $course->id)
+            ->first();
+        $endsAt = null;
+
         // Prevent bypassing checkout on paid courses
         if ((float) $course->price > 0) {
-            $hasPaidOrder = \App\Models\Order::where('user_id', $user->id)
+            $orders = \App\Models\Order::where('user_id', $user->id)
                 ->where('course_id', $course->id)
                 ->where('status', \App\Models\Order::STATUS_COMPLETED)
-                ->exists();
+                ->get(['id', 'subscription_ends_at', 'paid_at']);
+            // An order without an end date is a lifetime purchase, unless this enrolment has ended.
+            $lifetime = $orders->contains(fn ($o) => $o->subscription_ends_at === null)
+                && ! $existing?->ends_at?->isPast();
+            $endsAt = $lifetime ? null : $orders->max('subscription_ends_at');
+            $hasPaidOrder = $lifetime || ($endsAt !== null && $endsAt->isFuture());
 
             if (!$hasPaidOrder) {
                 return response()->json([
@@ -47,10 +57,6 @@ class StudentEnrollmentController extends Controller
                 ], 402);
             }
         }
-
-        $existing = Enrollment::where('user_id', $user->id)
-            ->where('course_id', $course->id)
-            ->first();
 
         if ($existing) {
             if ($existing->status === Enrollment::STATUS_ACTIVE || $existing->status === Enrollment::STATUS_COMPLETED) {
@@ -66,6 +72,7 @@ class StudentEnrollmentController extends Controller
             $existing->update([
                 'status' => Enrollment::STATUS_ACTIVE,
                 'enrolled_at' => now(),
+                'ends_at' => $endsAt,
             ]);
 
             return response()->json([
@@ -80,6 +87,7 @@ class StudentEnrollmentController extends Controller
             'course_id' => $course->id,
             'status' => Enrollment::STATUS_ACTIVE,
             'enrolled_at' => now(),
+            'ends_at' => $endsAt,
             'progress_percentage' => 0,
         ]);
 
@@ -176,6 +184,8 @@ class StudentEnrollmentController extends Controller
 
         $enrollment = Enrollment::where('user_id', $request->user()->id)
             ->where('course_id', $courseId)
+            ->whereIn('status', [Enrollment::STATUS_ACTIVE, Enrollment::STATUS_COMPLETED])
+            ->where(fn ($q) => $q->whereNull('ends_at')->orWhere('ends_at', '>', now()))
             ->first();
 
         if (!$enrollment) {

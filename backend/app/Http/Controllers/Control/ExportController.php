@@ -63,10 +63,18 @@ class ExportController extends Controller
             fwrite($out, "\xEF\xBB\xBF");
             fputcsv($out, $headers);
             foreach ($rows as $row) {
-                fputcsv($out, array_map(fn ($v) => is_array($v) ? implode(' | ', $v) : $v, $row));
+                fputcsv($out, array_map(self::cell(...), $row));
             }
             fclose($out);
         }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8', 'Cache-Control' => 'no-store']);
+    }
+
+    /** Names and references typed by users must never run as a spreadsheet formula. */
+    private static function cell(mixed $value): mixed
+    {
+        $value = is_array($value) ? implode(' | ', $value) : $value;
+
+        return is_string($value) && ! is_numeric($value) && preg_match('/^[\s]*[=+\-@]|^[\t\r]/u', $value) ? "'" . $value : $value;
     }
 
     /** @return array{0: list<string>, 1: list<array>} */

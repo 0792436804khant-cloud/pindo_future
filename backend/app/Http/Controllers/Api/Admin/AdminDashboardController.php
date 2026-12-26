@@ -235,9 +235,7 @@ class AdminDashboardController extends Controller
     private function formatPendingReceipt(Order $order): array
     {
         $cohort = $order->cohort;
-        $pricing = $cohort
-            ? $cohort->resolvePackagePricing($order->package_type ?? StudyCohort::PACKAGE_FULL_BUNDLE)
-            : ['teacher_net_amount' => 0.0, 'platform_fee' => 0.0];
+        $pricing = app(ReceiptReviewService::class)->pricingFor($order) ?? ['teacher_net_amount' => 0.0, 'platform_fee' => 0.0];
 
         $packageLabels = [
             StudyCohort::PACKAGE_LIVE_ONLY => 'باقة الحصص فقط',

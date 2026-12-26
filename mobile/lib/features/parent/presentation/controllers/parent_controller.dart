@@ -143,10 +143,11 @@ class ParentController extends ChangeNotifier {
           .replaceFirst('ServerException: ', '')
           .replaceFirst('NetworkException: ', '')
           .replaceFirst('Exception: ', '')
+          .replaceFirst(RegExp(r' \(Status: \w+\)$'), '')
           .trim();
       _errorMessage = raw.isNotEmpty
           ? raw
-          : 'تعذر ربط حساب التلميذ. يرجى التحقق من رمز العائلة أو البريد الإلكتروني.';
+          : 'تعذر ربط حساب التلميذ. تحقق من رمز الربط.';
       return false;
     } finally {
       _isActionLoading = false;

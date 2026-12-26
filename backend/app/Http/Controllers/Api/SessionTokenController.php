@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Session\GenerateTokenRequest;
 use App\Models\ClassroomSession;
 use App\Models\Role;
+use App\Services\Cohorts\SessionQuotaService;
 use App\Services\Streaming\LiveKitTokenService;
 use App\Services\Streaming\LiveQualityService;
 use App\Services\Streaming\MediaServerAllocator;
@@ -24,19 +25,8 @@ class SessionTokenController extends Controller
         protected ServerRecordingService $serverRecording,
         protected SpeakingModeService $speaking,
         protected MediaServerAllocator $mediaServers,
+        protected SessionQuotaService $quota,
     ) {}
-
-    /**
-     * The last session of a subscription is counted when the student enters it. Coming back to that
-     * same session after a network cut is allowed; a session beyond the quota never is.
-     */
-    private function isBackInLastQuotaSession(ClassroomSession $session, \App\Models\User $student, \App\Models\CohortMember $member): bool
-    {
-        return (int) $member->sessions_attended <= (int) ($member->sessions_quota ?? 8)
-            && \App\Models\ClassroomAttendance::where('session_id', $session->session_id)
-                ->where('user_id', $student->id)
-                ->exists();
-    }
 
     /**
      * Generate secure LiveKit SFU access token for a classroom session.
@@ -90,6 +80,7 @@ class SessionTokenController extends Controller
 
         $isHost = $user && ($user->id === $session->user_id || $user->hasRole(Role::ADMIN));
         $chargeCreditForCohortSession = false;
+        $usesQuota = false;
 
         // Phase 5 Access Gate: Check if session is tied to a Course Curriculum Lesson
         $session->loadMissing('lesson.module.course');
@@ -109,7 +100,7 @@ class SessionTokenController extends Controller
 
             $isEnrolled = \App\Models\Enrollment::where('user_id', $user->id)
                 ->where('course_id', $course->id)
-                ->where('status', \App\Models\Enrollment::STATUS_ACTIVE)
+                ->active()
                 ->exists();
 
             if (! $isEnrolled) {
@@ -160,7 +151,7 @@ class SessionTokenController extends Controller
             }
 
             if ($isCohortMember) {
-                if ($activeMember->ends_at && $activeMember->ends_at->isPast() && ! $hasCredit) {
+                if ($activeMember->hasEnded() && ! $hasCredit) {
                     return response()->json([
                         'status' => 'error',
                         'message' => 'انتهت صلاحية اشتراكك في هذا الفوج. يرجى تجديد الاشتراك للمشاركة في الحصص المباشرة.',
@@ -183,7 +174,7 @@ class SessionTokenController extends Controller
                     && ($activeMember->sessions_quota ?? 8) > 0
                     && ($activeMember->sessions_attended ?? 0) >= ($activeMember->sessions_quota ?? 8)
                     && ! $hasCredit
-                    && ! $this->isBackInLastQuotaSession($session, $user, $activeMember)
+                    && ! $this->quota->hasEntered($session, $user->id)
                 ) {
                     return response()->json([
                         'status' => 'error',
@@ -206,9 +197,19 @@ class SessionTokenController extends Controller
                 }
             }
 
-            // Credit is charged only after every gate passes (including "session not started"),
-            // so a student who taps "join" early is never charged for a class they could not enter.
-            $chargeCreditForCohortSession = $creditBalance > 0;
+            // What the subscription covers is taken from its quota; a credit pays only for a class it
+            // does not cover. Both are charged after every gate passes (including "session not
+            // started"), so a student who taps "join" early never pays for a class they could not enter.
+            $covered = $isCohortMember && ! $activeMember->hasEnded() && match ($session->session_category ?? ClassroomSession::CATEGORY_REGULAR) {
+                ClassroomSession::CATEGORY_REGULAR => $activeMember->live_access
+                    && (($activeMember->sessions_quota ?? 8) <= 0
+                        || $activeMember->sessions_attended < ($activeMember->sessions_quota ?? 8)
+                        || $this->quota->hasEntered($session, $user->id)),
+                ClassroomSession::CATEGORY_EXTRA_PAID => ($session->extra_price_dzd ?? 0) <= 0,
+                default => true,
+            };
+            $usesQuota = $covered && $this->quota->appliesTo($session, $user);
+            $chargeCreditForCohortSession = ! $covered && $creditBalance > 0;
         }
 
         // If session is scheduled, only host can enter to prepare equipment
@@ -219,13 +220,23 @@ class SessionTokenController extends Controller
             ], 422);
         }
 
+        if ($usesQuota && ! $this->quota->enter($session, $user)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'انتهى رصيد الحصص المحددة في اشتراكك. يرجى تجديد الاشتراك لمتابعة الحصة القادمة.',
+                'requires_renewal' => true,
+                'cohort_id' => $session->cohort_id,
+            ], 403);
+        }
+
         // Atomically deduct a single session credit during 18:00 join storms without double charges.
         if ($chargeCreditForCohortSession) {
             \Illuminate\Support\Facades\DB::transaction(function () use ($user, $session) {
+                // The student's own row, so that two entries at the same moment cannot spend one credit twice.
+                \App\Models\User::whereKey($user->id)->lockForUpdate()->first();
                 $alreadyCharged = \App\Models\CreditLedger::where('student_id', $user->id)
                     ->where('classroom_session_id', $session->id)
                     ->where('type', 'usage')
-                    ->lockForUpdate()
                     ->exists();
 
                 if (! $alreadyCharged) {

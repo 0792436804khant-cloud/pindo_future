@@ -182,7 +182,7 @@ class ReceiptResource extends Resource
                     TextEntry::make('tx_reference')->label('رقم العملية BaridiMob')->placeholder('—')->copyable(),
                     TextEntry::make('status')->label('الحالة')->badge()->formatStateUsing(fn ($state) => self::STATUSES[$state] ?? $state),
                     TextEntry::make('amount')->label('المبلغ المصرّح')->formatStateUsing(fn ($state) => AdminFormat::dzd($state))->weight('bold'),
-                    TextEntry::make('expected')->label('سعر الباقة المتوقع')
+                    TextEntry::make('expected')->label('سعر الباقة اليوم')
                         ->getStateUsing(fn (Order $r) => $r->cohort
                             ? AdminFormat::dzd($r->cohort->resolvePackagePricing($r->package_type ?? 'full_bundle')['gross_amount'])
                             : '—'),
@@ -240,12 +240,15 @@ class ReceiptResource extends Resource
             ->color('success')
             ->visible(fn (Order $record) => $record->status === Order::STATUS_PENDING && static::allows('receipts.approve'))
             ->requiresConfirmation()
+            ->schema(fn (Order $record) => app(ReceiptReviewService::class)->approvedDuplicateOf($record)
+                ? [UserActions::reasonField('هذا الوصل قُبل من قبل. لماذا تقبله مرة ثانية؟')]
+                : [])
             ->modalHeading('قبول الوصل وتفعيل الاشتراك')
             ->modalDescription(fn (Order $record) => self::hasDuplicate($record)
                 ? '⚠️ هذا الوصل يشبه وصلاً آخر (نفس الصورة أو رقم العملية). تأكد قبل القبول.'
                 : 'سيُفعَّل اشتراك التلميذ وتُحتسب مستحقات الأستاذ.')
-            ->action(fn (Order $record) => RunsAdminActions::run(
-                fn () => app(ReceiptReviewService::class)->approve($record, static::staff()),
+            ->action(fn (Order $record, array $data) => RunsAdminActions::run(
+                fn () => app(ReceiptReviewService::class)->approve($record, static::staff(), $data['reason'] ?? null),
                 'تم قبول الوصل وتفعيل الاشتراك.'
             ));
     }

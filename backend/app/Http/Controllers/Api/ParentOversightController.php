@@ -11,6 +11,7 @@ use App\Models\GuardianNote;
 use App\Models\ParentStudent;
 use App\Models\Role;
 use App\Models\User;
+use App\Services\GuardianLinkService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -20,7 +21,7 @@ class ParentOversightController extends Controller
     /**
      * Link a student account to the authenticated parent.
      */
-    public function linkChild(Request $request): JsonResponse
+    public function linkChild(Request $request, GuardianLinkService $links): JsonResponse
     {
         $validated = $request->validate([
             'student_email' => 'required_without:linking_code|nullable|string|max:100',
@@ -30,7 +31,7 @@ class ParentOversightController extends Controller
 
         $parent = $request->user();
 
-        // 1. Find target student securely across email, linking codes, and family codes
+        // The secret guardian code is the only proof accepted (older apps send it as student_email).
         $identifier = trim((string) (($validated['linking_code'] ?? '') !== ''
             ? $validated['linking_code']
             : ($validated['student_email'] ?? '')));
@@ -38,16 +39,16 @@ class ParentOversightController extends Controller
         if ($identifier === '') {
             return response()->json([
                 'status' => 'error',
-                'message' => 'Please provide a valid student email address or student linking code.',
+                'message' => GuardianLinkService::INVALID_CODE_MESSAGE,
             ], 422);
         }
 
-        $student = User::resolveStudentByIdentifier($identifier);
+        $student = $links->studentByCode($identifier);
 
         if (!$student) {
             return response()->json([
                 'status' => 'error',
-                'message' => 'No active student account found matching the provided student email or linking code.',
+                'message' => GuardianLinkService::INVALID_CODE_MESSAGE,
             ], 404);
         }
 
@@ -59,68 +60,21 @@ class ParentOversightController extends Controller
             ], 422);
         }
 
-        $relationship = $validated['relationship'] ?? 'Legal Guardian';
-
-        // 2. Check existing link
-        $existing = ParentStudent::where('parent_id', $parent->id)
-            ->where('student_id', $student->id)
-            ->first();
-
-        if ($existing) {
-            if ($existing->status === 'active') {
-                return response()->json([
-                    'status' => 'success',
-                    'message' => "Student '{$student->name}' is already linked to your guardian portal.",
-                    'child' => [
-                        'id' => $student->id,
-                        'name' => $student->name,
-                        'email' => $student->email,
-                        'relationship' => $existing->relationship,
-                        'linked_at' => $existing->linked_at?->toIso8601String() ?? $existing->created_at->toIso8601String(),
-                    ],
-                ], 200);
-            }
-
-            $existing->update([
-                'status' => 'active',
-                'relationship' => $relationship,
-                'linked_at' => now(),
-            ]);
-
-            return response()->json([
-                'status' => 'success',
-                'message' => "Successfully re-activated linkage with '{$student->name}'.",
-                'child' => [
-                    'id' => $student->id,
-                    'name' => $student->name,
-                    'email' => $student->email,
-                    'relationship' => $existing->relationship,
-                    'linked_at' => $existing->linked_at->toIso8601String(),
-                ],
-            ]);
-        }
-
-        // 3. Create new linkage
-        $link = ParentStudent::create([
-            'parent_id' => $parent->id,
-            'student_id' => $student->id,
-            'relationship' => $relationship,
-            'status' => 'active',
-            'linking_code' => $validated['linking_code'] ?? null,
-            'linked_at' => now(),
-        ]);
+        ['link' => $link, 'new' => $new] = $links->link($parent, $student, $validated['relationship'] ?? null);
 
         return response()->json([
             'status' => 'success',
-            'message' => "Successfully linked '{$student->name}' to your guardian oversight portal.",
+            'message' => $new
+                ? "تم ربط حساب {$student->name} بحسابك."
+                : "حساب {$student->name} مرتبط بحسابك من قبل.",
             'child' => [
                 'id' => $student->id,
                 'name' => $student->name,
                 'email' => $student->email,
                 'relationship' => $link->relationship,
-                'linked_at' => $link->linked_at->toIso8601String(),
+                'linked_at' => ($link->linked_at ?? $link->created_at)->toIso8601String(),
             ],
-        ], 201);
+        ], $new ? 201 : 200);
     }
 
     /**

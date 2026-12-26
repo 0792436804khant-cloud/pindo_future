@@ -9,6 +9,7 @@ use App\Http\Resources\UserResource;
 use App\Models\Role;
 use App\Models\User;
 use App\Services\AccountDeletionService;
+use App\Services\GuardianLinkService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -36,11 +37,11 @@ class AuthController extends Controller
                 ]);
             }
 
-            $student = User::resolveStudentByIdentifier($studentIdentifier);
+            $student = app(GuardianLinkService::class)->studentByCode($studentIdentifier);
 
             if (! $student) {
                 throw ValidationException::withMessages([
-                    'student_id' => ["The specified Student ID '{$studentIdentifier}' was not found. Please provide a valid Student ID, Email, or Linking Code."],
+                    'student_id' => [GuardianLinkService::INVALID_CODE_MESSAGE],
                 ]);
             }
         }
@@ -82,18 +83,7 @@ class AuthController extends Controller
 
         // Automatically link parent to child if registering as parent
         if ($user->role === Role::PARENT && $student) {
-            \App\Models\ParentStudent::firstOrCreate(
-                [
-                    'parent_id' => $user->id,
-                    'student_id' => $student->id,
-                ],
-                [
-                    'relationship' => $validated['relationship'] ?? 'Legal Guardian',
-                    'status' => 'active',
-                    'linking_code' => $student->student_id ?? 'LINK_' . strtoupper(Str::random(6)),
-                    'linked_at' => now(),
-                ]
-            );
+            app(GuardianLinkService::class)->link($user, $student, $validated['relationship'] ?? null);
         }
 
         // Synchronize Role model
@@ -134,8 +124,15 @@ class AuthController extends Controller
 
         $throttleKey = Str::transliterate(Str::lower($validated['email']) . '|' . $request->ip());
 
-        if (RateLimiter::tooManyAttempts($throttleKey, 5)) {
-            $seconds = RateLimiter::availableIn($throttleKey);
+        // Slower guessing spread over many addresses, or over many accounts, is stopped as well. The
+        // limits are high enough for a whole class behind one mobile-network address.
+        $accountKey = 'login:account:' . Str::lower($validated['email']);
+        $addressKey = 'login:address:' . $request->ip();
+        $blocked = collect([$throttleKey => 5, $accountKey => 30, $addressKey => 100])
+            ->filter(fn (int $max, string $key) => RateLimiter::tooManyAttempts($key, $max));
+
+        if ($blocked->isNotEmpty()) {
+            $seconds = $blocked->keys()->max(fn (string $key) => RateLimiter::availableIn($key));
             return response()->json([
                 'status' => 'error',
                 'message' => "Too many failed login attempts. For account security, access is temporarily locked. Try again in {$seconds} seconds.",
@@ -147,6 +144,8 @@ class AuthController extends Controller
 
         if (! $user || ! Hash::check($validated['password'], $user->password)) {
             RateLimiter::hit($throttleKey, 60);
+            RateLimiter::hit($accountKey, 900);
+            RateLimiter::hit($addressKey, 600);
             $remaining = RateLimiter::remaining($throttleKey, 5);
             return response()->json([
                 'status' => 'error',
@@ -174,7 +173,16 @@ class AuthController extends Controller
             ], 403);
         }
 
-        if ($user->isSuperAdmin() && $user->hasTwoFactorEnabled()) {
+        if ($user->isSuperAdmin() && ! $user->hasTwoFactorEnabled()) {
+            // Same rule as the control center: no administration access with a password alone.
+            return response()->json([
+                'status' => 'error',
+                'message' => 'فعّل التحقق بخطوتين أولاً من مركز التحكم على الويب: ' . url('/control'),
+                'two_factor_setup_required' => true,
+            ], 403);
+        }
+
+        if ($user->isSuperAdmin()) {
             $code = (string) $request->input('two_factor_code', '');
             if ($code === '') {
                 return response()->json([
@@ -197,6 +205,7 @@ class AuthController extends Controller
         }
 
         RateLimiter::clear($throttleKey);
+        RateLimiter::clear($accountKey);
 
         $deviceName = $validated['device_name'] ?? 'Flutter Mobile Client';
         $token = $user->createToken($deviceName)->plainTextToken;

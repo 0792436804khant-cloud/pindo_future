@@ -62,14 +62,18 @@ class PayoutReviewService
     public function reject(TeacherPayout $payout, string $reason, User $actor): TeacherPayout
     {
         $reason = TeacherReviewService::requireReason($reason);
-        if (! in_array($payout->status, [TeacherPayout::STATUS_REQUESTED, TeacherPayout::STATUS_PROCESSING], true)) {
-            throw new AdminActionException('تمت معالجة طلب السحب هذا مسبقاً.');
-        }
-        $before = ['status' => $payout->status];
-        $done = $this->payouts->reject($payout, $reason);
-        $this->audit->log('payout.rejected', $done, $before, ['status' => $done->status], $reason, 'payouts.approve', $actor);
 
-        return $done;
+        return DB::transaction(function () use ($payout, $reason, $actor) {
+            $payout = TeacherPayout::whereKey($payout->id)->lockForUpdate()->firstOrFail();
+            if (! in_array($payout->status, [TeacherPayout::STATUS_REQUESTED, TeacherPayout::STATUS_PROCESSING], true)) {
+                throw new AdminActionException('تمت معالجة طلب السحب هذا مسبقاً.');
+            }
+            $before = ['status' => $payout->status];
+            $done = $this->payouts->reject($payout, $reason);
+            $this->audit->log('payout.rejected', $done, $before, ['status' => $done->status], $reason, 'payouts.approve', $actor);
+
+            return $done;
+        });
     }
 
     /** CCP / RIP shown masked except to people who approve payouts. */

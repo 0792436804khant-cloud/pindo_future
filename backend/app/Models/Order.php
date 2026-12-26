@@ -30,6 +30,7 @@ class Order extends Model
         'cohort_id',
         'package_type',
         'amount',
+        'pricing_snapshot',
         'currency',
         'status',
         'payment_method',
@@ -48,6 +49,7 @@ class Order extends Model
     {
         return [
             'amount' => 'decimal:2',
+            'pricing_snapshot' => 'array',
             'payment_metadata' => 'array',
             'paid_at' => 'datetime',
             'subscription_ends_at' => 'datetime',
