@@ -8,6 +8,7 @@ import '../../../library/presentation/controllers/library_controller.dart';
 import '../../../library/presentation/screens/cohort_library_screen.dart';
 import '../../../teachers/presentation/widgets/teacher_verification_badge.dart';
 import '../../../student/presentation/widgets/modals/subscription_package_modal.dart';
+import '../../domain/entities/cohort_offers.dart';
 import '../../domain/entities/study_cohort_entity.dart';
 import '../controllers/cohort_controller.dart';
 
@@ -331,11 +332,18 @@ class _StudentCohortExplorerScreenState extends State<StudentCohortExplorerScree
             spacing: 8,
             runSpacing: 6,
             children: [
-              if (cohort.isFree || cohort.livePackagePrice > 0) _buildSmallBadge(
-                'الحصص: ${cohort.livePackagePrice > 0 ? "${cohort.livePackagePrice.toStringAsFixed(0)} دج" : "مجاني"}',
-                const Color(0xFF00E5FF),
-              ),
-              _buildSmallBadge(
+              if (cohort.isFree) _buildSmallBadge('مجاني', const Color(0xFF34D399)),
+              if (!cohort.isFree)
+                for (final offer in cohort.offers.choices)
+                  _buildSmallBadge(
+                    '${CohortOffers.shortNameOf(offer)}: ${cohort.offers.priceOf(offer) == 0 ? 'مجاني' : '${cohort.offers.priceOf(offer)} دج'}',
+                    switch (offer) {
+                      CohortOffers.liveOnly => const Color(0xFF00E5FF),
+                      CohortOffers.libraryOnly => const Color(0xFF10B981),
+                      _ => const Color(0xFFF59E0B),
+                    },
+                  ),
+              if (cohort.offers.live != null || cohort.offers.bundle != null) _buildSmallBadge(
                 'الدورة: من 1 إلى ${cohort.includedSessionsCount} حصص',
                 const Color(0xFF38BDF8),
               ),
@@ -346,16 +354,6 @@ class _StudentCohortExplorerScreenState extends State<StudentCohortExplorerScree
                       : '+${cohort.extraSessionsCount} إضافية مجانية',
                   cohort.extraSessionsIsPaid ? const Color(0xFFF59E0B) : const Color(0xFF34D399),
                 ),
-              if (cohort.includeLibrary) ...[
-                _buildSmallBadge(
-                  'المكتبة: ${cohort.libraryPrice > 0 ? "${cohort.libraryPrice.toStringAsFixed(0)} دج" : "مضمنة"}',
-                  const Color(0xFF10B981),
-                ),
-                _buildSmallBadge(
-                  'المتكاملة: ${cohort.isFree ? "مجاني" : "${cohort.fullPackagePrice.toStringAsFixed(0)} دج"}',
-                  const Color(0xFFF59E0B),
-                ),
-              ],
             ],
           ),
           const SizedBox(height: 12),
@@ -408,7 +406,11 @@ class _StudentCohortExplorerScreenState extends State<StudentCohortExplorerScree
                             final isPaid = !cohort.isFree;
                             if (!isPaid) {
                               if (widget.student.token != null) {
-                                final success = await widget.cohortController.joinCohort(widget.student.token!, cohort.id);
+                                final success = await widget.cohortController.joinCohort(
+                                  widget.student.token!,
+                                  cohort.id,
+                                  packageType: cohort.offers.choices.last,
+                                );
                                 if (success && context.mounted) {
                                   ScaffoldMessenger.of(context).showSnackBar(
                                     const SnackBar(
@@ -428,11 +430,7 @@ class _StudentCohortExplorerScreenState extends State<StudentCohortExplorerScree
                               cohortName: cohort.name,
                               teacherName: cohort.teacherName ?? 'أستاذ المادة',
                               subject: cohort.subject,
-                              currentPackageName: cohort.includeLibrary ? 'الباقة المتكاملة' : 'باقة الحصص فقط',
-                              liveSessionsPriceDzd: cohort.livePackagePrice.round(),
-                              libraryPriceDzd: cohort.libraryPackagePrice.round(),
-                              fullBundlePriceDzd: cohort.fullPackagePrice.round(),
-                              hasLibrary: cohort.includeLibrary,
+                              offers: cohort.offers,
                               includedSessionsCount: cohort.includedSessionsCount,
                               extraSessionsCount: cohort.extraSessionsCount,
                               extraSessionsIsPaid: cohort.extraSessionsIsPaid,

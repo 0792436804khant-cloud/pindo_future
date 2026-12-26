@@ -12,6 +12,10 @@ import 'package:pindo_future_mobile/features/teachers/presentation/widgets/modal
 
 class AlgerianPaymentSheetModal extends StatefulWidget {
   final int? cohortId;
+
+  /// Set when one extra session, or a course, is paid instead of a cohort offer.
+  final String? sessionId;
+  final int? courseId;
   final String cohortName;
   final String teacherName;
   final String subject;
@@ -38,6 +42,8 @@ class AlgerianPaymentSheetModal extends StatefulWidget {
   const AlgerianPaymentSheetModal({
     super.key,
     this.cohortId,
+    this.sessionId,
+    this.courseId,
     required this.cohortName,
     required this.teacherName,
     required this.subject,
@@ -61,6 +67,8 @@ class AlgerianPaymentSheetModal extends StatefulWidget {
   static Future<void> show(
     BuildContext context, {
     int? cohortId,
+    String? sessionId,
+    int? courseId,
     required String cohortName,
     required String teacherName,
     required String subject,
@@ -86,6 +94,8 @@ class AlgerianPaymentSheetModal extends StatefulWidget {
         context,
         WebSubscriptionIntent(
           cohortId: cohortId,
+          sessionId: sessionId,
+          courseId: courseId,
           cohortName: cohortName,
           teacherName: teacherName,
           subject: subject,
@@ -106,6 +116,8 @@ class AlgerianPaymentSheetModal extends StatefulWidget {
       backgroundColor: Colors.transparent,
       builder: (_) => AlgerianPaymentSheetModal(
         cohortId: cohortId,
+        sessionId: sessionId,
+        courseId: courseId,
         cohortName: cohortName,
         teacherName: teacherName,
         subject: subject,
@@ -313,6 +325,8 @@ class _AlgerianPaymentSheetModalState extends State<AlgerianPaymentSheetModal> {
     try {
       final serverData = await SubscriptionPaymentService.instance.uploadCohortReceipt(
         cohortId: widget.cohortId,
+        sessionId: widget.sessionId,
+        courseId: widget.courseId,
         receiptBytes: _receiptBytes,
         receiptFilename: _uploadedReceiptName,
         paymentMethod: selectedMethod,
@@ -384,9 +398,9 @@ class _AlgerianPaymentSheetModalState extends State<AlgerianPaymentSheetModal> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('الفوج: ${widget.cohortName}', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold)),
+                      Text('${widget.courseId != null ? 'الدورة' : 'الفوج'}: ${widget.cohortName}', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold)),
                       const SizedBox(height: 4),
-                      Text('نوع الباقة: ${widget.packageName}', style: const TextStyle(color: _brightCyan, fontSize: 12, fontWeight: FontWeight.bold)),
+                      Text('ما دفعته: ${widget.packageName}', style: const TextStyle(color: _brightCyan, fontSize: 12, fontWeight: FontWeight.bold)),
                       const SizedBox(height: 4),
                       Text('المبلغ: ${widget.priceDzd} دج', style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold)),
                       const SizedBox(height: 4),
@@ -396,7 +410,7 @@ class _AlgerianPaymentSheetModalState extends State<AlgerianPaymentSheetModal> {
                 ),
                 const SizedBox(height: 12),
                 const Text(
-                  'سيتم تفعيل اشتراكك وحساب الحصص والمكتبة فور مطابقة الوصل وتأكيده من الإدارة.',
+                  'يُفتح لك ما دفعته فور مطابقة الوصل وتأكيده من الإدارة.',
                   style: TextStyle(color: Color(0xFF34D399), fontSize: 11.5, height: 1.4),
                 ),
               ],
@@ -478,7 +492,13 @@ class _AlgerianPaymentSheetModalState extends State<AlgerianPaymentSheetModal> {
                                   children: [
                                     Text(
                                       widget.headline ??
-                                          (widget.isQuickRenewal ? 'تجديد الاشتراك الفوري ⚡' : 'دفع الاشتراك وتفعيل الحساب 💳'),
+                                          (widget.sessionId != null
+                                              ? 'دفع حصة إضافية 💳'
+                                              : widget.courseId != null
+                                                  ? 'دفع الدورة 💳'
+                                                  : widget.isQuickRenewal
+                                                      ? 'تجديد الاشتراك الفوري ⚡'
+                                                      : 'دفع الاشتراك وتفعيل الحساب 💳'),
                                       style: const TextStyle(
                                         color: Colors.white,
                                         fontSize: 15.5,
@@ -583,7 +603,7 @@ class _AlgerianPaymentSheetModalState extends State<AlgerianPaymentSheetModal> {
                               const SizedBox(width: 6),
                               Expanded(
                                 child: Text(
-                                  'الباقة المحددة: ${widget.packageName}',
+                                  'ما تدفعه: ${widget.packageName}',
                                   style: const TextStyle(color: Color(0xFFFBBF24), fontSize: 12, fontWeight: FontWeight.bold),
                                 ),
                               ),

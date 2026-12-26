@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:pindo_future_mobile/core/config/platform_payment_config.dart';
 import 'package:pindo_future_mobile/core/constants/api_constants.dart';
+import 'package:pindo_future_mobile/core/network/api_client.dart';
 import 'package:pindo_future_mobile/features/auth/data/datasources/auth_local_datasource.dart';
 import '../domain/entities/subscription_payment_receipt.dart';
 
@@ -154,10 +155,21 @@ class SubscriptionPaymentService {
     return receipt;
   }
 
+  /// Join an offer that costs nothing; it opens at once.
+  Future<void> joinFreeOffer({required int? cohortId, required String packageType, String? token}) async {
+    await ApiClient().post(
+      '/student/cohorts/$cohortId/join',
+      body: {'package_type': packageType},
+      token: (token != null && token.isNotEmpty) ? token : await AuthLocalDataSourceImpl().getToken(),
+    );
+  }
+
   /// Upload a real payment receipt image/PDF to the Laravel verification backend.
   /// Strictly rejects empty files, missing cohort IDs, or unauthenticated calls.
   Future<Map<String, dynamic>> uploadCohortReceipt({
     required int? cohortId,
+    String? sessionId,
+    int? courseId,
     required Uint8List? receiptBytes,
     required String? receiptFilename,
     required String paymentMethod,
@@ -180,7 +192,7 @@ class SubscriptionPaymentService {
     if (receiptBytes == null || receiptBytes.isEmpty) {
       throw Exception('لم يتم إرفاق صورة أو ملف الوصل. يرجى اختيار ملف صالح أولاً.');
     }
-    if (cohortId == null || cohortId <= 0) {
+    if (courseId == null && sessionId == null && (cohortId == null || cohortId <= 0)) {
       throw Exception('معرّف الفوج غير متوفر. يرجى فتح الدفع من بطاقة الفوج المختار.');
     }
 
@@ -196,12 +208,21 @@ class SubscriptionPaymentService {
         ? receiptFilename.trim()
         : 'receipt_${DateTime.now().millisecondsSinceEpoch}.jpg';
 
-    final uri = Uri.parse('${ApiConstants.defaultBaseUrl}/student/cohorts/$cohortId/subscribe-receipt');
+    // Each product has its own receipt: a course, one extra session, or an offer of the cohort.
+    final target = courseId != null
+        ? 'courses/$courseId/receipt'
+        : sessionId != null
+            ? 'sessions/$sessionId/receipt'
+            : 'cohorts/$cohortId/subscribe-receipt';
+    final uri = Uri.parse('${ApiConstants.defaultBaseUrl}/student/$target');
     final request = http.MultipartRequest('POST', uri)
       ..headers['Accept'] = 'application/json'
       ..headers['Authorization'] = 'Bearer $resolvedToken'
       ..fields['payment_method'] = paymentMethod
-      ..fields['package_type'] = packageType ?? PlatformPaymentConfig.packageFullBundle;
+      ..fields['shown_price'] = '$priceDzd';
+    if (courseId == null && sessionId == null) {
+      request.fields['package_type'] = packageType ?? PlatformPaymentConfig.packageFullBundle;
+    }
 
     if (txReference != null && txReference.trim().isNotEmpty) {
       request.fields['tx_reference'] = txReference.trim();

@@ -1,6 +1,8 @@
 /// Languages & Academies: what the apps read from /institution, /institutions and /tracks.
 library;
 
+import '../../cohorts/domain/entities/cohort_offers.dart';
+
 int _int(Object? v) => v is num ? v.toInt() : int.tryParse(v?.toString() ?? '') ?? 0;
 int? _intOrNull(Object? v) => v is num ? v.toInt() : int.tryParse(v?.toString() ?? '');
 double _double(Object? v) => v is num ? v.toDouble() : double.tryParse(v?.toString() ?? '') ?? 0;
@@ -246,7 +248,9 @@ class InstitutionCohortEntry {
   final String? levelLabel;
   final int maxStudents;
   final int enrolledCount;
-  final double monthlyPrice;
+  final CohortOffers offers;
+  final bool extraSessionsIsPaid;
+  final int extraSessionPrice;
   final int includedSessions;
   final String? description;
   final bool isActive;
@@ -266,7 +270,9 @@ class InstitutionCohortEntry {
     this.levelLabel,
     this.maxStudents = 0,
     this.enrolledCount = 0,
-    this.monthlyPrice = 0,
+    this.offers = const CohortOffers(live: 0),
+    this.extraSessionsIsPaid = false,
+    this.extraSessionPrice = 0,
     this.includedSessions = 0,
     this.description,
     this.isActive = true,
@@ -300,7 +306,9 @@ class InstitutionCohortEntry {
       levelLabel: _str(json['level_label']),
       maxStudents: _int(json['max_students']),
       enrolledCount: _int(json['enrolled_count']),
-      monthlyPrice: _double(json['monthly_price']),
+      offers: CohortOffers.fromJson(json),
+      extraSessionsIsPaid: json['extra_sessions_is_paid'] == true,
+      extraSessionPrice: _double(json['extra_session_price_dzd']).round(),
       includedSessions: _int(json['included_sessions_count']),
       description: _str(json['description']),
       isActive: json['is_active'] != false,

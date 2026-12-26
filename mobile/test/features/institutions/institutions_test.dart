@@ -153,16 +153,17 @@ void main() {
       final lang = InstitutionCohortForm.buildBody(
         isLanguageSchool: true, name: 'A1', subject: 'أساسيات', teacherId: 4,
         language: 'en', cefrLevel: 'A1', field: 'music', levelLabel: '',
-        monthlyPrice: 3000, maxStudents: 20, includedSessions: 8,
+        offers: const {'sells_live': true, 'live_sessions_price': 3000}, maxStudents: 20, includedSessions: 8,
       );
       expect(lang['language'], 'en');
       expect(lang['cefr_level'], 'A1');
+      expect(lang['live_sessions_price'], 3000);
       expect(lang.containsKey('field'), isFalse);
       expect(lang.containsKey('level_label'), isFalse);
 
       final academy = InstitutionCohortForm.buildBody(
         isLanguageSchool: false, name: 'Flutter', subject: 'برمجة', teacherId: 4,
-        field: 'programming', levelLabel: 'مبتدئ', monthlyPrice: 0, maxStudents: 20, includedSessions: 8,
+        field: 'programming', levelLabel: 'مبتدئ', offers: const {}, maxStudents: 20, includedSessions: 8,
       );
       expect(academy['field'], 'programming');
       expect(academy['level_label'], 'مبتدئ');

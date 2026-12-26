@@ -1,22 +1,17 @@
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:pindo_future_mobile/core/utils/session_window_helper.dart';
+import 'package:pindo_future_mobile/features/cohorts/domain/entities/cohort_offers.dart';
 
-/// Today's prices of a cohort, for renewing or changing the package.
+/// Today's offers of a cohort, for renewing or changing the package.
 class CohortRenewalOffer {
-  final int livePrice;
-  final int libraryPrice;
-  final int bundlePrice;
-  final bool includeLibrary;
+  final CohortOffers offers;
   final int includedSessionsCount;
   final int extraSessionsCount;
   final bool extraSessionsIsPaid;
   final int extraSessionPrice;
 
   const CohortRenewalOffer({
-    required this.livePrice,
-    required this.libraryPrice,
-    required this.bundlePrice,
-    this.includeLibrary = true,
+    required this.offers,
     this.includedSessionsCount = 8,
     this.extraSessionsCount = 0,
     this.extraSessionsIsPaid = false,
@@ -26,10 +21,7 @@ class CohortRenewalOffer {
   factory CohortRenewalOffer.fromJson(Map<String, dynamic> json) {
     int number(String key) => (json[key] as num?)?.round() ?? 0;
     return CohortRenewalOffer(
-      livePrice: number('live_price'),
-      libraryPrice: number('library_price'),
-      bundlePrice: number('bundle_price'),
-      includeLibrary: json['include_library'] == true,
+      offers: CohortOffers.fromJson(json),
       includedSessionsCount: number('included_sessions_count'),
       extraSessionsCount: number('extra_sessions_count'),
       extraSessionsIsPaid: json['extra_sessions_is_paid'] == true,
@@ -37,14 +29,10 @@ class CohortRenewalOffer {
     );
   }
 
-  bool get isPaid => bundlePrice > 0 || livePrice > 0;
+  bool get isPaid => !offers.isFree;
 
-  /// Price of [packageType] today; 0 when it is no longer sold.
-  int priceOf(String packageType) => switch (packageType) {
-        'live_only' => livePrice,
-        'library_only' => includeLibrary ? libraryPrice : 0,
-        _ => bundlePrice,
-      };
+  /// Price of [packageType] today; 0 when it is free or no longer sold.
+  int priceOf(String packageType) => offers.priceOf(packageType) ?? 0;
 }
 
 class StudentEnrolledCohortItem {
@@ -82,11 +70,7 @@ class StudentEnrolledCohortItem {
     this.upcomingSessions = const [],
   });
 
-  String get packageName => switch (packageType) {
-        'live_only' => 'باقة الحصص فقط',
-        'library_only' => 'باقة المكتبة الرقمية فقط',
-        _ => 'الباقة المتكاملة (الحصص + المكتبة)',
-      };
+  String get packageName => CohortOffers.nameOf(packageType);
 
   factory StudentEnrolledCohortItem.fromJson(Map<String, dynamic> json) {
     final rawNext = json['next_session'] is Map<String, dynamic>
@@ -375,6 +359,22 @@ class StudentNextSession {
   final int sessionsAttended;
   final int sessionsQuota;
   final bool hasRemainingSessions;
+  final String category;
+  final int extraPriceDzd;
+
+  /// Extra session: null (nothing sent), 'pending' (receipt under review) or 'completed' (paid).
+  final String? extraPaymentStatus;
+
+  bool get isPaidExtra => category == 'extra_paid' && extraPriceDzd > 0;
+  bool get needsPayment => isPaidExtra && extraPaymentStatus == null;
+  bool get isPaymentPending => isPaidExtra && extraPaymentStatus == 'pending';
+
+  /// The student may enter: a regular session uses the subscription, an extra one its own payment.
+  bool get isCovered => switch (category) {
+        'extra_free' => true,
+        'extra_paid' => !isPaidExtra || extraPaymentStatus == 'completed',
+        _ => hasRemainingSessions,
+      };
 
   const StudentNextSession({
     required this.id,
@@ -392,6 +392,9 @@ class StudentNextSession {
     this.sessionsAttended = 0,
     this.sessionsQuota = 8,
     this.hasRemainingSessions = true,
+    this.category = 'regular',
+    this.extraPriceDzd = 0,
+    this.extraPaymentStatus,
   });
 
   factory StudentNextSession.fromJson(Map<String, dynamic> json) {
@@ -411,6 +414,9 @@ class StudentNextSession {
       sessionsAttended: json['sessions_attended'] is num ? (json['sessions_attended'] as num).toInt() : 0,
       sessionsQuota: json['sessions_quota'] is num ? (json['sessions_quota'] as num).toInt() : 8,
       hasRemainingSessions: json['has_remaining_sessions'] != false,
+      category: json['session_category']?.toString() ?? 'regular',
+      extraPriceDzd: json['extra_price_dzd'] is num ? (json['extra_price_dzd'] as num).round() : 0,
+      extraPaymentStatus: json['extra_payment_status']?.toString(),
     );
   }
 }

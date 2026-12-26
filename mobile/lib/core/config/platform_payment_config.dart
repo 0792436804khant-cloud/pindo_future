@@ -61,12 +61,11 @@ class PlatformPaymentConfig {
       liveCommission = (totalPriceDzd * liveSessionsCommissionRate).round();
     } else {
       // Full bundle: platform fee = (15% of live price) + (10% of library price)
-      final int liveRef = (livePriceDzd != null && livePriceDzd > 0)
-          ? livePriceDzd
-          : (totalPriceDzd > baseLiveSessionPriceDzd ? baseLiveSessionPriceDzd : totalPriceDzd);
-      final int libRef = (libraryPriceDzd != null && libraryPriceDzd >= 0)
-          ? libraryPriceDzd
-          : (totalPriceDzd > liveRef ? totalPriceDzd - liveRef : 0);
+      // A part that is not sold alone is what remains of the bundle price (all of it is live
+      // when neither is), as on the server.
+      final int liveRef = livePriceDzd ??
+          (libraryPriceDzd == null ? totalPriceDzd : (totalPriceDzd - libraryPriceDzd).clamp(0, totalPriceDzd));
+      final int libRef = libraryPriceDzd ?? (totalPriceDzd - liveRef).clamp(0, totalPriceDzd);
 
       livePart = liveRef;
       libraryPart = libRef;

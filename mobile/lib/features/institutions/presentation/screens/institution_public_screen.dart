@@ -393,7 +393,7 @@ class _InstitutionPublicScreenState extends State<InstitutionPublicScreen> {
                   style: InstitutionUi.muted),
             ]),
           ),
-          Text('${c.monthlyPrice.toStringAsFixed(0)} دج',
+          Text(c.offers.priceLabel,
               style: const TextStyle(color: InstitutionUi.accent, fontWeight: FontWeight.bold)),
         ]),
       );

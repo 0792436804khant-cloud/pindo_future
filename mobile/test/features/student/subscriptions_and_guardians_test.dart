@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pindo_future_mobile/core/config/platform_payment_config.dart';
 import 'package:pindo_future_mobile/features/cohorts/data/models/study_cohort_model.dart';
+import 'package:pindo_future_mobile/features/cohorts/domain/entities/cohort_offers.dart';
 import 'package:pindo_future_mobile/features/student/data/models/student_dashboard_model.dart';
 import 'package:pindo_future_mobile/features/student/presentation/widgets/guardians_card.dart';
 import 'package:pindo_future_mobile/features/student/presentation/widgets/modals/algerian_payment_sheet_modal.dart';
 import 'package:pindo_future_mobile/features/student/presentation/widgets/modals/subscription_package_modal.dart';
+import 'package:pindo_future_mobile/features/student/presentation/widgets/pay_extra_session_button.dart';
 import 'package:pindo_future_mobile/features/student/presentation/widgets/tabs/student_subscriptions_tab.dart';
 
 Map<String, dynamic> _cohort(int id, String name, String package, Map<String, dynamic>? renewal) => {
@@ -68,9 +70,10 @@ void main() {
     await tester.tap(find.textContaining('تغيير الباقة').last);
     await tester.pumpAndSettle();
     final modal = tester.widget<SubscriptionPackageModal>(find.byType(SubscriptionPackageModal));
-    expect([modal.cohortId, modal.libraryPriceDzd], [12, 1000]);
-    expect(find.textContaining('Live Only'), findsNothing);
-    expect(find.textContaining('Library Only'), findsOneWidget);
+    expect([modal.cohortId, modal.offers.library], [12, 1000]);
+    expect(find.byKey(const Key('package_live_only')), findsNothing);
+    expect(find.byKey(const Key('package_full_bundle')), findsNothing);
+    expect(find.byKey(const Key('package_library_only')), findsOneWidget);
     expect(find.textContaining('1000 دج) 💳'), findsOneWidget);
   });
 
@@ -130,17 +133,47 @@ void main() {
     expect(find.textContaining('شخص غريب'), findsNothing);
   });
 
-  test('cohort prices follow the same rules as the server', () {
-    StudyCohortModel cohort(num live, num library, num bundle, num monthly) => StudyCohortModel.fromJson({
+  test('cohort offers follow the same rules as the server', () {
+    CohortOffers offers(num live, num library, num bundle, num monthly, {bool hasLibrary = true}) => StudyCohortModel.fromJson({
           'id': 1, 'name': 'c', 'subject': 's', 'live_sessions_price': live, 'library_price': library,
-          'bundle_price': bundle, 'monthly_price': monthly, 'include_library': true,
-        });
+          'bundle_price': bundle, 'monthly_price': monthly, 'include_library': hasLibrary,
+        }).offers;
+    List<int?> prices(CohortOffers o) => [o.live, o.library, o.bundle];
 
-    expect(cohort(2500, 1500, 3500, 3500).livePackagePrice, 2500);
-    expect(cohort(0, 1000, 1000, 1000).livePackagePrice, 0);
-    expect(cohort(0, 1000, 1000, 1000).isFree, isFalse);
-    expect(cohort(0, 0, 0, 2000).livePackagePrice, 2000);
-    expect(cohort(0, 0, 0, 2000).fullPackagePrice, 2000);
-    expect(cohort(0, 0, 0, 0).isFree, isTrue);
+    // Servers and saved data from before separate offers.
+    expect(prices(offers(2500, 1500, 3500, 3500)), [2500, 1500, 3500]);
+    expect(prices(offers(0, 1000, 1000, 1000)), [null, 1000, null]);
+    expect(prices(offers(0, 0, 0, 2000)), [2000, null, 2000]);
+    expect(prices(offers(2000, 0, 2000, 2000, hasLibrary: false)), [2000, null, null]);
+    expect(offers(0, 0, 0, 0).isFree, isTrue);
+
+    final now = CohortOffers.fromJson({
+      'sells_live': true, 'live_sessions_price': 0, 'sells_library': true, 'library_price': '800.00',
+      'sells_bundle': false, 'bundle_price': 0, 'monthly_price': 0,
+    });
+    expect(prices(now), [0, 800, null]);
+    expect(now.priceLabel, 'يبدأ مجاناً');
+    expect(const CohortOffers(live: 2000, bundle: 2000).choices, ['full_bundle']);
+    expect(const CohortOffers(live: 2500, library: 1000, bundle: 3000).priceLabel, 'من 1000 دج');
+  });
+
+  StudentNextSession extra(String? payment) => StudentNextSession.fromJson({
+        'id': 5, 'session_id': 'SES_5', 'cohort_id': 11, 'title': 'مراجعة', 'cohort_name': 'فوج الجبر', 'scheduled_at': '2027-01-20T18:00:00Z',
+        'session_category': 'extra_paid', 'extra_price_dzd': 600.0, 'extra_payment_status': payment, 'has_remaining_sessions': true,
+      });
+
+  testWidgets('an extra session is paid alone, with its own price', (tester) async {
+    await _pump(tester, PayExtraSessionButton(session: extra(null), student: dashboard.student));
+    await tester.tap(find.textContaining('ادفع الحصة الإضافية (600 دج)'));
+    await tester.pumpAndSettle();
+    final sheet = tester.widget<AlgerianPaymentSheetModal>(find.byType(AlgerianPaymentSheetModal));
+    expect([sheet.sessionId, sheet.priceDzd, sheet.packageType], ['SES_5', 600, 'extra_session']);
+    expect(find.textContaining('دفع حصة إضافية'), findsOneWidget);
+
+    await _pump(tester, PayExtraSessionButton(key: UniqueKey(), session: extra('pending'), student: dashboard.student));
+    expect(find.text('وصل الحصة الإضافية قيد المراجعة'), findsOneWidget);
+    await _pump(tester, PayExtraSessionButton(key: UniqueKey(), session: extra('completed'), student: dashboard.student));
+    expect(find.byType(FilledButton), findsNothing);
+    expect([extra(null).isCovered, extra('pending').isCovered, extra('completed').isCovered], [false, false, true]);
   });
 }

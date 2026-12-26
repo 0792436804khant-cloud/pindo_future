@@ -191,8 +191,8 @@ class InstitutionRemoteDataSource {
     return _list(_map(res)['data']).map(TrackCohort.fromJson).toList();
   }
 
-  Future<void> joinFreeCohort(int cohortId) async {
-    await apiClient.post('/student/cohorts/$cohortId/join', body: const {'package_type': 'full_bundle'}, token: await tokenProvider());
+  Future<void> joinFreeCohort(int cohortId, {String packageType = 'full_bundle'}) async {
+    await apiClient.post('/student/cohorts/$cohortId/join', body: {'package_type': packageType}, token: await tokenProvider());
   }
 
   /// Public page of one approved institution (anyone can open it).

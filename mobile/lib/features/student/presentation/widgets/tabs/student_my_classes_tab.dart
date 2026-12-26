@@ -1,3 +1,4 @@
+import 'package:pindo_future_mobile/features/student/presentation/widgets/pay_extra_session_button.dart';
 import 'package:flutter/material.dart';
 import 'package:pindo_future_mobile/core/utils/session_window_helper.dart';
 import 'package:pindo_future_mobile/features/student/data/models/student_dashboard_model.dart';
@@ -249,7 +250,8 @@ class _StudentMyClassesTabState extends State<StudentMyClassesTab> {
                 scheduledAtRaw: cNext?.scheduledAt ?? '',
                 durationMinutes: cNext?.durationMinutes ?? 120,
                 isLiveNow: cNext?.isLive ?? false,
-                hasQuota: c.hasRemainingSessions,
+                hasQuota: cNext?.isCovered ?? c.hasRemainingSessions,
+                next: cNext,
                 hasUpcomingSession: cNext != null,
                 upcomingSessions: c.upcomingSessions,
                 status: 'فعال ومفعل ✓',
@@ -269,7 +271,8 @@ class _StudentMyClassesTabState extends State<StudentMyClassesTab> {
             scheduledAtRaw: nextSession.scheduledAt,
             durationMinutes: nextSession.durationMinutes,
             isLiveNow: nextSession.isLive,
-            hasQuota: nextSession.hasRemainingSessions,
+            hasQuota: nextSession.isCovered,
+            next: nextSession,
             hasUpcomingSession: true,
             status: 'فعال ومفعل ✓',
             statusColor: const Color(0xFF10B981),
@@ -330,6 +333,7 @@ class _StudentMyClassesTabState extends State<StudentMyClassesTab> {
     required bool isLiveNow,
     required bool hasQuota,
     required bool hasUpcomingSession,
+    StudentNextSession? next,
     List<StudentNextSession> upcomingSessions = const [],
     required String status,
     required Color statusColor,
@@ -344,7 +348,10 @@ class _StudentMyClassesTabState extends State<StudentMyClassesTab> {
     final bool hasValidUpcoming = hasUpcomingSession && windowState != BroadcastWindowState.expired;
     final bool canJoinLive = hasValidUpcoming && isLiveNow && windowState == BroadcastWindowState.open && hasQuota;
     final String formattedTime = SessionWindowHelper.formatArabicSchedule(scheduledAtRaw);
-    final String nextSession = !hasQuota
+    final bool unpaidExtra = next != null && next.isPaidExtra && !next.isCovered;
+    final String nextSession = unpaidExtra
+        ? 'حصة إضافية بالدفع • $formattedTime'
+        : !hasQuota
         ? 'انتهى رصيد حصصك (يرجى التجديد)'
         : !hasValidUpcoming
             ? 'لا توجد حصة مجدولة قادمة حالياً'
@@ -435,11 +442,11 @@ class _StudentMyClassesTabState extends State<StudentMyClassesTab> {
                       extra.scheduledAt,
                       durationMinutes: extra.durationMinutes,
                     );
-                    final extraCanJoin = extra.isLive && extraWin == BroadcastWindowState.open && hasQuota;
+                    final extraCanJoin = extra.isLive && extraWin == BroadcastWindowState.open && extra.isCovered;
                     final extraTime = SessionWindowHelper.formatArabicSchedule(extra.scheduledAt);
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 4),
-                      child: Row(
+                      child: Column(children: [Row(
                         children: [
                           Icon(
                             extraCanJoin ? Icons.sensors_rounded : Icons.schedule_rounded,
@@ -467,6 +474,9 @@ class _StudentMyClassesTabState extends State<StudentMyClassesTab> {
                             ),
                         ],
                       ),
+                      if (extra.isPaidExtra && !extra.isCovered)
+                        PayExtraSessionButton(session: extra, student: student),
+                      ]),
                     );
                   }),
                 ],
@@ -474,6 +484,10 @@ class _StudentMyClassesTabState extends State<StudentMyClassesTab> {
             ),
           ],
           const SizedBox(height: 12),
+          if (unpaidExtra) ...[
+            PayExtraSessionButton(session: next, student: student),
+            const SizedBox(height: 8),
+          ],
 
           // Action 1: Live Join & Cohort Chat
           Row(
@@ -491,7 +505,9 @@ class _StudentMyClassesTabState extends State<StudentMyClassesTab> {
                   ),
                   icon: Icon(canJoinLive ? Icons.sensors_rounded : Icons.lock_clock_rounded, size: 16),
                   label: Text(
-                    !hasQuota
+                    unpaidExtra
+                        ? 'بعد قبول الوصل'
+                        : !hasQuota
                         ? 'انتهى رصيدك'
                         : !hasValidUpcoming
                             ? 'لا توجد حصة حالياً'

@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:pindo_future_mobile/core/utils/session_window_helper.dart';
+import 'package:pindo_future_mobile/features/cohorts/domain/entities/cohort_offers.dart';
 
 @immutable
 class TeacherDashboardModel {
@@ -1094,6 +1095,18 @@ class TeacherCohortItem {
   final int extraSessionsCount;
   final bool extraSessionsIsPaid;
   final double extraSessionPriceDzd;
+  final CohortOffers? _offers;
+
+  /// What is sold here, each at its own price.
+  CohortOffers get offers =>
+      _offers ??
+      CohortOffers.fromPrices(
+        monthly: monthlyPrice,
+        live: liveSessionsPrice,
+        library: libraryPrice,
+        bundle: bundlePrice,
+        hasLibrary: hasLibrary,
+      );
 
   /// Set when the cohort belongs to an institution (its money goes to the institution).
   final int? institutionId;
@@ -1122,7 +1135,9 @@ class TeacherCohortItem {
     this.extraSessionPriceDzd = 0.0,
     this.institutionId,
     this.institutionName,
-  })  : liveSessionsPrice = liveSessionsPrice ?? monthlyPrice,
+    CohortOffers? offers,
+  })  : _offers = offers,
+        liveSessionsPrice = liveSessionsPrice ?? monthlyPrice,
         bundlePrice = bundlePrice ?? monthlyPrice;
 
   factory TeacherCohortItem.fromJson(Map<String, dynamic> json) {
@@ -1146,6 +1161,7 @@ class TeacherCohortItem {
       bundlePrice: bundle,
       isActive: json['is_active'] != false,
       hasLibrary: json['has_library'] != false && json['include_library'] != false,
+      offers: CohortOffers.fromJson(json),
       includedSessionsCount: json['included_sessions_count'] is num ? (json['included_sessions_count'] as num).toInt() : 8,
       extraSessionsCount: json['extra_sessions_count'] is num ? (json['extra_sessions_count'] as num).toInt() : 0,
       extraSessionsIsPaid: json['extra_sessions_is_paid'] == true || json['extra_sessions_is_paid'] == 1,

@@ -34,6 +34,8 @@ class _PendingSubscriptionLauncherState extends State<PendingSubscriptionLaunche
     AlgerianPaymentSheetModal.show(
       context,
       cohortId: intent.cohortId,
+      sessionId: intent.sessionId,
+      courseId: intent.courseId,
       cohortName: intent.cohortName,
       teacherName: intent.teacherName,
       subject: intent.subject,
@@ -46,7 +48,9 @@ class _PendingSubscriptionLauncherState extends State<PendingSubscriptionLaunche
       isQuickRenewal: intent.isQuickRenewal,
       studentName: user?.name,
       studentEmail: user?.email,
-      headline: intent.isQuickRenewal ? 'أكمل تجديد اشتراكك في$cohort' : 'أكمل اشتراكك في فوج$cohort',
+      headline: intent.sessionId != null || intent.courseId != null
+          ? 'أكمل الدفع: ${intent.packageName}'
+          : intent.isQuickRenewal ? 'أكمل تجديد اشتراكك في$cohort' : 'أكمل اشتراكك في فوج$cohort',
       returnToAppAfterSubmit: true,
       reviewEtaHours: controller.reviewEtaHours,
     );
