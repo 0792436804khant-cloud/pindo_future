@@ -12,6 +12,7 @@ use App\Models\ParentStudent;
 use App\Models\Role;
 use App\Models\User;
 use App\Services\GuardianLinkService;
+use App\Services\Guardians\ChildSchedule;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -267,24 +268,17 @@ class ParentOversightController extends Controller
     }
 
     /**
-     * Get upcoming schedule for the child's enrolled courses.
+     * Get upcoming schedule for the child's own cohorts and courses.
      */
-    public function getSchedule(Request $request, int $studentId): JsonResponse
+    public function getSchedule(Request $request, ChildSchedule $schedule, int $studentId): JsonResponse
     {
         $parent = $request->user();
         $this->authorizeParentAccess($parent->id, $studentId);
 
         $student = User::findOrFail($studentId);
 
-        // Retrieve active and scheduled sessions (excluding expired windows)
         $now = now();
-        $sessions = ClassroomSession::whereIn('status', ['active', 'scheduled'])
-            ->with(['teacher', 'lesson.module.course'])
-            ->orderBy('scheduled_at', 'asc')
-            ->get()
-            ->filter(fn (ClassroomSession $s) => $s->isStillUpcomingOrLive($now))
-            ->take(15)
-            ->values()
+        $sessions = $schedule->upcoming($student)
             ->map(function (ClassroomSession $s) use ($now) {
                 $isLive = $s->isEffectivelyLive($now);
                 return [
@@ -293,8 +287,8 @@ class ParentOversightController extends Controller
                     'status' => $isLive ? 'active' : 'scheduled',
                     'is_live' => $isLive,
                     'scheduled_at' => $s->scheduled_at?->toIso8601String(),
-                    'course_title' => $s->lesson?->module?->course?->title ?? 'Live Masterclass',
-                    'teacher_name' => $s->teacher?->name ?? 'Instructor',
+                    'course_title' => $s->cohort?->name ?? $s->lesson?->module?->course?->title ?? 'حصة مباشرة',
+                    'teacher_name' => $s->teacher?->name ?? 'الأستاذ',
                 ];
             });
 
