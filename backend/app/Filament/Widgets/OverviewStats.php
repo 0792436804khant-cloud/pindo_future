@@ -4,6 +4,7 @@ namespace App\Filament\Widgets;
 
 use App\Filament\Concerns\AdminFormat;
 use App\Filament\Concerns\AdminGate;
+use App\Filament\Resources\Cohorts\CohortResource;
 use App\Models\ClassroomSession;
 use App\Models\ContentReport;
 use App\Models\LiveAlert;
@@ -53,6 +54,12 @@ class OverviewStats extends StatsOverviewWidget
                 ->color($pending > 0 ? 'warning' : 'gray')
                 ->icon(Heroicon::OutlinedIdentification)
                 ->url(url('/control/teachers'));
+        }
+        if ($can('cohorts.manage') && ($free = CohortResource::freeWaiting()) > 0) {
+            $stats[] = Stat::make('أفواج مجانية تنتظر موافقتك', $free)
+                ->color('warning')
+                ->icon(Heroicon::OutlinedGift)
+                ->url(url('/control/cohorts?tab=free_waiting'));
         }
         if ($can('receipts.view')) {
             ['waiting' => $receipts, 'late' => $late] = app(ReceiptQueue::class)->counts();
