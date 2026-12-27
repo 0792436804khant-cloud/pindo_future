@@ -1,0 +1,54 @@
+# Load test on GitHub's own machines, never on the live site: builds the production image, fills a
+# throw-away database with synthetic students, and measures it. The report is committed to the
+# `loadtest-results` branch.
+name: Load test
+
+on:
+  push:
+    branches: ['perf/**']
+    paths:
+      - 'backend/**'
+      - '!backend/public/app/**'
+      - 'Dockerfile'
+      - '.github/workflows/load-test.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: load-test-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  load:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build the production image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: pindo:test
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Measure
+        run: bash backend/loadtest/ci.sh 2>&1 | tee /tmp/report.txt
+
+      - name: Keep the report
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch -q origin loadtest-results && git checkout -q -f -B loadtest-results FETCH_HEAD \
+            || { git checkout -q --orphan loadtest-results; git rm -rfq .; }
+          cp /tmp/report.txt "report-${GITHUB_SHA::7}.txt"
+          git add "report-${GITHUB_SHA::7}.txt"
+          git commit -qm "Load test report for ${GITHUB_SHA::7}"
+          git push -q origin loadtest-results
