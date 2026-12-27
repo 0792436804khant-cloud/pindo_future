@@ -37,6 +37,7 @@ fclose($file);
 $free = StudyCohort::create([
     'teacher_id' => $teacher->id, 'name' => 'Last seat', 'subject' => 'x', 'academic_level' => '3AS', 'is_active' => true, 'max_students' => 1,
 ]);
+$free->forceFill(['free_status' => 'approved'])->saveQuietly();   // free cohorts open with the administration's agreement
 $paid = StudyCohort::create([
     'teacher_id' => $teacher->id, 'name' => 'Paid', 'subject' => 'x', 'academic_level' => '3AS', 'is_active' => true, 'max_students' => 500,
     'included_sessions_count' => 8, 'sells_live' => true, 'live_sessions_price' => 2500,

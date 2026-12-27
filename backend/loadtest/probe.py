@@ -112,8 +112,13 @@ elif MODE == 'races':
             if a[0] >= 500: print('     ', a[2][:200]); break
     n = 12; one = STUDENTS[5]; me = M['students'][5]['id']
 
-    a = together([(('POST', f"/student/cohorts/{F['free_cohort']}/join", t), {}) for t in STUDENTS[20:20 + n]])
-    show('last seat of a cohort', a, 'members', sql(f"select count(*) from cohort_members where cohort_id={F['free_cohort']}"), 1)
+    free = F['free_cohort']
+    a = together([(('POST', f"/student/cohorts/{free}/join", one, {'by_request': 1}), {})] * n)
+    show('one entry request pressed 12 times', a, 'requests', sql(f"select count(*) from cohort_join_requests where cohort_id={free}"), 1)
+    for t in STUDENTS[20:20 + n]: call('POST', f"/student/cohorts/{free}/join", t, {'by_request': 1})
+    waiting = sql(f"select string_agg(id::text, ',') from cohort_join_requests where cohort_id={free}").split(',')
+    a = together([(('POST', f"/cohort-join-requests/{i}/accept", TEACHER), {}) for i in waiting])
+    show('last seat of a cohort, 13 requests accepted at once', a, 'members', sql(f"select count(*) from cohort_members where cohort_id={F['free_cohort']}"), 1)
 
     pdf = b'%PDF-1.4\n' + os.urandom(2000)
     a = together([(('POST', f"/student/cohorts/{F['paid_cohort']}/subscribe-receipt", one, {'payment_method': 'BaridiMob'}, {'receipt': ('r.pdf', 'application/pdf', pdf)}), {})] * n)
