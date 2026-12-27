@@ -53,8 +53,7 @@ class SubscriptionAdjuster
             $member->library_access = $member->library_access || $library;
             $member->live_access = $member->live_access || $live;
         }
-        $member->sessions_quota = (int) $member->sessions_quota + $sessions;
-        $member->last_session_number = (int) $member->last_session_number + $sessions;
+        $member->addSessions($sessions);
         $member->status = 'active';
         $member->save();
         $cohort->recalculateEnrolledCount();

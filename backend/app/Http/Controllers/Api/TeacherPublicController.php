@@ -42,7 +42,7 @@ class TeacherPublicController extends Controller
         if (in_array($track, [TeachingTracks::LANGUAGES, TeachingTracks::ACADEMY], true)) {
             $language = $request->query('language');
             $query->whereHas('cohorts', function ($q) use ($track, $language) {
-                $q->where('is_active', true)->where('track', $track);
+                $q->openToStudents()->where('track', $track);
                 if (is_string($language) && $language !== '') {
                     $q->where('language', $language);
                 }

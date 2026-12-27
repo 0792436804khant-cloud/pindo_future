@@ -43,8 +43,8 @@ class InstitutionCohortsController extends Controller
 
         return response()->json([
             'status' => 'success',
-            'message' => 'تم إنشاء الفوج وإسناده للأستاذ.',
-            'data' => $this->cohorts->present($cohort->load('teacher:id,name,teacher_id')),
+            'message' => $cohort->isFree() ? 'أُنشئ الفوج المجاني، وأرسلناه إلى الإدارة. يُفتح للتلاميذ بعد موافقتها.' : 'تم إنشاء الفوج وإسناده للأستاذ.',
+            'data' => $this->cohorts->forOwner($cohort->load('teacher:id,name,teacher_id')),
         ], 201);
     }
 
@@ -56,7 +56,7 @@ class InstitutionCohortsController extends Controller
         return response()->json([
             'status' => 'success',
             'message' => 'تم حفظ الفوج.',
-            'data' => $this->cohorts->present($cohort->load('teacher:id,name,teacher_id')),
+            'data' => $this->cohorts->forOwner($cohort->load('teacher:id,name,teacher_id')),
         ]);
     }
 

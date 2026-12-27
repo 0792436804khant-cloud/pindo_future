@@ -33,7 +33,7 @@ class StudentDashboardController extends Controller
                 $activeMemberships = CohortMember::where('student_id', $user->id)
                     ->active()
                     ->with([
-                        'cohort:id,teacher_id,name,subject,academic_level,stream,included_sessions_count,extra_sessions_count,extra_sessions_is_paid,extra_session_price_dzd,monthly_price,sells_live,live_sessions_price,sells_library,library_price,sells_bundle,bundle_price,include_library,is_active',
+                        'cohort:id,teacher_id,name,subject,academic_level,stream,included_sessions_count,extra_sessions_count,extra_sessions_is_paid,extra_session_price_dzd,monthly_price,sells_live,live_sessions_price,sells_library,library_price,sells_bundle,bundle_price,include_library,is_active,free_status,free_until',
                         'cohort.teacher:id,name',
                     ])
                     ->get(['id', 'cohort_id', 'ends_at', 'live_access', 'library_access', 'library_access_since', 'library_ends_at', 'package_type', 'joined_at', 'created_at', 'sessions_quota', 'sessions_attended']);
@@ -43,13 +43,13 @@ class StudentDashboardController extends Controller
 
                 $sessionsQuotaTotal = (int) $activeMemberships
                     ->where('live_access', true)
-                    ->sum(fn ($m) => (int) ($m->sessions_quota ?? 8));
+                    ->sum(fn ($m) => $m->shownQuota());
                 $sessionsAttendedTotal = (int) $activeMemberships
                     ->where('live_access', true)
                     ->sum(fn ($m) => (int) ($m->sessions_attended ?? 0));
                 $remainingCohortSessions = (int) $activeMemberships
                     ->where('live_access', true)
-                    ->sum(fn ($m) => max(0, (int) ($m->sessions_quota ?? 8) - (int) ($m->sessions_attended ?? 0)));
+                    ->sum(fn ($m) => $m->remainingSessions());
 
                 if (!empty($cohortIds)) {
                     ClassroomSession::whereIn('cohort_id', $cohortIds)
@@ -89,7 +89,7 @@ class StudentDashboardController extends Controller
                     }
 
                     $membershipForCohort = $activeMemberships->firstWhere('cohort_id', $session->cohort_id);
-                    $cohortQuota = (int) ($membershipForCohort?->sessions_quota ?? 8);
+                    $cohortQuota = $membershipForCohort?->shownQuota() ?? 8;
                     $cohortAttended = (int) ($membershipForCohort?->sessions_attended ?? 0);
 
                     return [
@@ -143,8 +143,8 @@ class StudentDashboardController extends Controller
                 $enrolledCohorts = $activeMemberships
                     ->filter(fn ($m) => $m->cohort !== null)
                     ->map(function ($m) use ($upcomingCohortSessions, $formatSessionPayload, $remainingCredits) {
-                        $cohort = $m->cohort;
-                        $quota = (int) ($m->sessions_quota ?? $cohort->included_sessions_count ?? 8);
+                        $cohort = $m->cohort->asSeenByStudents();
+                        $quota = $m->shownQuota($cohort->sessionsPerCycle());
                         $attended = (int) ($m->sessions_attended ?? 0);
                         $cohortSessionsList = $upcomingCohortSessions
                             ->where('cohort_id', $cohort->id)
@@ -160,12 +160,15 @@ class StudentDashboardController extends Controller
                             'sessions_attended' => $attended,
                             'remaining_sessions' => max(0, $quota - $attended),
                             'has_remaining_sessions' => ($quota - $attended) > 0 || $remainingCredits > 0,
+                            // Entered by a request, nothing to renew. `sessions_quota` keeps older apps right.
+                            'unlimited_sessions' => $m->hasUnlimitedSessions(),
+                            'is_free' => $cohort->isFree(),
                             'live_access' => (bool) ($m->live_access ?? true),
                             'library_access' => $m->hasLibraryNow(),
                             'package_type' => $m->package_type ?? StudyCohort::PACKAGE_FULL_BUNDLE,
                             'ends_at' => $m->ends_at?->toDateString(),
                             // Today's prices, for renewing or changing the package.
-                            'renewal' => $cohort->is_active ? [
+                            'renewal' => $cohort->is_active && ! $cohort->isFree() ? [
                                 'offers' => $cohort->offers(),
                                 'sells_live' => $cohort->sells_live,
                                 'sells_library' => $cohort->sells_library,

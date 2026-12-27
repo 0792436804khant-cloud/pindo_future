@@ -43,8 +43,8 @@ class CohortAttendanceController extends Controller
             ->get()
             ->values()
             ->map(function ($m, int $index) use ($includedQuota): array {
-                $quota = max(1, (int) ($m->sessions_quota ?? $includedQuota));
                 $attended = max(0, (int) ($m->sessions_attended ?? 0));
+                $quota = $m->hasUnlimitedSessions() ? max($includedQuota, $attended) : max(1, (int) ($m->sessions_quota ?? $includedQuota));
 
                 return [
                     'number' => $index + 1,
@@ -173,6 +173,7 @@ class CohortAttendanceController extends Controller
             ->where('session_category', $category)
             ->max('session_number')) + 1;
 
+        $cohort->assertCanSellExtraSession($category);
         $extraPrice = 0.0;
         if ($category === ClassroomSession::CATEGORY_EXTRA_PAID) {
             $extraPrice = isset($validated['extra_price_dzd'])

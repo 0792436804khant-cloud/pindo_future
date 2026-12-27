@@ -112,6 +112,7 @@ class PrivacyHardeningTest extends TestCase
         $student = $this->makeUser('student', ['phone' => '0550112233']);
         $teacher = $this->makeUser('teacher');
         $cohort = $this->cohort($teacher);
+        $cohort->forceFill(['free_status' => 'approved'])->saveQuietly();
         $this->actingAs($teacher, 'sanctum');
 
         foreach ([(string) $student->id, $student->guardian_link_code] as $identifier) {

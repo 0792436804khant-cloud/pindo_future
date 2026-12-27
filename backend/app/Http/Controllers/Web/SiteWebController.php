@@ -51,7 +51,7 @@ class SiteWebController extends Controller
                     ->limit(6)
                     ->get(['id', 'exam_code', 'title', 'cycle', 'stream', 'subject_name_ar', 'year', 'duration_minutes', 'coefficient']);
                 $totalExamsCount = ExamPaper::where('is_published', true)->count();
-                $activeCohortsCount = StudyCohort::where('is_active', true)->count();
+                $activeCohortsCount = StudyCohort::openToStudents()->count();
                 $verifiedTeachersCount = User::where('role', Role::TEACHER)
                     ->where('is_verified', true)
                     ->count();
@@ -88,9 +88,10 @@ class SiteWebController extends Controller
 
         $cohorts = $teacher
             ? StudyCohort::where('teacher_id', $teacher->id)
-                ->where('is_active', true)
+                ->openToStudents()
                 ->orderByDesc('created_at')
                 ->get()
+                ->map(fn (StudyCohort $c) => $c->asSeenByStudents())
             : collect();
 
         return view('site.teacher', [

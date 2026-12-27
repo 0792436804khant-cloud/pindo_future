@@ -48,6 +48,20 @@ final class InstitutionAccess
             || self::memberRole($user, $institution) === InstitutionMember::ROLE_MANAGER;
     }
 
+    /** Approved institutions this person runs, as owner or manager. @return list<int> */
+    public static function managedInstitutionIds(User $user): array
+    {
+        $managed = InstitutionMember::where('user_id', $user->id)
+            ->where('status', InstitutionMember::STATUS_ACTIVE)
+            ->where('role', InstitutionMember::ROLE_MANAGER)
+            ->select('institution_id');
+
+        return Institution::approved()
+            ->where(fn ($q) => $q->whereIn('id', $managed)
+                ->when($user->hasRole(Role::INSTITUTION), fn ($q) => $q->orWhere('owner_id', $user->id)))
+            ->pluck('id')->all();
+    }
+
     /** May run this cohort's classes and see its reports: its teacher, or its institution's managers. */
     public static function canManageCohort(User $user, StudyCohort $cohort): bool
     {

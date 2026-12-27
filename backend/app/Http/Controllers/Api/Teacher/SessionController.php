@@ -238,6 +238,9 @@ class SessionController extends Controller
         ]);
 
         $newCategory = $validated['session_category'] ?? ($session->session_category ?? ClassroomSession::CATEGORY_REGULAR);
+        if (array_key_exists('session_category', $validated)) {
+            ($targetCohort ?? $session->cohort)?->assertCanSellExtraSession($newCategory);
+        }
         $newExtraPrice = $session->extra_price_dzd ?? 0.0;
         if ($newCategory === ClassroomSession::CATEGORY_EXTRA_PAID) {
             $newExtraPrice = array_key_exists('extra_price_dzd', $validated)

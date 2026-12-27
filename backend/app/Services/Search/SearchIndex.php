@@ -77,10 +77,11 @@ class SearchIndex
 
     private function cohorts(): array
     {
-        return StudyCohort::where('is_active', true)
+        return StudyCohort::openToStudents()
             ->whereHas('teacher', fn ($q) => $q->whereNull('suspended_at'))
             ->where(fn ($q) => $q->whereNull('institution_id')->orWhereHas('institution', fn ($i) => $i->approved()))
             ->with(['teacher:id,name,teacher_id', 'institution:id,name,slug,type'])->get()
+            ->map(fn (StudyCohort $c) => $c->asSeenByStudents())
             ->map(fn (StudyCohort $c) => self::entry(self::COHORT, $c->id, $c->name,
                 [$c->subject, $c->stream, $c->academic_level, $c->teacher?->name, $c->institution?->name, Str::limit((string) $c->description, 300, '')], (int) $c->enrolled_count, [
                     'subtitle' => collect([$c->subject, $c->institution?->name ?? $c->teacher?->name])->filter()->implode(' • '),

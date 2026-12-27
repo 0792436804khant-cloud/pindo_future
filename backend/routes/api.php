@@ -322,7 +322,16 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // Phase 1: Student Study Cohorts
     Route::get('/student/cohorts', [CohortEnrollmentController::class, 'myCohorts'])->name('api.v1.student.cohorts.index');
-    Route::post('/student/cohorts/{id}/join', [CohortEnrollmentController::class, 'join'])->name('api.v1.student.cohorts.join');
+    Route::post('/student/cohorts/{id}/join', [CohortEnrollmentController::class, 'join'])->middleware('throttle:20,1,cohort-join')->name('api.v1.student.cohorts.join');
+    Route::get('/student/join-requests', [CohortEnrollmentController::class, 'joinRequests'])->name('api.v1.student.join_requests.index');
+    Route::delete('/student/cohorts/{id}/join-request', [CohortEnrollmentController::class, 'withdrawJoinRequest'])->whereNumber('id')->name('api.v1.student.cohorts.join_request.withdraw');
+
+    // Free cohorts: answered by the cohort's teacher, or by the owner and managers of its institution.
+    Route::get('/cohort-join-requests', [\App\Http\Controllers\Api\CohortJoinRequestController::class, 'index'])->name('api.v1.cohort_join_requests.index');
+    Route::post('/cohort-join-requests/{joinRequest}/accept', [\App\Http\Controllers\Api\CohortJoinRequestController::class, 'accept'])->whereNumber('joinRequest')->name('api.v1.cohort_join_requests.accept');
+    Route::post('/cohort-join-requests/{joinRequest}/reject', [\App\Http\Controllers\Api\CohortJoinRequestController::class, 'reject'])->whereNumber('joinRequest')->name('api.v1.cohort_join_requests.reject');
+    Route::post('/cohorts/{cohort}/free-review', [\App\Http\Controllers\Api\FreeCohortController::class, 'request'])->whereNumber('cohort')->middleware('throttle:10,1,free-review')->name('api.v1.cohorts.free_review.request');
+    Route::post('/cohorts/{cohort}/free-review/accept-terms', [\App\Http\Controllers\Api\FreeCohortController::class, 'acceptTerms'])->whereNumber('cohort')->name('api.v1.cohorts.free_review.accept_terms');
     Route::get('/student/guardians', [\App\Http\Controllers\Api\Student\GuardianController::class, 'index'])->name('api.v1.student.guardians.index');
     Route::delete('/student/guardians/{guardianId}', [\App\Http\Controllers\Api\Student\GuardianController::class, 'destroy'])->whereNumber('guardianId')->name('api.v1.student.guardians.destroy');
     Route::get('/student/payment-account', \App\Http\Controllers\Api\Student\PaymentAccountController::class)->name('api.v1.student.payment_account');

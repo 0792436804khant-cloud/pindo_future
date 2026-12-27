@@ -9,10 +9,10 @@ use App\Models\Order;
 use App\Models\StudyCohort;
 use App\Support\TeachingTracks;
 use App\Services\BilingualTaxonomyService;
+use App\Http\Requests\Cohort\JoinCohortRequest;
 use App\Http\Requests\Payment\SubmitReceiptRequest;
 use App\Services\Admin\AdminActionException;
-use App\Services\CacheManagerService;
-use App\Services\Cohorts\SubscriptionActivator;
+use App\Services\Cohorts\CohortJoinRequestService;
 use App\Services\Payments\PaidProduct;
 use App\Services\Payments\ReceiptSubmissionService;
 use App\Support\ReceiptResponse;
@@ -20,8 +20,6 @@ use App\Services\Search\SearchIndex;
 use App\Services\Search\SearchService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\Rule;
 
 class CohortEnrollmentController extends Controller
 {
@@ -38,7 +36,7 @@ class CohortEnrollmentController extends Controller
             'institution_id' => ['nullable', 'integer', 'min:1'],
         ]);
 
-        $query = StudyCohort::where('is_active', true)
+        $query = StudyCohort::openToStudents()
             ->with([
                 'teacher:id,name,teacher_id,is_verified,verification_status,wilaya,teaching_levels,teaching_years,teaching_subjects',
                 'teacher.teacherPlatform:id,user_id,headline,bio,settings',
@@ -113,7 +111,7 @@ class CohortEnrollmentController extends Controller
         }
 
         $cohorts = $query->orderByDesc('created_at')->paginate($request->query('per_page', 20));
-        $cohorts->getCollection()->append('offers');
+        $cohorts->setCollection($cohorts->getCollection()->map(fn (StudyCohort $c) => $c->asSeenByStudents()->append('offers')));
 
         return response()->json([
             'status' => 'success',
@@ -157,19 +155,11 @@ class CohortEnrollmentController extends Controller
     }
 
     /**
-     * Student joins a study cohort.
+     * Asks to enter a free cohort. Anything with a price goes through a receipt instead.
      */
-    public function join(int $id, Request $request, SubscriptionActivator $subscriptions): JsonResponse
+    public function join(int $id, JoinCohortRequest $request, CohortJoinRequestService $requests): JsonResponse
     {
         $student = $request->user();
-
-        if ($student->role !== 'student') {
-            return response()->json([
-                'status' => 'error',
-                'message' => 'فقط حسابات التلاميذ يمكنها الانضمام إلى الأفواج التعليمية',
-            ], 403);
-        }
-
         $cohort = StudyCohort::where('is_active', true)->findOrFail($id);
         if ($cohort->belongsToInstitution() && ! $cohort->institution?->isApproved()) {
             return response()->json([
@@ -178,9 +168,7 @@ class CohortEnrollmentController extends Controller
             ], 422);
         }
 
-        $validated = $request->validate([
-            'package_type' => ['nullable', 'string', Rule::in(StudyCohort::PACKAGES)],
-        ]);
+        $validated = $request->validated();
 
         // Older apps always ask for the bundle of a free cohort, even when it has live sessions only.
         $asked = $validated['package_type'] ?? null;
@@ -189,7 +177,6 @@ class CohortEnrollmentController extends Controller
         $pricing = $cohort->resolvePackagePricing($packageType);
 
         // Paid packages must go through the receipt verification flow (subscribe-receipt + admin approval).
-        // Direct join is reserved for genuinely free cohorts so no access or teacher earnings are granted unpaid.
         if ((float) $pricing['gross_amount'] > 0) {
             return response()->json([
                 'status' => 'error',
@@ -200,30 +187,32 @@ class CohortEnrollmentController extends Controller
             ], 402);
         }
 
-        $member = DB::transaction(function () use ($cohort, $student, $pricing, $subscriptions) {
-            $cohort = StudyCohort::whereKey($cohort->id)->lockForUpdate()->firstOrFail();
-            $current = CohortMember::where('cohort_id', $cohort->id)->where('student_id', $student->id)->where('status', 'active')->first();
-            if ($current && ! $subscriptions->bringsSomethingNew($current, $pricing)) {
-                throw new AdminActionException('أنت مسجل بالفعل في هذا الفوج التعليمي');
-            }
-            if (! $current && $cohort->isFull()) {
-                throw new AdminActionException('عذراً، هذا الفوج ممتلئ حالياً');
-            }
-
-            return $subscriptions->activate($cohort, $student->id, $pricing);
-        });
-
-        $cache = app(CacheManagerService::class);
-        $cache->invalidateTeacher($cohort->teacher_id);
-        $cache->invalidateStudent($student->id);
+        // Free: the student asks, and the teacher or the institution answers.
+        $joinRequest = $requests->ask($cohort, $student, $pricing['package_type'], $validated['message'] ?? null);
+        $message = 'أرسلنا طلبك إلى الأستاذ. تدخل الفوج فور قبوله، وتصلك رسالة.';
+        if (! $request->boolean('by_request')) {
+            // Apps from before requests say "you are in" after any success.
+            return response()->json(['status' => 'error', 'message' => $message, 'request_sent' => true], 409);
+        }
 
         return response()->json([
             'status' => 'success',
-            'message' => 'تم الانضمام إلى الفوج بنجاح! مرحباً بك',
-            'pricing_breakdown' => $pricing,
-            'membership' => $member,
-            'data' => $cohort->fresh(['teacher:id,name,teacher_id,is_verified', 'sessions']),
-        ], 201);
+            'message' => $message,
+            'request' => ['id' => $joinRequest->id, 'cohort_id' => $cohort->id, 'status' => $joinRequest->status, 'package_type' => $joinRequest->package_type],
+        ], 202);
+    }
+
+    /** The student's own requests to enter free cohorts, with the answers. */
+    public function joinRequests(Request $request, CohortJoinRequestService $requests): JsonResponse
+    {
+        return response()->json(['status' => 'success', 'data' => $requests->mine($request->user())]);
+    }
+
+    public function withdrawJoinRequest(int $id, Request $request, CohortJoinRequestService $requests): JsonResponse
+    {
+        $requests->withdraw(StudyCohort::findOrFail($id), $request->user());
+
+        return response()->json(['status' => 'success', 'message' => 'سحبت طلبك.']);
     }
 
     /**
@@ -260,12 +249,13 @@ class CohortEnrollmentController extends Controller
      */
     public function preview(int $id): JsonResponse
     {
-        $cohort = StudyCohort::where('is_active', true)
+        $cohort = StudyCohort::openToStudents()
             ->with([
                 'teacher:id,name,teacher_id,is_verified,verification_status,wilaya,teaching_levels,teaching_years,teaching_subjects',
                 'teacher.teacherPlatform:id,user_id,headline,bio,settings',
             ])
-            ->findOrFail($id);
+            ->findOrFail($id)
+            ->asSeenByStudents();
 
         $teacher = $cohort->teacher;
         $platform = $teacher?->teacherPlatform;
@@ -359,7 +349,7 @@ class CohortEnrollmentController extends Controller
         $packageType = $this->chosenPackage($cohort, $validated['package_type'] ?? null);
         $product = PaidProduct::cohortOffer($cohort, $packageType, isset($validated['shown_price']) ? (float) $validated['shown_price'] : null);
         if ($product->price() <= 0) {
-            throw new AdminActionException('هذا العرض مجاني. انضم إليه مباشرة دون وصل.');
+            throw new AdminActionException('هذا العرض مجاني. أرسل طلب الدخول دون وصل.');
         }
         if ($cohort->isFull() && ! $cohort->hasStudent($student->id)) {
             throw new AdminActionException('عذراً، هذا الفوج ممتلئ حالياً');

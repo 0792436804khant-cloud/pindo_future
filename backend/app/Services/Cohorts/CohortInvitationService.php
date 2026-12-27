@@ -13,7 +13,11 @@ use Illuminate\Support\Facades\DB;
 /** A teacher adds a student to a cohort: direct entry when it is free, an invitation when it is paid. */
 class CohortInvitationService
 {
-    public function __construct(private readonly CacheManagerService $cache) {}
+    public function __construct(
+        private readonly CacheManagerService $cache,
+        private readonly SubscriptionActivator $subscriptions,
+        private readonly CohortJoinRequestService $requests,
+    ) {}
 
     public function add(StudyCohort $cohort, User $student): CohortMember
     {
@@ -30,28 +34,40 @@ class CohortInvitationService
                 throw new AdminActionException('الفوج ممتلئ، لقد تم الوصول إلى الحد الأقصى لعدد التلاميذ');
             }
 
-            $quota = max(1, (int) ($cohort->included_sessions_count ?? 8));
-            // Enters at once with whatever is free here; anything paid needs a receipt.
-            $freeLive = in_array(0.0, [$cohort->priceOf(StudyCohort::PACKAGE_LIVE_ONLY), $cohort->priceOf(StudyCohort::PACKAGE_FULL_BUNDLE)], true);
-            $freeLibrary = in_array(0.0, [$cohort->priceOf(StudyCohort::PACKAGE_LIBRARY_ONLY), $cohort->priceOf(StudyCohort::PACKAGE_FULL_BUNDLE)], true);
-            $free = $freeLive || $freeLibrary;
-            $member->fill([
-                'status' => $free ? 'active' : 'pending',
-                'package_type' => match (true) {
-                    $freeLive && ! $freeLibrary => StudyCohort::PACKAGE_LIVE_ONLY,
-                    $freeLibrary && ! $freeLive => StudyCohort::PACKAGE_LIBRARY_ONLY,
-                    default => StudyCohort::PACKAGE_FULL_BUNDLE,
-                },
-                'live_access' => $freeLive,
-                'library_access' => $freeLibrary,
-                'sessions_quota' => $quota,
-                'sessions_attended' => 0,
-                'first_session_number' => 1,
-                'last_session_number' => $quota,
-                'joined_at' => $member->joined_at ?? now(),
-                'ends_at' => null,
-            ])->save();
-            $cohort->recalculateEnrolledCount();
+            // Enters at once with whatever is free here and agreed with the administration; anything
+            // paid needs a receipt.
+            if ($cohort->isFree() && ! $cohort->freeEntryOpen()) {
+                throw new AdminActionException('هذا الفوج مجاني وينتظر موافقة الإدارة. تضيف التلاميذ بعد الموافقة.');
+            }
+            $freePackages = $cohort->freeEntryOpen() ? $cohort->freePackages() : [];
+            $free = $freePackages !== [];
+            if ($free) {
+                if ($cohort->freePlacesLeft() === 0) {
+                    throw new AdminActionException("اكتمل عدد التلاميذ المتفق عليه مع الإدارة ({$cohort->free_max_students}).");
+                }
+                $live = array_diff($freePackages, [StudyCohort::PACKAGE_LIBRARY_ONLY]) !== [];
+                $library = array_diff($freePackages, [StudyCohort::PACKAGE_LIVE_ONLY]) !== [];
+                $member = $this->subscriptions->grantFree($cohort, $student->id, match (true) {
+                    $live && $library => StudyCohort::PACKAGE_FULL_BUNDLE,
+                    $live => StudyCohort::PACKAGE_LIVE_ONLY,
+                    default => StudyCohort::PACKAGE_LIBRARY_ONLY,
+                });
+                $this->requests->settle($cohort, $student->id, $cohort->teacher_id);
+            } else {
+                $quota = $cohort->sessionsPerCycle();
+                $member->fill([
+                    'status' => 'pending',
+                    'package_type' => StudyCohort::PACKAGE_FULL_BUNDLE,
+                    'live_access' => false,
+                    'library_access' => false,
+                    'sessions_quota' => $quota,
+                    'sessions_attended' => 0,
+                    'first_session_number' => 1,
+                    'last_session_number' => $quota,
+                    'joined_at' => $member->joined_at ?? now(),
+                    'ends_at' => null,
+                ])->save();
+            }
 
             AppNotification::create([
                 'user_id' => $student->id,

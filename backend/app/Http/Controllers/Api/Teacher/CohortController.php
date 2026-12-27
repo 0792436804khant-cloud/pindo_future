@@ -5,12 +5,14 @@ namespace App\Http\Controllers\Api\Teacher;
 use App\Http\Controllers\Controller;
 use App\Models\AppNotification;
 use App\Models\ClassroomSession;
+use App\Models\CohortJoinRequest;
 use App\Models\CohortMember;
 use App\Models\StudyCohort;
 use App\Models\User;
 use App\Services\CacheManagerService;
 use App\Services\Cohorts\CohortCreationService;
 use App\Services\Cohorts\CohortInvitationService;
+use App\Services\Cohorts\FreeCohortService;
 use App\Support\CohortOffers;
 use App\Support\TeachingTracks;
 use App\Services\CohortSessionSyncService;
@@ -25,16 +27,19 @@ class CohortController extends Controller
     /**
      * List all study cohorts for the authenticated teacher.
      */
-    public function index(Request $request): JsonResponse
+    public function index(Request $request, FreeCohortService $free): JsonResponse
     {
         $teacher = $request->user();
 
         $cohorts = $teacher->cohorts()
             ->withCount(['members as active_students_count' => fn ($q) => $q->where('status', 'active')])
             ->withCount('sessions')
+            ->withCount(['joinRequests as waiting_requests' => fn ($q) => $q->where('status', CohortJoinRequest::PENDING)])
+            ->with('freeAgreement')
             ->orderByDesc('created_at')
             ->get()
-            ->append('offers');
+            ->append('offers')
+            ->each(fn (StudyCohort $c) => $c->setAttribute('free_review', $free->state($c))->makeHidden('freeAgreement'));
 
         return response()->json([
             'status' => 'success',
@@ -45,7 +50,7 @@ class CohortController extends Controller
     /**
      * Create a new study cohort (فوج تعليمي).
      */
-    public function store(Request $request, CohortCreationService $cohorts): JsonResponse
+    public function store(Request $request, CohortCreationService $cohorts, FreeCohortService $free): JsonResponse
     {
         $validated = $request->validate(CohortCreationService::rules());
 
@@ -53,8 +58,10 @@ class CohortController extends Controller
 
         return response()->json([
             'status' => 'success',
-            'message' => 'تم إنشاء الفوج التعليمي بنجاح',
-            'data' => $cohort,
+            'message' => $cohort->isFree()
+                ? 'أُنشئ الفوج المجاني، وأرسلناه إلى الإدارة. يُفتح للتلاميذ بعد موافقتها.'
+                : 'تم إنشاء الفوج التعليمي بنجاح',
+            'data' => $cohort->setAttribute('free_review', $free->state($cohort)),
         ], 201);
     }
 
@@ -262,6 +269,7 @@ class CohortController extends Controller
             ?? ((int) $cohort->sessions()
                 ->where('session_category', $sessionCategory)
                 ->max('session_number')) + 1;
+        $cohort->assertCanSellExtraSession($sessionCategory);
         $extraPrice = 0.0;
         if ($sessionCategory === ClassroomSession::CATEGORY_EXTRA_PAID) {
             $extraPrice = isset($validated['extra_price_dzd'])

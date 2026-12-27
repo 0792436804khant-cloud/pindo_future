@@ -222,37 +222,29 @@ class SeparateOffersTest extends TestCase
 
     /* ---------------------------------------------------------------- free offers */
 
-    public function test_a_free_offer_is_joined_directly_and_again_when_it_ends(): void
+    public function test_a_free_offer_beside_a_paid_one_needs_no_receipt(): void
     {
         $cohort = $this->cohort(['sells_live' => true, 'live_sessions_price' => 0, 'sells_library' => true, 'library_price' => 800, 'sells_bundle' => false]);
+        $cohort->forceFill(['free_status' => 'approved'])->saveQuietly();
         $student = $this->makeUser('student');
-        $join = fn (string $package) => $this->actingAs($student, 'sanctum')->postJson("/api/v1/student/cohorts/{$cohort->id}/join", ['package_type' => $package]);
+        $join = fn (string $package) => $this->actingAs($student, 'sanctum')->postJson("/api/v1/student/cohorts/{$cohort->id}/join", ['package_type' => $package, 'by_request' => true]);
 
         $join('library_only')->assertStatus(402);
         $this->post_receipt($student, "cohorts/{$cohort->id}/subscribe-receipt", ['package_type' => 'live_only'])->assertUnprocessable();
-        $join('live_only')->assertSuccessful();
-        $join('live_only')->assertUnprocessable();
-        $this->assertFalse(CohortMember::sole()->library_access);
-
-        $this->travel(31)->days();
-        $join('live_only')->assertSuccessful();
-        $this->assertTrue(CohortMember::sole()->ends_at->isFuture());
-        $this->assertGreaterThanOrEqual(8, CohortMember::sole()->remainingSessions());
-        $this->assertSame(0, TeacherEarning::count());
-    }
-
-    public function test_older_apps_join_a_free_cohort_without_library(): void
-    {
-        $cohort = $this->cohort(['sells_live' => true, 'live_sessions_price' => 0]);
-        $this->actingAs($this->makeUser('student'), 'sanctum')->postJson("/api/v1/student/cohorts/{$cohort->id}/join", ['package_type' => 'full_bundle'])->assertSuccessful();
-        $this->assertSame([true, false], [CohortMember::sole()->live_access, CohortMember::sole()->library_access]);
+        $join('live_only')->assertStatus(202);
+        $this->assertSame(0, CohortMember::count());
     }
 
     public function test_an_invited_student_enters_with_what_is_free_only(): void
     {
         $free = ['sells_live' => true, 'live_sessions_price' => 0, 'sells_library' => true, 'library_price' => 800, 'sells_bundle' => false];
-        $member = app(CohortInvitationService::class)->add($this->cohort($free), $this->makeUser('student'))->refresh();
-        $this->assertSame([true, false], [$member->live_access, $member->library_access]);
+        $cohort = $this->cohort($free);
+        $member = app(CohortInvitationService::class)->add($cohort, $this->makeUser('student'))->refresh();
+        $this->assertSame(['pending', false, false], [$member->status, $member->live_access, $member->library_access], 'not agreed with the administration yet');
+
+        $cohort->forceFill(['free_status' => 'approved'])->saveQuietly();
+        $member = app(CohortInvitationService::class)->add($cohort, $this->makeUser('student'))->refresh();
+        $this->assertSame(['active', true, false], [$member->status, $member->live_access, $member->library_access]);
         $member = app(CohortInvitationService::class)->add($this->cohort(), $this->makeUser('student'))->refresh();
         $this->assertSame([false, false], [$member->live_access, $member->library_access]);
     }
