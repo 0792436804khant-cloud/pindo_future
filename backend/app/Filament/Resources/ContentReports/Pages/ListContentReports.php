@@ -8,4 +8,9 @@ use Filament\Resources\Pages\ListRecords;
 class ListContentReports extends ListRecords
 {
     protected static string $resource = ContentReportResource::class;
+
+    public function getSubheading(): ?string
+    {
+        return '«معالجة» تفتح البلاغ مع كل الأدوات. البلاغ يبقى مفتوحاً حتى تضغط «إنهاء البلاغ» داخله.';
+    }
 }

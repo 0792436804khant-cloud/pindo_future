@@ -240,7 +240,7 @@ class LiveWindowChatAndAdminReceiptsTest extends TestCase
             ->assertJsonPath('data.kpis.pending_receipts_count', 1);
 
         $this->actingAs($admin, 'sanctum')
-            ->postJson("/api/v1/admin/receipts/{$order->id}/approve")
+            ->postJson("/api/v1/admin/receipts/{$order->id}/approve", ['received_amount' => 3500])
             ->assertOk();
 
         $this->assertDatabaseHas('orders', [

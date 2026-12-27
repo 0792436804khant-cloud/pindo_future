@@ -202,7 +202,11 @@ class CohortQuotaAndReceiptUploadTest extends TestCase
             ->assertStatus(403);
 
         // 3. Admin approves receipt -> activates membership with quota=2 & records teacher earnings
-        $approveRes = $this->actingAs($admin)->postJson("/admin/api/subscriptions/{$order->id}/approve");
+        // Whoever accepts says how much the receipt shows, and it must be the whole price
+        $this->actingAs($admin)->postJson("/admin/api/subscriptions/{$order->id}/approve")->assertStatus(422);
+        $this->actingAs($admin)->postJson("/admin/api/subscriptions/{$order->id}/approve", ['received_amount' => 2000])
+            ->assertStatus(422)->assertJsonPath('message', 'المبلغ ناقص: السعر 2800 دج والمدفوع 2000 دج، ينقص 800 دج. لا يُقبل الوصل حتى يكون المبلغ كاملاً.');
+        $approveRes = $this->actingAs($admin)->postJson("/admin/api/subscriptions/{$order->id}/approve", ['received_amount' => 2800]);
         $approveRes->assertStatus(200);
 
         $member = CohortMember::where('cohort_id', $cohort->id)

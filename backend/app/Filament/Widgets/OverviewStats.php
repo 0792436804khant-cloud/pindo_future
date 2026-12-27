@@ -70,7 +70,7 @@ class OverviewStats extends StatsOverviewWidget
                 ->url(url('/control/payouts'));
         }
         if ($can('content.moderate')) {
-            $reports = ContentReport::where('status', 'pending')->count();
+            $reports = ContentReport::open()->count();
             $stats[] = Stat::make('بلاغات مفتوحة', $reports)
                 ->color($reports > 0 ? 'danger' : 'gray')
                 ->icon(Heroicon::OutlinedFlag)

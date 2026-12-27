@@ -4,7 +4,9 @@ namespace Tests\Feature\Control;
 
 use App\Filament\Resources\Receipts\Pages\ListReceipts;
 use App\Filament\Resources\Receipts\Pages\ViewReceipt;
+use App\Filament\Resources\Subscriptions\Pages\ListSubscriptions;
 use App\Models\ClassroomSession;
+use App\Models\CohortMember;
 use App\Models\Course;
 use App\Models\Institution;
 use App\Models\Order;
@@ -12,7 +14,6 @@ use App\Models\StudyCohort;
 use App\Models\TeacherEarning;
 use App\Models\User;
 use App\Services\Payments\PaidProduct;
-use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
@@ -89,7 +90,48 @@ class ReceiptsByTeacherTest extends TestCase
         $this->receipt($this->cohort($this->amine, 'آخر'));
         $this->receipt($this->cohort($twin));
 
-        Livewire::test(ListReceipts::class)->assertSee('بانتظار المراجعة: 2')->assertSee('بانتظار المراجعة: 1');
+        Livewire::test(ListReceipts::class)->set('tableGrouping', 'teacher')->assertSee('بانتظار المراجعة: 2')->assertSee('بانتظار المراجعة: 1');
+    }
+
+    public function test_receipts_are_grouped_by_the_teachers_numbered_cohorts_and_their_offers(): void
+    {
+        $first = $this->cohort($this->amine);
+        $this->cohort($this->sara);
+        $second = $this->cohort($this->amine);
+        $this->receipt($first);
+        $this->receipt($second, ['package_type' => 'full_bundle', 'amount' => 2500]);
+        $this->receipt($second, ['package_type' => 'library_only', 'amount' => 1000]);
+        $this->receipt($second, ['package_type' => 'full_bundle', 'amount' => 2500, 'paid_amount' => 2000]);
+
+        Livewire::test(ListReceipts::class)
+            ->assertSeeInOrder(['أمين بوزيد ← الفوج 1 من 2', 'أمين بوزيد ← الفوج 2 من 2'])
+            ->assertSee('بانتظار المراجعة: 3')->assertSee('المكتبة فقط بسعر')->assertSee('ناقص')
+            ->set('tableGrouping', 'offer')->assertOk();
+    }
+
+    public function test_subscriptions_show_who_has_what_in_one_cohort(): void
+    {
+        $cohort = $this->cohort($this->amine);
+        $member = fn (string $status, bool $live, bool $library, $ends) => CohortMember::create([
+            'cohort_id' => $cohort->id, 'student_id' => $this->makeUser('student')->id, 'status' => $status, 'package_type' => 'full_bundle',
+            'price_paid_dzd' => 2500, 'live_access' => $live, 'library_access' => $library, 'sessions_quota' => 4, 'ends_at' => $ends,
+        ]);
+        $both = $member('active', true, true, now()->addWeek());
+        $live = $member('active', true, false, now()->addWeek());
+        $library = $member('active', false, true, now()->addWeek());
+        $ended = $member('active', true, true, now()->subDay());
+        $waiting = $member('pending', false, false, null);
+        $cancelled = $member('cancelled', false, false, null);
+        $this->receipt($cohort, ['user_id' => $both->student_id, 'status' => 'completed', 'amount' => 2500, 'verified_amount' => 2600]);
+        $all = compact('both', 'live', 'library', 'ended', 'waiting', 'cancelled');
+
+        $list = Livewire::test(ListSubscriptions::class)->assertCanSeeTableRecords($all)
+            ->assertSee('أمين بوزيد ← الفوج 1 من 1')->assertSee('المكتبة فقط (بدون حصص): 1')
+            ->assertTableColumnStateSet('paid_total', 2600, $both);
+        foreach ($all as $state => $record) {
+            $list->filterTable('state', $state)->assertCanSeeTableRecords([$record])
+                ->assertCanNotSeeTableRecords(array_diff_key($all, [$state => 1]));
+        }
     }
 
     public function test_schools_courses_and_orders_without_a_teacher_are_shown_too(): void
@@ -111,12 +153,12 @@ class ReceiptsByTeacherTest extends TestCase
         $this->assertStringContainsString('أمين بوزيد', $csv);
     }
 
-    public function test_approving_from_the_list_pays_the_teacher_of_that_cohort(): void
+    public function test_approving_pays_the_teacher_of_that_cohort(): void
     {
         $a = $this->receipt($this->cohort($this->amine));
         $b = $this->receipt($this->cohort($this->sara));
 
-        Livewire::test(ListReceipts::class)->callAction(TestAction::make('approveReceipt')->table($b));
+        Livewire::test(ViewReceipt::class, ['record' => $b->id])->callAction('approveReceipt', ['received' => 2000, 'arrived' => true]);
 
         $this->assertSame($this->sara->id, TeacherEarning::sole()->teacher_id);
         $this->assertSame('pending', $a->fresh()->status);

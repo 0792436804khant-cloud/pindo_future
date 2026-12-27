@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\ClassroomSession;
 use App\Models\CohortMember;
+use App\Models\Order;
 use App\Models\Role;
 use App\Models\StudyCohort;
 use App\Models\User;
@@ -325,7 +326,7 @@ class CohortManagementTest extends TestCase
                 ->assertStatus(201)
                 ->json('data.order_id');
 
-            $this->actingAs($admin)->postJson("/api/v1/admin/receipts/{$orderId}/approve")
+            $this->actingAs($admin)->postJson("/api/v1/admin/receipts/{$orderId}/approve", ['received_amount' => Order::findOrFail($orderId)->amount])
                 ->assertStatus(200)
                 ->assertJsonPath('data.platform_commission_dzd', $fee)
                 ->assertJsonPath('data.teacher_payout_dzd', $net);
