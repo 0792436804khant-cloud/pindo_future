@@ -171,7 +171,7 @@ class _FreeJoinSheetState extends State<FreeJoinSheet> {
           style: const TextStyle(color: Colors.white, fontSize: 14),
           decoration: FreeUi.field('عرّف بنفسك في جملة (اختياري): قسمك، ثانويتك، ماذا تريد أن تتعلم'),
         ),
-        const Text('يرى صاحب الفوج اسمك ورقمك وولايتك ومستواك، ولا يرى هاتفك ولا بريدك.',
+        const Text('يرى صاحب الفوج اسمك وولايتك ومستواك ورقمك في المنصة، ولا يرى هاتفك ولا بريدك.',
             style: TextStyle(color: Colors.white54, fontSize: 12, height: 1.5)),
         const SizedBox(height: 14),
         FilledButton.icon(

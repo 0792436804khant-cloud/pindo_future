@@ -227,6 +227,11 @@ class _InstitutionCohortDetailScreenState extends State<InstitutionCohortDetailS
             Text(value, style: TextStyle(color: color, fontWeight: FontWeight.bold)),
           ]),
         );
+    final offers = _list(_data!['offers']);
+    final free = offers.isNotEmpty && offers.every((o) => _num(o['price_dzd']) == 0);
+    if (free && _num(m['payments_count']) == 0) {
+      return InstitutionUi.empty('هذا الفوج مجاني: يدخله التلاميذ بطلب تقبله، ولا يدفعون شيئاً.');
+    }
     return ListView(padding: const EdgeInsets.all(16), children: [
       InstitutionUi.box(
         key: const Key('cohort_money'),

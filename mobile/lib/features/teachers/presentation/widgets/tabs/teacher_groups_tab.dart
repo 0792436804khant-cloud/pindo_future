@@ -324,7 +324,7 @@ class _TeacherGroupsTabState extends State<TeacherGroupsTab> {
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    'فوج «${cohort.institutionName ?? 'مؤسسة'}» • مداخيله تُدفع للمؤسسة',
+                    'فوج «${cohort.institutionName ?? 'مؤسسة'}»${cohort.offers.isFree ? '' : ' • مداخيله تُدفع للمؤسسة'}',
                     style: const TextStyle(color: Color(0xFF99F6E4), fontSize: 12),
                   ),
                 ),

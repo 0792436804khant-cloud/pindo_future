@@ -304,13 +304,17 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
           children: [
             const PindoBrandLogo(size: 26, showText: false, withGlow: true),
             const SizedBox(width: 10),
-            Text(
-              _tabTitle(_currentTabIndex),
-              style: const TextStyle(
-                color: Colors.white,
-                fontWeight: FontWeight.bold,
-                fontSize: 16.5,
-                letterSpacing: 0.2,
+            Expanded(
+              child: Text(
+                _tabTitle(_currentTabIndex),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 16.5,
+                  letterSpacing: 0.2,
+                ),
               ),
             ),
           ],
