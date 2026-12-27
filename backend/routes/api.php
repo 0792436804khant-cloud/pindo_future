@@ -290,7 +290,7 @@ Route::middleware(['auth:sanctum', 'institution'])->prefix('institution')->group
 
     Route::get('/earnings', [\App\Http\Controllers\Api\Institution\InstitutionEarningsController::class, 'index'])->name('api.v1.institution.earnings.index');
     Route::put('/payout-accounts', [\App\Http\Controllers\Api\Institution\InstitutionEarningsController::class, 'savePayoutAccounts'])->name('api.v1.institution.payout_accounts.save');
-    Route::post('/payouts/request', [\App\Http\Controllers\Api\Institution\InstitutionEarningsController::class, 'requestPayout'])->name('api.v1.institution.payouts.request');
+    Route::post('/payouts/request', [\App\Http\Controllers\Api\Institution\InstitutionEarningsController::class, 'requestPayout'])->middleware('throttle:10,1,payout')->name('api.v1.institution.payouts.request');
 });
 
 // A teacher's invitations from, and memberships in, institutions.
@@ -316,7 +316,7 @@ Route::get('/cohorts/{id}/preview', [CohortEnrollmentController::class, 'preview
 // Phase 5: Student Course & Cohort Enrollment & Learning Progress (Protected: auth:sanctum)
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('/student/dashboard', [\App\Http\Controllers\Api\Student\StudentDashboardController::class, 'index'])->name('api.v1.student.dashboard');
-    Route::post('/courses/{courseId}/enroll', [\App\Http\Controllers\Api\StudentEnrollmentController::class, 'enroll'])->name('api.v1.courses.enroll');
+    Route::post('/courses/{courseId}/enroll', [\App\Http\Controllers\Api\StudentEnrollmentController::class, 'enroll'])->middleware('student')->name('api.v1.courses.enroll');
     Route::get('/student/courses', [\App\Http\Controllers\Api\StudentEnrollmentController::class, 'index'])->name('api.v1.student.courses.index');
     Route::post('/courses/{courseId}/progress', [\App\Http\Controllers\Api\StudentEnrollmentController::class, 'updateProgress'])->name('api.v1.courses.progress');
 
@@ -392,8 +392,8 @@ Route::middleware(['auth:sanctum', 'parent'])->prefix('parent')->group(function 
 // Phase 7: Course Checkout, Payment Gateway & Student Invoices (Protected: auth:sanctum)
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('/checkout/intent/{courseId}', [CheckoutController::class, 'getIntent'])->name('api.v1.checkout.intent');
-    Route::post('/checkout/charge/{courseId}', [CheckoutController::class, 'processCharge'])->name('api.v1.checkout.charge');
-    Route::post('/checkout/voucher/{courseId}', [CheckoutController::class, 'redeemVoucher'])->name('api.v1.checkout.voucher');
+    Route::post('/checkout/charge/{courseId}', [CheckoutController::class, 'processCharge'])->middleware(['student', 'throttle:10,1,checkout'])->name('api.v1.checkout.charge');
+    Route::post('/checkout/voucher/{courseId}', [CheckoutController::class, 'redeemVoucher'])->middleware(['student', 'throttle:10,1,checkout'])->name('api.v1.checkout.voucher');
     Route::get('/student/orders', [CheckoutController::class, 'getStudentOrders'])->name('api.v1.student.orders.index');
     Route::get('/student/credits', [\App\Http\Controllers\Api\CreditLedgerController::class, 'index'])->name('api.v1.student.credits.index');
 });
@@ -402,7 +402,7 @@ Route::middleware('auth:sanctum')->group(function () {
 Route::middleware(['auth:sanctum', 'teacher'])->prefix('teacher')->group(function () {
     Route::get('/earnings', [TeacherEarningsController::class, 'index'])->name('api.v1.teacher.earnings.index');
     Route::put('/payout-accounts', [TeacherEarningsController::class, 'savePayoutAccounts'])->name('api.v1.teacher.payout_accounts.save');
-    Route::post('/payouts/request', [TeacherEarningsController::class, 'requestPayout'])->name('api.v1.teacher.payouts.request');
+    Route::post('/payouts/request', [TeacherEarningsController::class, 'requestPayout'])->middleware('throttle:10,1,payout')->name('api.v1.teacher.payouts.request');
 });
 
 // Phase 8: Interactive Whiteboard & Screen Sharing Engine
@@ -410,7 +410,7 @@ Route::middleware(['auth:sanctum', 'teacher'])->prefix('teacher')->group(functio
 Route::middleware('auth:sanctum')->prefix('sessions/{sessionId}/whiteboard')->group(function () {
     Route::get('/latest', [\App\Http\Controllers\Api\WhiteboardSnapshotController::class, 'getLatest'])->name('api.v1.sessions.whiteboard.latest');
     Route::get('/history', [\App\Http\Controllers\Api\WhiteboardSnapshotController::class, 'history'])->name('api.v1.sessions.whiteboard.history');
-    Route::post('/snapshots', [\App\Http\Controllers\Api\WhiteboardSnapshotController::class, 'store'])->name('api.v1.sessions.whiteboard.store');
+    Route::post('/snapshots', [\App\Http\Controllers\Api\WhiteboardSnapshotController::class, 'store'])->middleware('throttle:30,1,whiteboard')->name('api.v1.sessions.whiteboard.store');
 });
 
 // Admin Control Panel (Protected: auth:sanctum + admin)

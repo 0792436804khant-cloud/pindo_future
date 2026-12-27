@@ -8,10 +8,14 @@ use App\Models\ClassroomSession;
 use App\Models\ClassroomWhiteboardSnapshot;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class WhiteboardSnapshotController extends Controller
 {
     use AuthorizesClassroomParticipants;
+
+    /** A long class fills a few megabytes; more is a mistake or an abuse. */
+    private const MAX_BYTES = 20 * 1024 * 1024;
 
     /**
      * Get the latest active whiteboard vector state for a classroom session.
@@ -62,11 +66,15 @@ class WhiteboardSnapshotController extends Controller
     public function store(Request $request, string $sessionId): JsonResponse
     {
         $validated = $request->validate([
-            'vector_data' => 'required|array',
+            'vector_data' => 'required|array|max:20000',
             'snapshot_title' => 'nullable|string|max:150',
             'stroke_count' => 'nullable|integer|min:0',
             'thumbnail_url' => 'nullable|string|max:500',
         ]);
+
+        if (strlen($request->getContent()) > self::MAX_BYTES) {
+            return response()->json(['status' => 'error', 'message' => 'السبورة كبيرة جداً ولا يمكن حفظها دفعة واحدة. امسح صفحة ثم أعد الحفظ.'], 422);
+        }
 
         $classroomSession = ClassroomSession::where('session_id', $sessionId)->first();
         $user = $request->user();
@@ -85,23 +93,25 @@ class WhiteboardSnapshotController extends Controller
             ], 403);
         }
 
-        $latestVersion = (int) ClassroomWhiteboardSnapshot::where('session_id', $sessionId)->max('version');
-        $newVersion = $latestVersion + 1;
-
         $vectorData = $validated['vector_data'];
         $strokeCount = $validated['stroke_count'] ?? count($vectorData);
-        $title = $validated['snapshot_title'] ?? ("Whiteboard Lecture Notes v{$newVersion}");
 
-        $snapshot = ClassroomWhiteboardSnapshot::create([
-            'session_id' => $sessionId,
-            'classroom_session_id' => $classroomSession?->id,
-            'author_id' => $user->id,
-            'snapshot_title' => $title,
-            'vector_data' => $vectorData,
-            'stroke_count' => $strokeCount,
-            'version' => $newVersion,
-            'thumbnail_url' => $validated['thumbnail_url'] ?? null,
-        ]);
+        $snapshot = DB::transaction(function () use ($classroomSession, $sessionId, $user, $validated, $vectorData, $strokeCount) {
+            // One save at a time per class, so that two never get the same version.
+            ClassroomSession::whereKey($classroomSession->id)->lockForUpdate()->first();
+            $newVersion = 1 + (int) ClassroomWhiteboardSnapshot::where('session_id', $sessionId)->max('version');
+
+            return ClassroomWhiteboardSnapshot::create([
+                'session_id' => $sessionId,
+                'classroom_session_id' => $classroomSession->id,
+                'author_id' => $user->id,
+                'snapshot_title' => $validated['snapshot_title'] ?? "Whiteboard Lecture Notes v{$newVersion}",
+                'vector_data' => $vectorData,
+                'stroke_count' => $strokeCount,
+                'version' => $newVersion,
+                'thumbnail_url' => $validated['thumbnail_url'] ?? null,
+            ]);
+        });
 
         return response()->json([
             'status' => 'success',
