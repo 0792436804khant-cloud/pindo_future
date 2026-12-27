@@ -16,6 +16,8 @@ use App\Services\Cohorts\SubscriptionActivator;
 use App\Services\Payments\PaidProduct;
 use App\Services\Payments\ReceiptSubmissionService;
 use App\Support\ReceiptResponse;
+use App\Services\Search\SearchIndex;
+use App\Services\Search\SearchService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -26,7 +28,7 @@ class CohortEnrollmentController extends Controller
     /**
      * Search and discover study cohorts.
      */
-    public function index(Request $request): JsonResponse
+    public function index(Request $request, SearchService $search): JsonResponse
     {
         $request->validate([
             'track' => ['nullable', 'string', 'in:all,' . implode(',', TeachingTracks::ALL)],
@@ -102,19 +104,12 @@ class CohortEnrollmentController extends Controller
         }
 
         if ($request->filled('search')) {
-            $searchRaw = trim((string) $request->query('search'));
-            $variants = array_slice(BilingualTaxonomyService::expandSearchVariants($searchRaw), 0, 8);
-            $query->where(function ($q) use ($variants) {
-                foreach ($variants as $variant) {
-                    $searchTerm = '%' . mb_strtolower($variant) . '%';
-                    $q->orWhereRaw('LOWER(name) LIKE ?', [$searchTerm])
-                      ->orWhereRaw('LOWER(subject) LIKE ?', [$searchTerm])
-                      ->orWhereRaw('LOWER(COALESCE(stream, \'\')) LIKE ?', [$searchTerm])
-                      ->orWhereRaw('LOWER(academic_level) LIKE ?', [$searchTerm])
-                      ->orWhereRaw('LOWER(COALESCE(description, \'\')) LIKE ?', [$searchTerm])
-                      ->orWhereHas('teacher', fn ($t) => $t->whereRaw('LOWER(name) LIKE ?', [$searchTerm]));
-                }
-            });
+            $ids = $search->ids(SearchIndex::COHORT, mb_substr(trim((string) $request->query('search')), 0, 100));
+            $query->whereIn('id', $ids);
+            if ($ids !== []) {
+                // Best match first.
+                $query->orderByRaw('case id ' . implode(' ', array_map(fn (int $id, int $place) => "when {$id} then {$place}", $ids, array_keys($ids))) . ' end');
+            }
         }
 
         $cohorts = $query->orderByDesc('created_at')->paginate($request->query('per_page', 20));

@@ -35,12 +35,15 @@ class ExamBankController extends Controller
         }
 
         if ($request->filled('search')) {
-            $search = '%' . trim($request->input('search')) . '%';
-            $query->where(function ($q) use ($search) {
-                $q->where('title', 'like', $search)
-                  ->orWhere('description', 'like', $search)
-                  ->orWhere('subject_name_ar', 'like', $search);
-            });
+            // Every typed word, in any order; PostgreSQL's like is case-sensitive.
+            foreach (array_slice(preg_split('/\s+/u', mb_strtolower(trim((string) $request->input('search'))), -1, PREG_SPLIT_NO_EMPTY), 0, 6) as $word) {
+                $like = '%' . addcslashes($word, '%_\\') . '%';
+                $query->where(fn ($q) => $q
+                    ->whereRaw("lower(title) like ? escape '\\'", [$like])
+                    ->orWhereRaw("lower(description) like ? escape '\\'", [$like])
+                    ->orWhereRaw("lower(subject_name_ar) like ? escape '\\'", [$like])
+                    ->orWhere('year', ctype_digit($word) ? (int) $word : 0));
+            }
         }
 
         $sortBy = $request->input('sort_by', 'year');

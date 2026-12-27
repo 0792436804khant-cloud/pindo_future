@@ -7,6 +7,8 @@ use App\Models\Institution;
 use App\Models\StudyCohort;
 use App\Services\Institutions\InstitutionCohortService;
 use App\Services\Institutions\InstitutionService;
+use App\Services\Search\SearchIndex;
+use App\Services\Search\SearchService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -32,8 +34,7 @@ class InstitutionPublicController extends Controller
             ->when($request->filled('type'), fn ($q) => $q->where('type', $request->query('type')))
             ->when($request->filled('wilaya'), fn ($q) => $q->where('wilaya', (int) $request->query('wilaya')))
             ->when($request->filled('search'), function ($q) use ($request) {
-                $term = '%' . mb_strtolower(trim((string) $request->query('search'))) . '%';
-                $q->whereRaw('LOWER(name) LIKE ?', [$term]);
+                $q->whereIn('id', app(SearchService::class)->ids(SearchIndex::INSTITUTION, (string) $request->query('search')));
             })
             ->withCount(['cohorts as active_cohorts_count' => fn ($q) => $q->where('is_active', true)])
             ->orderBy('name')

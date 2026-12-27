@@ -304,6 +304,8 @@ Route::middleware(['auth:sanctum', 'teacher'])->prefix('teacher/institutions')->
         ->whereNumber('membershipId')->name('api.v1.teacher.institutions.leave');
 });
 
+// Called on every typed letter; many students can share one address.
+Route::get('/search', \App\Http\Controllers\Api\SearchController::class)->middleware('throttle:900,1,search')->name('api.v1.search');
 Route::get('/teachers', [TeacherPublicController::class, 'index'])->name('api.v1.teachers.index');
 Route::get('/teachers/{teacherId}/public', [TeacherPublicController::class, 'show'])->name('api.v1.teachers.public');
 Route::get('/courses', [PublicCourseController::class, 'index'])->name('api.v1.courses.index');
