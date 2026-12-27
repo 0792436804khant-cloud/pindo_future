@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\Chat\CohortChatFeed;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -28,6 +29,13 @@ class CohortChatMessage extends Model
         'reactions' => 'array',
         'file_size_bytes' => 'integer',
     ];
+
+    protected static function booted(): void
+    {
+        // Open chat rooms ask for the messages again only when something changed.
+        static::saved(fn (self $message) => CohortChatFeed::touch($message->cohort_id));
+        static::deleted(fn (self $message) => CohortChatFeed::touch($message->cohort_id));
+    }
 
     public function cohort(): BelongsTo
     {

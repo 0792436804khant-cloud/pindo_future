@@ -276,7 +276,14 @@ class CohortChatService {
     return getAllCohortSummaries();
   }
 
-  /// Sync messages + real delivery/read receipts from backend API.
+  /// What the server said last time for each room: its version, and when the whole list came.
+  final Map<String, ({String version, DateTime at, String token})> _roomVersions = {};
+
+  /// Reading by others does not change the version, so the whole list is asked for now and then.
+  static const Duration _fullRefresh = Duration(seconds: 30);
+
+  /// Sync messages + real delivery/read receipts from backend API. While nothing changed in the
+  /// room the server answers with one line, and the messages already here are returned.
   Future<List<CohortChatMessage>> fetchMessagesFromApi(
     String cohortId, {
     required String token,
@@ -285,9 +292,24 @@ class CohortChatService {
   }) async {
     final key = _normalizeCohortId(cohortId);
     final api = ApiClient();
-    final response = await api.get('/cohorts/$cohortId/chat/messages', token: token);
+    final known = _roomVersions[key];
+    final useVersion = known != null &&
+        known.token == token &&
+        _messagesByCohort.containsKey(key) &&
+        DateTime.now().difference(known.at) < _fullRefresh;
+    final response = await api.get(
+      '/cohorts/$cohortId/chat/messages?receipts=counts${useVersion ? '&known_version=${known.version}' : ''}',
+      token: token,
+    );
     if (response is Map<String, dynamic> && response['data'] is Map) {
       final data = Map<String, dynamic>.from(response['data'] as Map);
+      if (data['unchanged'] == true) return getMessages(cohortId);
+      final version = data['version'];
+      if (version is String) {
+        _roomVersions[key] = (version: version, at: DateTime.now(), token: token);
+      } else {
+        _roomVersions.remove(key);
+      }
       final rawMsgs = (data['messages'] as List<dynamic>? ?? [])
           .whereType<Map>()
           .map((m) => CohortChatMessage.fromJson(
@@ -320,6 +342,21 @@ class CohortChatService {
       return List.unmodifiable(rawMsgs);
     }
     return getMessages(cohortId);
+  }
+
+  /// Who has read one of my messages, and who has not. Asked for when the details are opened.
+  Future<({List<ChatReaderInfo> read, List<ChatReaderInfo> unread})> fetchReaders(
+    String cohortId,
+    String messageId, {
+    required String token,
+  }) async {
+    final response = await ApiClient().get('/cohorts/$cohortId/chat/messages/$messageId/readers', token: token);
+    final data = response is Map && response['data'] is Map ? response['data'] as Map : const {};
+    List<ChatReaderInfo> people(String field) => (data[field] as List<dynamic>? ?? [])
+        .whereType<Map>()
+        .map((p) => ChatReaderInfo.fromJson(Map<String, dynamic>.from(p)))
+        .toList();
+    return (read: people('read_by'), unread: people('unread_by'));
   }
 
   /// Post a real message (including images via base64) to the backend cohort chat room.

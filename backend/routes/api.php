@@ -338,6 +338,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/messages', [\App\Http\Controllers\Api\CohortChatController::class, 'store'])
             ->middleware('throttle:chat-flood')
             ->name('api.v1.cohorts.chat.store');
+        Route::get('/messages/{messageId}/readers', [\App\Http\Controllers\Api\CohortChatController::class, 'readers'])->name('api.v1.cohorts.chat.readers');
         Route::post('/messages/{messageId}/read', [\App\Http\Controllers\Api\CohortChatController::class, 'markRead'])->name('api.v1.cohorts.chat.read');
         Route::post('/messages/{messageId}/react', [\App\Http\Controllers\Api\CohortChatController::class, 'toggleReaction'])->name('api.v1.cohorts.chat.react');
         Route::post('/messages/{messageId}/pin', [\App\Http\Controllers\Api\CohortChatController::class, 'togglePin'])->name('api.v1.cohorts.chat.pin');

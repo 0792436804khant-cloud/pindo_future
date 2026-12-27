@@ -107,9 +107,12 @@ class _CohortChatRoomModalState extends State<CohortChatRoomModal> {
     }
   }
 
+  bool _syncing = false;
+
   Future<void> _syncFromApi() async {
     final token = _authToken;
-    if (token == null || token.isEmpty) return;
+    if (token == null || token.isEmpty || _syncing) return;
+    _syncing = true; // on a slow connection the next tick must not pile up another request
     try {
       final hadCount = _messages.length;
       final fetched = await _chatService.fetchMessagesFromApi(
@@ -128,6 +131,8 @@ class _CohortChatRoomModalState extends State<CohortChatRoomModal> {
       }
     } catch (_) {
       // Silent background poll resilience
+    } finally {
+      _syncing = false;
     }
   }
 
@@ -707,6 +712,12 @@ class _CohortChatRoomModalState extends State<CohortChatRoomModal> {
   }
 
   void _showReadReceiptsModal(CohortChatMessage msg) {
+    final token = _authToken;
+    // Without the server (tests, old cache) the message itself carries the names.
+    final Future<({List<ChatReaderInfo> read, List<ChatReaderInfo> unread})> readers =
+        token == null || token.isEmpty || int.tryParse(msg.id) == null
+            ? Future.value((read: msg.readBy, unread: msg.unreadBy))
+            : _chatService.fetchReaders(widget.cohortId, msg.id, token: token);
     showModalBottomSheet(
       context: context,
       backgroundColor: const Color(0xFF0F172A),
@@ -734,14 +745,41 @@ class _CohortChatRoomModalState extends State<CohortChatRoomModal> {
             const Divider(color: Colors.white12),
             const SizedBox(height: 8),
             Expanded(
-              child: ListView(
+              child: FutureBuilder(
+                future: readers,
+                builder: (ctx, snapshot) {
+                  if (snapshot.connectionState != ConnectionState.done) {
+                    return const Center(child: CircularProgressIndicator(color: _brightCyan));
+                  }
+                  final people = snapshot.data;
+                  if (people == null) {
+                    return const Center(
+                      child: Text(
+                        'تعذر تحميل القائمة. تحقق من الاتصال ثم افتحها من جديد.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: Colors.white70, fontSize: 13),
+                      ),
+                    );
+                  }
+                  return _readersList(msg, people.read, people.unread);
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _readersList(CohortChatMessage msg, List<ChatReaderInfo> readBy, List<ChatReaderInfo> unreadBy) {
+    return ListView(
                 children: [
                   Text(
-                    '✓✓ قرأها بالفعل (${msg.readBy.length})',
+                    '✓✓ قرأها بالفعل (${readBy.length})',
                     style: const TextStyle(color: _brightCyan, fontSize: 12.5, fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 8),
-                  if (msg.readBy.isEmpty)
+                  if (readBy.isEmpty)
                     const Padding(
                       padding: EdgeInsets.symmetric(vertical: 8),
                       child: Text(
@@ -750,7 +788,7 @@ class _CohortChatRoomModalState extends State<CohortChatRoomModal> {
                       ),
                     )
                   else
-                    ...msg.readBy.map((r) => ListTile(
+                    ...readBy.map((r) => ListTile(
                           dense: true,
                           contentPadding: EdgeInsets.zero,
                           leading: const Icon(Icons.done_all_rounded, color: _brightCyan, size: 18),
@@ -768,22 +806,22 @@ class _CohortChatRoomModalState extends State<CohortChatRoomModal> {
                         )),
                   const SizedBox(height: 16),
                   Text(
-                    '⏳ لم يقرأها بعد من الفوج (${msg.unreadBy.length})',
+                    '⏳ لم يقرأها بعد من الفوج (${unreadBy.length})',
                     style: const TextStyle(color: Colors.white70, fontSize: 12.5, fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 8),
-                  if (msg.unreadBy.isEmpty && msg.totalRecipients == 0)
+                  if (unreadBy.isEmpty && msg.totalRecipients == 0)
                     const Text(
                       'لا يوجد أعضاء آخرون مسجلون في هذا الفوج حالياً.',
                       style: TextStyle(color: Colors.white54, fontSize: 12),
                     )
-                  else if (msg.unreadBy.isEmpty)
+                  else if (unreadBy.isEmpty)
                     const Text(
                       '✅ جميع أعضاء الفوج قرأوا هذه الرسالة!',
                       style: TextStyle(color: Color(0xFF10B981), fontSize: 12),
                     )
                   else
-                    ...msg.unreadBy.map((u) => ListTile(
+                    ...unreadBy.map((u) => ListTile(
                           dense: true,
                           contentPadding: EdgeInsets.zero,
                           leading: const Icon(Icons.schedule_rounded, color: Colors.white38, size: 16),
@@ -794,12 +832,7 @@ class _CohortChatRoomModalState extends State<CohortChatRoomModal> {
                           ),
                         )),
                 ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
+              );
   }
 
   Widget _buildDeliveryReceiptBadge(CohortChatMessage msg, bool isMe) {
