@@ -45,7 +45,7 @@ class TeacherEarningsController extends Controller
             ->where('status', TeacherEarning::STATUS_PAID_OUT)
             ->sum('net_amount');
 
-        $totalSalesCount = $earningsQuery->count();
+        $totalSalesCount = (clone $earningsQuery)->where('net_amount', '>', 0)->distinct()->count('order_id');
 
         // 2. Recent Sales Transactions
         $transactions = TeacherEarning::where('teacher_id', $teacher->id)
@@ -92,6 +92,8 @@ class TeacherEarningsController extends Controller
                 'total_net_earned' => round($totalNetEarned, 2),
                 'available_balance' => round($availableBalance, 2),
                 'pending_payout' => round($pendingPayoutBalance, 2),
+                // Waits for the answer to a student's complaint.
+                'held_balance' => round((float) (clone $earningsQuery)->where('status', TeacherEarning::STATUS_HELD)->sum('net_amount'), 2),
                 'paid_out' => round($completedPayoutBalance, 2),
                 'total_sales_count' => $totalSalesCount,
                 'revenue_split' => 'Live: 85%/15% • Library: 90%/10%',

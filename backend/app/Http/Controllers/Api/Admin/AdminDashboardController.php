@@ -194,8 +194,9 @@ class AdminDashboardController extends Controller
      */
     public function approveReceipt(int $id, Request $request): JsonResponse
     {
+        $received = $request->validate(...ReceiptReviewService::RECEIVED_RULE)['received_amount'];
         $order = Order::findOrFail($id);
-        $result = app(ReceiptReviewService::class)->approve($order, $request->user());
+        $result = app(ReceiptReviewService::class)->approve($order, $request->user(), received: (float) $received);
 
         if ($result['status'] === 'already') {
             return response()->json([

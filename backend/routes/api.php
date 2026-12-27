@@ -86,7 +86,17 @@ Route::post('/webhooks/livekit', \App\Http\Controllers\Api\Webhooks\LiveKitWebho
 
 // Apple App Store Guideline 1.2 UGC Safety & Moderation
 Route::middleware('auth:sanctum')->prefix('compliance')->group(function () {
-    Route::post('/report', [\App\Http\Controllers\Api\ComplianceController::class, 'report'])->name('api.v1.compliance.report');
+    Route::post('/report', [\App\Http\Controllers\Api\ComplianceController::class, 'report'])->middleware('throttle:20,1,report')->name('api.v1.compliance.report');
+});
+
+// Conversations with the administration: complaints about a receipt, questions, and reports.
+Route::middleware('auth:sanctum')->prefix('support')->group(function () {
+    Route::get('/cases', [\App\Http\Controllers\Api\SupportCaseController::class, 'index'])->name('api.v1.support.cases.index');
+    Route::post('/cases', [\App\Http\Controllers\Api\SupportCaseController::class, 'store'])->middleware('throttle:10,1,support')->name('api.v1.support.cases.store');
+    Route::post('/orders/{orderId}/complaint', [\App\Http\Controllers\Api\SupportCaseController::class, 'complain'])->whereNumber('orderId')->middleware('throttle:10,1,support')->name('api.v1.support.orders.complain');
+    Route::post('/cases/{id}/withdraw', [\App\Http\Controllers\Api\SupportCaseController::class, 'withdraw'])->whereNumber('id')->name('api.v1.support.cases.withdraw');
+    Route::get('/{type}/{id}', [\App\Http\Controllers\Api\SupportCaseController::class, 'show'])->whereIn('type', ['cases', 'reports'])->whereNumber('id')->name('api.v1.support.show');
+    Route::post('/{type}/{id}/messages', [\App\Http\Controllers\Api\SupportCaseController::class, 'reply'])->whereIn('type', ['cases', 'reports'])->whereNumber('id')->middleware('throttle:20,1,support-reply')->name('api.v1.support.reply');
 });
 
 // Phase 2: Classroom Sessions & LiveKit WebRTC SFU Tokens
@@ -215,6 +225,10 @@ Route::get('/media/receipts/{orderId}', [\App\Http\Controllers\Api\ReceiptMediaC
     ->middleware('signed')
     ->whereNumber('orderId')
     ->name('api.v1.media.receipts.view');
+Route::get('/media/case-images/{messageId}', [\App\Http\Controllers\Api\ReceiptMediaController::class, 'caseImage'])
+    ->middleware('signed')
+    ->whereNumber('messageId')
+    ->name('api.v1.media.case_images.view');
 
 // Phase 5: Public Teacher Showcase, Deep Links & Course Discovery
 // Languages & Academies: tracks catalog and the approved language schools / academies.

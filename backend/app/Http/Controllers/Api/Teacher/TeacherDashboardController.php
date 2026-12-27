@@ -299,6 +299,7 @@ class TeacherDashboardController extends Controller
                         'library_platform_fees' => $libraryPlatformFees,
                         'total_platform_fees' => $totalPlatformFees,
                         'pending_earnings' => $pendingEarnings,
+                        'held_earnings' => (float) (clone $earningsQuery)->where('status', TeacherEarning::STATUS_HELD)->sum('net_amount'),
                         'library_recordings_count' => $libraryRecordingsCount,
                     ],
                     'upcoming_session' => $upcomingSessionData,

@@ -9,11 +9,15 @@ use App\Models\Course;
 use App\Models\Enrollment;
 use App\Models\Order;
 use App\Models\StudyCohort;
+use App\Models\SupportCase;
 use App\Models\TeacherEarning;
 use App\Models\User;
 use App\Services\CacheManagerService;
 use App\Services\Cohorts\SubscriptionActivator;
+use App\Services\Cohorts\SubscriptionAdjuster;
 use App\Services\Payments\PaidProduct;
+use App\Services\Payments\ReviewDelay;
+use App\Services\Support\SupportCaseService;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -27,47 +31,70 @@ class ReceiptReviewService
 {
     public const SUBSCRIPTION_DAYS = SubscriptionActivator::DAYS;
 
+    /** Rules and messages: whoever accepts a receipt says how much is written on it. */
+    public const RECEIVED_RULE = [
+        ['received_amount' => ['required', 'numeric', 'min:0', 'max:10000000']],
+        ['received_amount.*' => 'اكتب المبلغ الذي تراه في صورة الوصل. إن لم يظهر لك الحقل، اقبل الوصل من لوحة التحكم.'],
+    ];
+
     public function __construct(
         private readonly AuditLogger $audit,
         private readonly SubscriptionActivator $subscriptions,
+        private readonly ReviewDelay $delay,
     ) {}
 
     /**
      * @param  string|null  $duplicateReason  why a receipt already approved for another order is accepted again
+     * @param  SupportCase|null  $complaint  the open complaint that shows a rejection was wrong
+     * @param  float|null  $received  the amount the reviewer read on the receipt; it wins over what the student typed
      * @return array{status: 'approved'|'already', order: Order}
      */
-    public function approve(Order $order, User $actor, ?string $duplicateReason = null): array
+    public function approve(Order $order, User $actor, ?string $duplicateReason = null, ?SupportCase $complaint = null, ?float $received = null): array
     {
         $duplicateReason = trim((string) $duplicateReason);
-        $result = DB::transaction(function () use ($order, $duplicateReason) {
+        $result = DB::transaction(function () use ($order, $actor, $duplicateReason, $complaint, $received) {
             $locked = $this->lockWithDuplicates($order);
             if ($locked->status === Order::STATUS_COMPLETED) {
-                return ['already', null];
+                return ['already', null, null, 0];
             }
-            if ($locked->status !== Order::STATUS_PENDING) {
-                throw new AdminActionException('هذا الوصل رُفض أو أُرجع ماله، ولا يمكن قبوله. يرسل التلميذ وصلاً جديداً.');
+            $complaint = $complaint ? SupportCase::open()->where('order_id', $locked->id)->lockForUpdate()->find($complaint->id) : null;
+            if ($locked->status !== Order::STATUS_PENDING && ! ($complaint && $locked->status === Order::STATUS_FAILED)) {
+                throw new AdminActionException('هذا الوصل رُفض أو أُرجع ماله، ولا يمكن قبوله. يرسل التلميذ وصلاً جديداً، أو تقبله من شكواه إن اشتكى.');
+            }
+            $paid = $received ?? $locked->receivedAmount();
+            if ($missing = $locked->missingFrom($paid)) {
+                throw new AdminActionException("المبلغ ناقص: السعر {$this->plain((float) $locked->amount)} دج والمدفوع {$this->plain($paid)} دج، ينقص {$this->plain($missing)} دج. لا يُقبل الوصل حتى يكون المبلغ كاملاً.");
             }
             $used = $this->approvedDuplicateOf($locked);
             if ($used && mb_strlen($duplicateReason) < 5) {
                 throw new AdminActionException("هذا الوصل قُبل من قبل في الطلب {$used->order_number} ({$used->user?->name}). إن كانت دفعة واحدة تغطي الطلبين، اقبله من صفحة الوصولات في لوحة التحكم مع كتابة السبب.");
             }
 
+            $lostDays = $this->delay->days($locked, $complaint);
             if ($locked->package_type === Order::PRODUCT_EXTRA_SESSION) {
                 [$teacherId, $endsAt, $opened] = $this->openExtraSession($locked);
             } elseif ($locked->cohort_id) {
-                [$teacherId, $endsAt, $opened] = $this->activateCohort($locked);
+                [$teacherId, $endsAt, $opened] = $this->activateCohort($locked, $lostDays);
             } elseif ($locked->course_id) {
-                [$teacherId, $endsAt, $opened] = $this->activateCourse($locked);
+                [$teacherId, $endsAt, $opened] = $this->activateCourse($locked, $lostDays);
             } else {
                 throw new AdminActionException('الفوج المرتبط بهذا الوصل حُذف، فلا يمكن تفعيل الاشتراك. ارفض الوصل واكتب للتلميذ كيف يسترجع ماله.');
             }
 
+            $before = $locked->status;
+            if ($lostDays > 0) {
+                $opened .= " أضفنا لاشتراكك أياماً عن تأخرنا في الرد: {$lostDays}.";
+            }
             $locked->update([
                 'status' => Order::STATUS_COMPLETED,
                 'paid_at' => now(),
+                'decided_at' => now(),
+                'verified_amount' => $received ?? $locked->verified_amount,
+                'credited_days' => $lostDays,
                 'subscription_ends_at' => $endsAt,
                 'rejection_reason' => null,
             ]);
+            app(SupportCaseService::class)->closeWithApproval($locked, $actor, $lostDays);
 
             AppNotification::create([
                 'user_id' => $locked->user_id,
@@ -77,10 +104,10 @@ class ReceiptReviewService
                 'data' => ['cohort_id' => $locked->cohort_id, 'course_id' => $locked->course_id, 'order_id' => $locked->id],
             ]);
 
-            return ['approved', $teacherId];
+            return ['approved', $teacherId, $before, $lostDays];
         });
 
-        [$status, $teacherId] = $result;
+        [$status, $teacherId, $before, $lostDays] = $result;
         $fresh = $order->fresh(['user', 'cohort.teacher']);
         if ($status === 'already') {
             return ['status' => 'already', 'order' => $fresh];
@@ -95,8 +122,8 @@ class ReceiptReviewService
         $this->audit->log(
             'receipt.approved',
             $fresh,
-            ['status' => Order::STATUS_PENDING],
-            ['status' => Order::STATUS_COMPLETED, 'amount' => (float) $fresh->amount],
+            ['status' => $before],
+            ['status' => Order::STATUS_COMPLETED, 'amount' => (float) $fresh->amount, 'received' => $fresh->receivedAmount()] + ($lostDays > 0 ? ['credited_days' => $lostDays] : []),
             $duplicateReason !== '' ? $duplicateReason : null,
             'receipts.approve',
             $actor,
@@ -121,7 +148,7 @@ class ReceiptReviewService
                 throw new AdminActionException('تمت معالجة هذا الوصل مسبقاً.');
             }
 
-            $locked->update(['status' => Order::STATUS_FAILED, 'rejection_reason' => $reason]);
+            $locked->update(['status' => Order::STATUS_FAILED, 'rejection_reason' => $reason, 'decided_at' => now()]);
             if ($locked->cohort_id && $locked->package_type !== Order::PRODUCT_EXTRA_SESSION) {
                 CohortMember::where('cohort_id', $locked->cohort_id)
                     ->where('student_id', $locked->user_id)
@@ -133,7 +160,7 @@ class ReceiptReviewService
                 'user_id' => $locked->user_id,
                 'type' => 'subscription_rejected',
                 'title' => 'تم رفض وصل الدفع ❌',
-                'body' => "السبب: {$reason}. يرجى إعادة رفع وصل واضح وصحيح.",
+                'body' => "السبب: {$reason}. أرسل وصلاً صحيحاً، أو اضغط «لدي مشكلة» بجانب الدفع في اشتراكاتك إن كان الرفض خطأ.",
                 'data' => ['cohort_id' => $locked->cohort_id, 'order_id' => $locked->id],
             ]);
         });
@@ -143,6 +170,11 @@ class ReceiptReviewService
         $this->audit->log('receipt.rejected', $fresh, ['status' => Order::STATUS_PENDING], ['status' => Order::STATUS_FAILED], $reason, 'receipts.approve', $actor);
 
         return $fresh;
+    }
+
+    private function plain(float $amount): string
+    {
+        return rtrim(rtrim(number_format($amount, 2, '.', ''), '0'), '.');
     }
 
     /** What the student paid and how it is shared: frozen when the receipt was sent. */
@@ -243,11 +275,16 @@ class ReceiptReviewService
     }
 
     /** @return array{0: int|null, 1: Carbon, 2: string} teacher id, end date, what the student has now */
-    private function activateCohort(Order $order): array
+    private function activateCohort(Order $order, int $lostDays): array
     {
         $cohort = $this->lockedCohort($order);
         $pricing = $this->pricingFor($order);
         $member = $this->subscriptions->activate($cohort, $order->user_id, $pricing, (bool) ($order->payment_metadata['is_renewal'] ?? false));
+
+        if ($lostDays > 0) {
+            app(SubscriptionAdjuster::class)->extend($order, $lostDays);
+            $member->refresh();
+        }
 
         $this->credit($order, $pricing, $cohort);
         $this->announceSale($order, $pricing, $cohort, "اشتراك {$order->user?->name} في {$cohort->name} ({$order->productLabel()})");
@@ -276,12 +313,12 @@ class ReceiptReviewService
     }
 
     /** @return array{0: int|null, 1: Carbon, 2: string} */
-    private function activateCourse(Order $order): array
+    private function activateCourse(Order $order, int $lostDays): array
     {
         $current = Enrollment::where('user_id', $order->user_id)->where('course_id', $order->course_id)
             ->whereIn('status', [Enrollment::STATUS_ACTIVE, Enrollment::STATUS_COMPLETED])
             ->lockForUpdate()->first();
-        $endsAt = ($current?->ends_at?->isFuture() ? $current->ends_at : now())->copy()->addDays(self::SUBSCRIPTION_DAYS);
+        $endsAt = ($current?->ends_at?->isFuture() ? $current->ends_at : now())->copy()->addDays(self::SUBSCRIPTION_DAYS + $lostDays);
 
         Enrollment::updateOrCreate(
             ['user_id' => $order->user_id, 'course_id' => $order->course_id],

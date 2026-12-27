@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\CaseMessage;
 use App\Models\GuardianNote;
 use App\Models\Order;
 use App\Models\ParentStudent;
@@ -29,6 +30,7 @@ class AccountDeletionService
         $receiptFiles = Order::where('user_id', $user->id)
             ->whereNotNull('receipt_image_path')
             ->pluck('receipt_image_path')
+            ->merge(CaseMessage::imagesOf($user))
             ->map(fn ($path) => ltrim((string) $path, '/'))
             ->filter(fn ($path) => str_starts_with($path, 'receipts/') && ! str_contains($path, '..'))
             ->values()
