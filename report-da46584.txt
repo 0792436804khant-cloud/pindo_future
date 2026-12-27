@@ -1,0 +1,146 @@
+
+===== Server =====
+HTTP/1.1 200 OK
+Server: nginx
+cpus=2 of Intel(R) Xeon(R) 6975P-C
+Seeding @loadtest.local dataset: 60 teachers, 200 cohorts, 6000 students, 1500 parents, 3 months history...
+✅ Synthetic load-test dataset ready! Manifest: storage/app/private/loadtest_manifest.json
+
+===== 1. One request at a time (ms, queries are warm) =====
+student dashboard                first     62  then     21 ms     19.1 KB  status 200
+notifications                    first     32  then     19 ms      0.1 KB  status 200
+my chats                         first     30  then     26 ms      1.9 KB  status 200
+chat of a 320-student cohort     first     46  then     30 ms     81.1 KB  status 200
+library                          first     27  then     25 ms      0.6 KB  status 200
+my payments                      first     24  then     19 ms      0.0 KB  status 200
+search y                         first     54  then     26 ms      1.1 KB  status 200
+cohort explorer                  first     29  then     24 ms      8.7 KB  status 200
+class entry                      first     44  then     27 ms      1.7 KB  status 200
+teacher dashboard                first    187  then     18 ms      8.4 KB  status 200
+teacher cohort list              first     25  then     24 ms      6.4 KB  status 200
+teacher cohort page              first     50  then     51 ms    263.1 KB  status 200
+teacher recordings               first     28  then     25 ms     12.4 KB  status 200
+teacher public page              first     19  then     16 ms      0.1 KB  status 404
+parent academics                 first     26  then     22 ms      0.1 KB  status 200
+exam bank                        first     23  then     20 ms      5.5 KB  status 200
+
+===== 2. Is the site alive while 16 slow phones download a video? =====
+before: answered 10, no answer in 5 s: 0, median 7 ms, slowest 14 ms
+during 16 downloads: answered 30, no answer in 5 s: 0, median 7 ms, slowest 8 ms
+transfers still running at the end: 16 of 16
+after: answered 10, no answer in 5 s: 0, median 7 ms, slowest 8 ms
+
+===== 3. Is the site alive while 16 slow phones upload? =====
+during 16 uploads: answered 30, no answer in 5 s: 0, median 7 ms, slowest 8 ms
+transfers still running at the end: 16 of 16
+
+===== 4. The same request sent 12 times at once =====
+ok   one entry request pressed 12 times: answers {202: 12}; requests = 1 (expected 1)
+ok   last seat of a cohort, 13 requests accepted at once: answers {422: 12, 200: 1}; members = 1 (expected 1)
+ok   one receipt pressed 12 times: answers {422: 9, 201: 1, 429: 2}; orders = 1 (expected 1)
+      receipt files kept on the disk: 1
+ok   one withdrawal pressed 12 times: answers {422: 11, 201: 1}; paid out over balance = 1 (expected 1)
+ok   one registration pressed 12 times: answers {409: 8, 422: 3, 201: 1}; accounts = 1 (expected 1)
+ok   one phone registered 12 times: answers {201: 12}; devices = 1 (expected 1)
+ok   one exam started 12 times: answers {200: 11, 201: 1}; open simulations = 1 (expected 1)
+ok   one message read 12 times: answers {200: 12}; read marks = 1 (expected 1)
+ok   12 people react at once: answers {200: 12}; reactions kept = 12 (expected 12)
+ok   one class entry sent 12 times: answers {200: 12}; attendance rows = 1 (expected 1)
+ok   one finished upload sent 12 times: answers {201: 12}; recordings = 1 (expected 1)
+      announcing a 10,000 GB video: status 422
+
+===== 5. 300 people using the app together =====
+  █ TOTAL RESULTS 
+    checks_total.......: 879     35.095888/s
+    checks_succeeded...: 100.00% 879 out of 879
+    checks_failed......: 0.00%   0 out of 879
+    ✓ answered 200
+    CUSTOM
+    ms_chat........................: med=45.98ms p(95)=58.38ms max=78.01ms
+    ms_class_entry.................: med=36.33ms p(95)=40.7ms  max=58.66ms
+    ms_dashboard...................: med=46.03ms p(95)=51.25ms max=74.1ms 
+    ms_notifications...............: med=21.85ms p(95)=32.1ms  max=50.12ms
+    HTTP
+    http_req_duration..............: med=29.51ms p(95)=55.36ms max=78.01ms
+      { expected_response:true }...: med=29.51ms p(95)=55.36ms max=78.01ms
+    http_req_failed................: 0.00%  0 out of 879
+    http_reqs......................: 879    35.095888/s
+    EXECUTION
+    iteration_duration.............: med=29.88ms p(95)=56.35ms max=78.84ms
+    iterations.....................: 879    35.095888/s
+    vus............................: 0      min=0        max=0  
+    vus_max........................: 600    min=600      max=600
+    NETWORK
+    data_received..................: 15 MB  611 kB/s
+    data_sent......................: 187 kB 7.5 kB/s
+pindo cpu=0.18% mem=199.3MiB / 4GiB
+redis cpu=0.51% mem=5.543MiB / 15.33GiB
+pg cpu=0.05% mem=68.91MiB / 15.33GiB
+buildx_buildkit_builder-d08071af-ff7d-4eff-9661-ffe5bacd0e930 cpu=0.02% mem=101.9MiB / 15.33GiB
+
+===== 5. 1000 people using the app together =====
+  █ TOTAL RESULTS 
+    checks_total.......: 2884    97.543948/s
+    checks_succeeded...: 100.00% 2884 out of 2884
+    checks_failed......: 0.00%   0 out of 2884
+    ✓ answered 200
+    CUSTOM
+    ms_chat........................: med=3.12s p(95)=4.45s max=4.7s 
+    ms_class_entry.................: med=3.19s p(95)=4.56s max=4.7s 
+    ms_dashboard...................: med=3.16s p(95)=4.5s  max=4.85s
+    ms_notifications...............: med=3.08s p(95)=4.46s max=4.67s
+    HTTP
+    http_req_duration..............: med=3.12s p(95)=4.49s max=4.85s
+      { expected_response:true }...: med=3.12s p(95)=4.49s max=4.85s
+    http_req_failed................: 0.00%  0 out of 2884
+    http_reqs......................: 2884   97.543948/s
+    EXECUTION
+    dropped_iterations.............: 36     1.217608/s
+    iteration_duration.............: med=3.12s p(95)=4.49s max=4.85s
+    iterations.....................: 2884   97.543948/s
+    vus............................: 92     min=30        max=448
+    vus_max........................: 636    min=600       max=636
+    NETWORK
+    data_received..................: 22 MB  727 kB/s
+    data_sent......................: 624 kB 21 kB/s
+pindo cpu=0.70% mem=237.2MiB / 4GiB
+redis cpu=0.41% mem=7.211MiB / 15.33GiB
+pg cpu=0.02% mem=75.58MiB / 15.33GiB
+buildx_buildkit_builder-d08071af-ff7d-4eff-9661-ffe5bacd0e930 cpu=0.00% mem=85.07MiB / 15.33GiB
+
+===== 5. 2500 people using the app together =====
+  █ TOTAL RESULTS 
+    checks_total.......: 6721   192.039962/s
+    checks_succeeded...: 22.52% 1514 out of 6721
+    checks_failed......: 77.47% 5207 out of 6721
+    ✗ answered 200
+      ↳  22% — ✓ 1514 / ✗ 5207
+    CUSTOM
+    ms_chat........................: med=850.12ms p(95)=10s   max=10s  
+    ms_class_entry.................: med=10.44ms  p(95)=10s   max=10s  
+    ms_dashboard...................: med=292.56ms p(95)=10s   max=10s  
+    ms_notifications...............: med=1.04s    p(95)=10s   max=10s  
+    HTTP
+    http_req_duration..............: med=264.49ms p(95)=10s   max=10s  
+      { expected_response:true }...: med=5.55s    p(95)=9.55s max=9.99s
+    http_req_failed................: 77.47% 5207 out of 6721
+    http_reqs......................: 6721   192.039962/s
+    EXECUTION
+    dropped_iterations.............: 574    16.400973/s
+    iteration_duration.............: med=264.78ms p(95)=10s   max=10s  
+    iterations.....................: 6721   192.039962/s
+    vus............................: 25     min=25           max=1053
+    vus_max........................: 1163   min=600          max=1163
+    NETWORK
+    data_received..................: 28 MB  788 kB/s
+    data_sent......................: 1.4 MB 41 kB/s
+pindo cpu=0.82% mem=241.4MiB / 4GiB
+redis cpu=0.46% mem=7.512MiB / 15.33GiB
+pg cpu=0.72% mem=79.9MiB / 15.33GiB
+buildx_buildkit_builder-d08071af-ff7d-4eff-9661-ffe5bacd0e930 cpu=0.01% mem=85.07MiB / 15.33GiB
+
+===== 6. Errors written by the server =====
+      8 DETAIL:  Key (email)=(race699b326f@loadtest.local) already exists. (Connection: pgsql, Host: pg, Port: 5432, Database: pindo, SQL: insert into "users" ("name", "email", "phone", "password", "role", "teacher_id", "teaching_levels", "teaching_years", "teaching_s
+      8  staging.ERROR: SQLSTATE[23505]: Unique violation: 7 ERROR:  duplicate key value violates unique constraint "users_email_unique"
+      8  [object] (PDOException(code: 23505): SQLSTATE[23505]: Unique violation: 7 ERROR:  duplicate key value violates unique constraint \"users_email_unique\"
+      2  WARNING: [pool www] server reached pm.max_children setting (24), consider raising it
