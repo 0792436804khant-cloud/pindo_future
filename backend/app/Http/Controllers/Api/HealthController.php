@@ -22,7 +22,9 @@ class HealthController extends Controller
             DB::connection()->getPdo();
             $dbConnected = true;
         } catch (Throwable $e) {
-            $dbError = $e->getMessage();
+            // The details (host, user) are for the log, not for visitors.
+            report($e);
+            $dbError = 'unavailable';
         }
 
         return response()->json([

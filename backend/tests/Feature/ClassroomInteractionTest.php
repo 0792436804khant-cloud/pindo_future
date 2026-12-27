@@ -109,6 +109,8 @@ class ClassroomInteractionTest extends TestCase
         $joinResponse->assertStatus(200)
             ->assertJsonPath('status', 'success')
             ->assertJsonPath('active_attendees', 1);
+        // Sent again by the phone: still one class attended.
+        $this->postJson("/api/v1/sessions/{$this->session->session_id}/attendance/join")->assertOk()->assertJsonPath('active_attendees', 1);
 
         $this->assertDatabaseHas('classroom_attendances', [
             'session_id' => $this->session->session_id,
