@@ -60,60 +60,89 @@ php artisan view:clear
 php artisan view:cache
 php artisan filament:optimize || log "WARNING: filament:optimize failed (non-fatal)"
 
+# The web processes and the workers run as www-data, not root. Files written by older versions (or by
+# an upload over ssh) belong to root: hand them over once. Quick when there is nothing to change.
+WEB_USER=www-data
+find "$STORAGE_PUBLIC" storage bootstrap/cache ! -user "$WEB_USER" -exec chown -h "$WEB_USER:$WEB_USER" {} + \
+    || log "WARNING: some files could not be handed to $WEB_USER"
+artisan() { su-exec "$WEB_USER" php artisan "$@"; }
+
 # Background workers (restart automatically if they exit).
 # 1) Urgent: live-class alerts, push notifications, attendance. Never stuck behind a long video job.
 (while true; do
-    php artisan queue:work --queue=high-priority,attendance --tries=3 --backoff=5 --sleep=1 --max-time=3600 || true
+    artisan queue:work --queue=high-priority,attendance --tries=3 --backoff=5 --sleep=1 --max-time=3600 || true
     sleep 3
 done) &
 
 # 2) Everything else, urgent queues first when idle.
 (while true; do
-    php artisan queue:work --queue=high-priority,attendance,default,media-processing --tries=3 --backoff=5 --sleep=3 --max-time=3600 || true
+    artisan queue:work --queue=high-priority,attendance,default,media-processing --tries=3 --backoff=5 --sleep=3 --max-time=3600 || true
     sleep 3
 done) &
 
 (while true; do
     sleep 60
-    php artisan pindo:send-session-reminders >/dev/null 2>&1 || true
+    artisan pindo:send-session-reminders >/dev/null 2>&1 || true
 done) &
 
 (while true; do
     sleep 60
-    php artisan pindo:scan-live-alerts >/dev/null 2>&1 || true
-    php artisan pindo:alert-late-receipts >/dev/null 2>&1 || true
+    artisan pindo:scan-live-alerts >/dev/null 2>&1 || true
+    artisan pindo:alert-late-receipts >/dev/null 2>&1 || true
 done) &
 
 (while true; do
+    # Abandoned video uploads, and the warning before the storage volume is full.
+    artisan pindo:tend-uploads >/dev/null || true
     sleep 3600
-    php artisan pindo:expire-subscriptions >/dev/null 2>&1 || true
+    artisan pindo:expire-subscriptions >/dev/null 2>&1 || true
 done) &
 
 # Daily database backup on the storage volume (last 7 kept, downloadable from the control center).
 # Checked every hour so a restart never skips or repeats a day.
 (while true; do
     sleep 600
-    php artisan pindo:backup-database --if-due || true
+    artisan pindo:backup-database --if-due || true
     # Recording retention set in the control center (teachers are warned 7 days before; 0 = keep forever).
-    php artisan pindo:expire-old-recordings || true
+    artisan pindo:expire-old-recordings || true
     # Live class measurements are kept 30 days.
-    php artisan live:prune-quality-samples >/dev/null || true
+    artisan live:prune-quality-samples >/dev/null || true
     # Sign-in tokens past their 180 days are refused already; remove their rows.
-    php artisan sanctum:prune-expired --hours=24 >/dev/null || true
+    artisan sanctum:prune-expired --hours=24 >/dev/null || true
     sleep 3000
 done) &
 
 # Filament formats numbers with intl; without it every table page answers 500.
 php -m | grep -qi '^intl$' || log "WARNING: the intl PHP extension is missing"
 
-# The built-in server is single-threaded unless PHP_CLI_SERVER_WORKERS > 1.
-# Without workers, one long video stream or upload would block every other request.
-export PHP_CLI_SERVER_WORKERS="${PHP_CLI_SERVER_WORKERS:-8}"
+# Web server: nginx in front of php-fpm. PHP's own server had 8 places, and one slow video or upload
+# kept a place for its whole duration.
+mkdir -p /run /tmp/nginx
+chown "$WEB_USER:$WEB_USER" /tmp/nginx
+sed -e "s|__FPM_MAX__|${FPM_MAX_CHILDREN:-24}|" docker/web/php-fpm.conf > /run/php-fpm.conf
+sed -e "s|__PORT__|${PORT:-8080}|" -e "s|__UPLOADS__|${STORAGE_PUBLIC%/}|" docker/web/nginx.conf > /run/nginx.conf
 
-# Run PHP's built-in server directly instead of `php artisan serve`: with workers, artisan serve
-# parses every stderr line for a date and crashes on multi-line output (an exception stack
-# trace), taking the whole site down. server.php is the hardened router artisan serve used.
-log "Serving on port ${PORT:-8080} with ${PHP_CLI_SERVER_WORKERS} workers"
-cd /var/www/public
-exec php -d upload_max_filesize=512M -d post_max_size=512M -d memory_limit=512M -d max_execution_time=300 \
-    -S "0.0.0.0:${PORT:-8080}" /var/www/server.php
+php-fpm --nodaemonize --fpm-config /run/php-fpm.conf &
+FPM=$!
+nginx -t -c /run/nginx.conf
+nginx -c /run/nginx.conf &
+NGINX=$!
+
+# On a new deploy: stop taking visitors, then let running requests finish.
+stop() {
+    log "Stopping"
+    kill -QUIT "$NGINX" 2>/dev/null || true
+    kill -QUIT "$FPM" 2>/dev/null || true
+    wait "$NGINX" "$FPM" 2>/dev/null || true
+    exit 0
+}
+trap stop TERM INT
+
+log "Serving on port ${PORT:-8080} with up to ${FPM_MAX_CHILDREN:-24} PHP processes"
+# If either one dies the container stops, and the host starts it again.
+while kill -0 "$FPM" 2>/dev/null && kill -0 "$NGINX" 2>/dev/null; do
+    sleep 2 &
+    wait $! || true
+done
+log "FATAL: the web server stopped"
+exit 1

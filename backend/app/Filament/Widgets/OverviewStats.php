@@ -11,6 +11,7 @@ use App\Models\Order;
 use App\Models\TeacherEarning;
 use App\Models\TeacherPayout;
 use App\Models\User;
+use App\Services\Library\StorageSpace;
 use App\Services\Payments\ReceiptQueue;
 use Filament\Support\Icons\Heroicon;
 use Filament\Widgets\StatsOverviewWidget;
@@ -83,6 +84,13 @@ class OverviewStats extends StatsOverviewWidget
                 ->color('success')
                 ->icon(Heroicon::OutlinedPresentationChartLine)
                 ->chart($this->dailyRevenue());
+        }
+        if ($can('settings.manage') && ($used = app(StorageSpace::class)->usedPercent()) !== null) {
+            $freeGb = app(StorageSpace::class)->freeBytes() / 1073741824;
+            $stats[] = Stat::make('مساحة التخزين', "{$used}%")
+                ->description('الباقي ' . number_format($freeGb, 1) . ' غيغابايت')
+                ->color($used >= config('uploads.warn_percent') ? 'danger' : 'gray')
+                ->icon(Heroicon::OutlinedServerStack);
         }
         if ($can('students.view')) {
             $stats[] = Stat::make('التلاميذ', User::where('role', 'student')->count())
