@@ -148,7 +148,9 @@ class _InstitutionCohortDetailScreenState extends State<InstitutionCohortDetailS
                 if ((s['phone'] ?? s['email']) != null)
                   Text([s['phone'], s['email']].whereType<String>().join(' • '), style: InstitutionUi.muted),
                 Text(
-                  'الحصص: ${s['sessions_attended'] ?? 0}/${s['sessions_quota'] ?? 0} • '
+                  s['unlimited_sessions'] == true
+                      ? 'عضو مجاني • حضر ${s['sessions_attended'] ?? 0} من الحصص'
+                      : 'الحصص: ${s['sessions_attended'] ?? 0}/${s['sessions_quota'] ?? 0} • '
                   'دفع ${_num(s['price_paid_dzd']).toStringAsFixed(0)} دج • '
                   'حتى ${_date(s['ends_at'])}',
                   style: InstitutionUi.muted,

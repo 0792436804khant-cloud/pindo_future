@@ -941,7 +941,10 @@ class _StudentHomeTabState extends State<StudentHomeTab> {
   Widget _buildSubscriptionsSummary() {
     // What the student's cohorts really open: a live-only student has no library, and the reverse.
     final cohorts = widget.dashboardData.enrolledCohorts;
-    final sessions = cohorts.where((c) => c.liveAccess).fold(0, (sum, c) => sum + c.remainingSessions);
+    // Free cohorts are not counted down: only what was paid for has a balance.
+    final counted = cohorts.where((c) => c.liveAccess && !c.unlimitedSessions);
+    final onlyFree = counted.isEmpty && cohorts.any((c) => c.unlimitedSessions);
+    final sessions = counted.fold(0, (sum, c) => sum + c.remainingSessions);
     final hasLive = cohorts.any((c) => c.liveAccess);
     final hasLibrary = cohorts.any((c) => c.libraryAccess);
     return Column(
@@ -1004,7 +1007,7 @@ class _StudentHomeTabState extends State<StudentHomeTab> {
                     ),
                     const SizedBox(height: 10),
                     Text(
-                      '$sessions ${sessions > 10 ? 'حصة' : 'حصص'}',
+                      onlyFree ? 'دون حد' : '$sessions ${sessions > 10 ? 'حصة' : 'حصص'}',
                       key: const Key('home_remaining_sessions'),
                       style: const TextStyle(
                         color: Colors.white,
@@ -1014,7 +1017,7 @@ class _StudentHomeTabState extends State<StudentHomeTab> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      hasLive ? 'متبقية في أفواجك' : 'لا اشتراك في الحصص المباشرة',
+                      onlyFree ? 'أفواجك مجانية' : hasLive ? 'متبقية في أفواجك' : 'لا اشتراك في الحصص المباشرة',
                       style: TextStyle(
                           color: hasLive ? const Color(0xFF10B981) : Colors.white54, fontSize: 11, fontWeight: FontWeight.w600),
                     ),

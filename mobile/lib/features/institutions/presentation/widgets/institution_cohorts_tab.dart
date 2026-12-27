@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../../../cohorts/data/free_cohort_api.dart';
 import '../../../cohorts/domain/entities/cohort_offers.dart';
+import '../../../cohorts/presentation/widgets/free/free_review_box.dart';
 import '../../../cohorts/presentation/widgets/cohort_offers_editor.dart';
 import '../../../classroom/presentation/widgets/speaking_report_dialog.dart';
 import '../../data/institution_remote_datasource.dart';
@@ -146,8 +148,15 @@ class _InstitutionCohortsTabState extends State<InstitutionCohortsTab> {
             const SizedBox(height: 4),
             Text(c.levelSummary.isEmpty ? c.subject : '${c.subject} • ${c.levelSummary}', style: InstitutionUi.muted),
             Text(
-              'الأستاذ: ${c.teacherName ?? '-'} • التلاميذ: ${c.enrolledCount}/${c.maxStudents} • ${c.offers.priceLabel} شهرياً',
+              'الأستاذ: ${c.teacherName ?? '-'} • التلاميذ: ${c.enrolledCount}/${c.maxStudents} • ${c.offers.isFree ? 'مجاني' : '${c.offers.priceLabel} شهرياً'}',
               style: InstitutionUi.muted,
+            ),
+            FreeReviewBox(
+              cohortId: c.id,
+              review: c.freeReview,
+              waitingRequests: c.waitingRequests,
+              api: FreeCohortApi(apiClient: widget.api.apiClient, tokenProvider: widget.api.tokenProvider),
+              onChanged: _load,
             ),
             const SizedBox(height: 8),
             Wrap(spacing: 8, runSpacing: 6, children: [
@@ -292,7 +301,10 @@ class _InstitutionCohortFormState extends State<InstitutionCohortForm> {
       } else {
         await widget.api.updateCohort(widget.cohort!.id, body);
       }
-      messenger.showSnackBar(SnackBar(content: Text(widget.cohort == null ? 'تم إنشاء الفوج وإسناده للأستاذ.' : 'تم حفظ الفوج.')));
+      messenger.showSnackBar(SnackBar(
+          content: Text(_offers.someFree
+              ? 'تم الحفظ. العرض المجاني يُفتح للتلاميذ بموافقة الإدارة.'
+              : (widget.cohort == null ? 'تم إنشاء الفوج وإسناده للأستاذ.' : 'تم حفظ الفوج.'))));
       navigator.pop(true);
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(institutionErrorMessage(e)), backgroundColor: Colors.redAccent));

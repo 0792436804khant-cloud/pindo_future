@@ -54,9 +54,10 @@ class _EditCohortOffersModalState extends State<EditCohortOffersModal> {
       await widget.onSave(widget.cohort.id, {..._offers.toPayload(), ..._offers.extraPayload()});
       if (!mounted) return;
       Navigator.of(context).pop();
-      messenger.showSnackBar(const SnackBar(
-        content: Text('تم حفظ العروض والأسعار.', textDirection: TextDirection.rtl),
-        backgroundColor: Color(0xFF10B981),
+      messenger.showSnackBar(SnackBar(
+        content: Text(_offers.someFree ? 'تم الحفظ. العرض المجاني يُفتح للتلاميذ بموافقة الإدارة.' : 'تم حفظ العروض والأسعار.',
+            textDirection: TextDirection.rtl),
+        backgroundColor: const Color(0xFF10B981),
       ));
     } catch (e) {
       if (!mounted) return;

@@ -172,7 +172,8 @@ class NotificationCenterSheet extends StatelessWidget {
               final handler = center.openHandler;
               if (handler != null &&
                   ((item.channel == 'live' && item.data['session_id'] != null) ||
-                      (item.type == 'support_case' && item.data['case_id'] != null))) {
+                      (item.type == 'support_case' && item.data['case_id'] != null) ||
+                      item.type == 'cohort_join_requested')) {
                 Navigator.of(context).pop();
                 handler({...item.data, 'type': item.type, 'channel': item.channel, 'notification_id': item.id});
               }
@@ -293,6 +294,7 @@ class NotificationTile extends StatelessWidget {
     if (n.type.contains('payment') || n.type.contains('billing') || n.type.contains('subscription')) {
       return Icons.receipt_long_rounded;
     }
+    if (n.type.startsWith('cohort_join') || n.type.startsWith('cohort_free')) return Icons.volunteer_activism_rounded;
     if (n.type.startsWith('support_case')) return Icons.support_agent_rounded;
     if (n.type.contains('library') || n.type.contains('book')) return Icons.menu_book_rounded;
     return Icons.notifications_rounded;

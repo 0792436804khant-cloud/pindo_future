@@ -49,6 +49,12 @@ class StudentEnrolledCohortItem {
   final String packageType;
   final String? endsAt;
   final CohortRenewalOffer? renewal;
+
+  /// Nothing is paid here: entered by a request, with nothing to renew.
+  final bool isFree;
+
+  /// Classes are not counted down.
+  final bool unlimitedSessions;
   final StudentNextSession? nextSession;
   final List<StudentNextSession> upcomingSessions;
 
@@ -66,6 +72,8 @@ class StudentEnrolledCohortItem {
     this.packageType = 'full_bundle',
     this.endsAt,
     this.renewal,
+    this.isFree = false,
+    this.unlimitedSessions = false,
     this.nextSession,
     this.upcomingSessions = const [],
   });
@@ -121,6 +129,8 @@ class StudentEnrolledCohortItem {
       renewal: json['renewal'] is Map<String, dynamic>
           ? CohortRenewalOffer.fromJson(json['renewal'] as Map<String, dynamic>)
           : null,
+      isFree: json['is_free'] == true,
+      unlimitedSessions: json['unlimited_sessions'] == true,
       nextSession: validNext,
       upcomingSessions: effectiveUpcoming,
     );

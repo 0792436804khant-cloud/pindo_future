@@ -2,6 +2,7 @@
 library;
 
 import '../../cohorts/domain/entities/cohort_offers.dart';
+import '../../cohorts/domain/entities/free_cohort.dart';
 
 int _int(Object? v) => v is num ? v.toInt() : int.tryParse(v?.toString() ?? '') ?? 0;
 int? _intOrNull(Object? v) => v is num ? v.toInt() : int.tryParse(v?.toString() ?? '');
@@ -257,6 +258,12 @@ class InstitutionCohortEntry {
   final int? teacherId;
   final String? teacherName;
 
+  /// The agreement with the administration when the cohort offers something free.
+  final FreeReview? freeReview;
+
+  /// Students who ask to enter and wait for an answer.
+  final int waitingRequests;
+
   const InstitutionCohortEntry({
     required this.id,
     required this.name,
@@ -278,6 +285,8 @@ class InstitutionCohortEntry {
     this.isActive = true,
     this.teacherId,
     this.teacherName,
+    this.freeReview,
+    this.waitingRequests = 0,
   });
 
   /// "الإنجليزية • B1" or "البرمجة • مبتدئ".
@@ -311,6 +320,8 @@ class InstitutionCohortEntry {
       extraSessionPrice: _double(json['extra_session_price_dzd']).round(),
       includedSessions: _int(json['included_sessions_count']),
       description: _str(json['description']),
+      freeReview: FreeReview.fromJson(json['free_review']),
+      waitingRequests: _int(json['waiting_requests']),
       isActive: json['is_active'] != false,
       teacherId: teacher.isEmpty ? null : _int(teacher['id']),
       teacherName: _str(teacher['name']),

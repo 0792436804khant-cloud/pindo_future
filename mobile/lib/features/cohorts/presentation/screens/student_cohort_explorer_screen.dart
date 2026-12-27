@@ -10,6 +10,9 @@ import '../../../library/presentation/controllers/library_controller.dart';
 import '../../../library/presentation/screens/cohort_library_screen.dart';
 import '../../../teachers/presentation/widgets/teacher_verification_badge.dart';
 import '../../../student/presentation/widgets/modals/subscription_package_modal.dart';
+import '../../data/free_cohort_api.dart';
+import '../widgets/free/free_join_sheet.dart';
+import '../widgets/free/my_join_requests_card.dart';
 import '../../domain/entities/cohort_offers.dart';
 import '../../domain/entities/study_cohort_entity.dart';
 import '../controllers/cohort_controller.dart';
@@ -47,8 +50,31 @@ class _StudentCohortExplorerScreenState extends State<StudentCohortExplorerScree
     });
   }
 
+  late final FreeCohortApi _free = FreeCohortApi(tokenProvider: () async => widget.student.token);
+
+  /// Free cohorts this student already asked to enter.
+  Set<int> _waiting = const {};
+  int _requestsVersion = 0;
+
+  bool _isWaiting(int cohortId) => _waiting.contains(cohortId);
+
+  Future<void> _loadRequests() async {
+    if (widget.student.token == null) return;
+    try {
+      final mine = await _free.mine();
+      if (!mounted) return;
+      setState(() {
+        _waiting = {for (final r in mine) if (r.isWaiting) r.cohortId};
+        _requestsVersion++;
+      });
+    } catch (_) {
+      // The button then says «طلب الدخول», and the sheet shows the request that waits.
+    }
+  }
+
   void _loadData() {
     _searchCohorts();
+    _loadRequests();
 
     if (widget.student.token != null) {
       widget.cohortController.loadStudentCohorts(widget.student.token!);
@@ -360,11 +386,13 @@ class _StudentCohortExplorerScreenState extends State<StudentCohortExplorerScree
                       _ => const Color(0xFFF59E0B),
                     },
                   ),
-              if (cohort.offers.live != null || cohort.offers.bundle != null) _buildSmallBadge(
-                'الدورة: من 1 إلى ${cohort.includedSessionsCount} حصص',
-                const Color(0xFF38BDF8),
-              ),
-              if (cohort.extraSessionsCount > 0)
+              if (cohort.isFree) _buildSmallBadge('الدخول بطلب', const Color(0xFF38BDF8)),
+              if (!cohort.isFree && (cohort.offers.live != null || cohort.offers.bundle != null))
+                _buildSmallBadge(
+                  'الدورة: من 1 إلى ${cohort.includedSessionsCount} حصص',
+                  const Color(0xFF38BDF8),
+                ),
+              if (!cohort.isFree && cohort.extraSessionsCount > 0)
                 _buildSmallBadge(
                   cohort.extraSessionsIsPaid
                       ? '+${cohort.extraSessionsCount} إضافية (${cohort.extraSessionPriceDzd.toStringAsFixed(0)} دج)'
@@ -412,32 +440,22 @@ class _StudentCohortExplorerScreenState extends State<StudentCohortExplorerScree
                     ),
                     icon: const Icon(Icons.group_add, size: 17),
                     label: Text(
-                      !cohort.isFree
-                          ? 'اشتراك الآن'
-                          : 'انضمام مجاني',
+                      !cohort.isFree ? 'اشتراك الآن' : (_isWaiting(cohort.id) ? 'طلبك ينتظر الرد' : 'طلب الدخول'),
                       style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
                     ),
-                    onPressed: cohort.isFull
+                    onPressed: cohort.isFull && !_isWaiting(cohort.id)
                         ? null
                         : () async {
-                            final isPaid = !cohort.isFree;
-                            if (!isPaid) {
-                              if (widget.student.token != null) {
-                                final success = await widget.cohortController.joinCohort(
-                                  widget.student.token!,
-                                  cohort.id,
-                                  packageType: cohort.offers.choices.last,
-                                );
-                                if (success && context.mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                      content: Text('تم الانضمام إلى الفوج بنجاح! مرحباً بك 🎉'),
-                                      backgroundColor: Color(0xFF10B981),
-                                    ),
-                                  );
-                                  _tabController.animateTo(1);
-                                }
-                              }
+                            if (cohort.isFree) {
+                              await FreeJoinSheet.show(
+                                context,
+                                api: _free,
+                                cohortId: cohort.id,
+                                cohortName: cohort.name,
+                                ownerName: cohort.teacherName ?? 'الأستاذ',
+                                packages: FreeJoinSheet.packagesOf(cohort.offers),
+                              );
+                              await _loadRequests();
                               return;
                             }
 
@@ -480,11 +498,12 @@ class _StudentCohortExplorerScreenState extends State<StudentCohortExplorerScree
 
         if (controller.studentCohorts.isEmpty) {
           return Center(
-            child: Padding(
+            child: SingleChildScrollView(
               padding: const EdgeInsets.all(32),
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
+                  MyJoinRequestsCard(api: _free, refreshKey: _requestsVersion),
                   Icon(Icons.school_outlined, size: 64, color: Colors.white.withValues(alpha: 0.3)),
                   const SizedBox(height: 16),
                   const Text(
@@ -513,9 +532,10 @@ class _StudentCohortExplorerScreenState extends State<StudentCohortExplorerScree
 
         return ListView.builder(
           padding: const EdgeInsets.all(16),
-          itemCount: controller.studentCohorts.length,
+          itemCount: controller.studentCohorts.length + 1,
           itemBuilder: (context, index) {
-            final cohort = controller.studentCohorts[index];
+            if (index == 0) return MyJoinRequestsCard(api: _free, refreshKey: _requestsVersion);
+            final cohort = controller.studentCohorts[index - 1];
 
             return Container(
               margin: const EdgeInsets.only(bottom: 14),
@@ -747,10 +767,12 @@ class _StudentCohortExplorerScreenState extends State<StudentCohortExplorerScree
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '📅 الحصص المشمولة: من الحصة 1 إلى الحصة ${cohort.includedSessionsCount}',
+                        cohort.isFree
+                            ? '🎁 فوج مجاني: الدخول بطلب يقبله صاحب الفوج، دون أي دفع'
+                            : '📅 الحصص المشمولة: من الحصة 1 إلى الحصة ${cohort.includedSessionsCount}',
                         style: const TextStyle(color: Color(0xFF38BDF8), fontSize: 12.5, fontWeight: FontWeight.bold),
                       ),
-                      if (cohort.extraSessionsCount > 0) ...[
+                      if (!cohort.isFree && cohort.extraSessionsCount > 0) ...[
                         const SizedBox(height: 4),
                         Text(
                           cohort.extraSessionsIsPaid
@@ -800,15 +822,15 @@ class _StudentCohortExplorerScreenState extends State<StudentCohortExplorerScree
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(color: const Color(0xFFF59E0B).withValues(alpha: 0.4)),
                   ),
-                  child: const Row(
+                  child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(Icons.lock_outline, color: Color(0xFFFBBF24), size: 18),
-                      SizedBox(width: 8),
+                      const Icon(Icons.lock_outline, color: Color(0xFFFBBF24), size: 18),
+                      const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'ملاحظة الخصوصية: لا يمكنك الاطلاع على دردشة التلاميذ أو الدخول إلى البث المباشر أو رؤية قائمة المنخرطين إلا بعد إتمام الاشتراك وتأكيده.',
-                          style: TextStyle(color: Color(0xFFFDE68A), fontSize: 11.5, height: 1.4),
+                          'ملاحظة الخصوصية: لا يمكنك الاطلاع على دردشة التلاميذ أو الدخول إلى البث المباشر أو رؤية قائمة المنخرطين إلا بعد ${cohort.isFree ? 'قبول طلبك' : 'إتمام الاشتراك وتأكيده'}.',
+                          style: const TextStyle(color: Color(0xFFFDE68A), fontSize: 11.5, height: 1.4),
                         ),
                       ),
                     ],

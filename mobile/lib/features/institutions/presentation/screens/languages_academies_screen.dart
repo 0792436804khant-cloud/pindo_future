@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../auth/data/datasources/auth_local_datasource.dart';
 import '../../../auth/domain/entities/user.dart';
+import '../../../cohorts/data/free_cohort_api.dart';
+import '../../../cohorts/presentation/widgets/free/free_join_sheet.dart';
 import '../../../search/presentation/open_search.dart';
 import '../../../student/presentation/widgets/modals/subscription_package_modal.dart';
 import '../../data/institution_remote_datasource.dart';
@@ -63,7 +65,22 @@ class _LanguagesAcademiesScreenState extends State<LanguagesAcademiesScreen> {
 
   String get _institutionType => _track == 'languages' ? 'language_school' : 'academy';
 
+  late final FreeCohortApi _free = FreeCohortApi(apiClient: _api.apiClient, tokenProvider: _api.tokenProvider);
+
+  /// Free cohorts this student already asked to enter.
+  Set<int> _waiting = const {};
+
+  Future<void> _loadRequests() async {
+    try {
+      final mine = await _free.mine();
+      if (mounted) setState(() => _waiting = {for (final r in mine) if (r.isWaiting) r.cohortId});
+    } catch (_) {
+      // The button then says «طلب الدخول», and the sheet shows the request that waits.
+    }
+  }
+
   Future<void> _load() async {
+    _loadRequests();
     setState(() {
       _loading = true;
       _error = null;
@@ -105,15 +122,16 @@ class _LanguagesAcademiesScreenState extends State<LanguagesAcademiesScreen> {
 
   Future<void> _subscribe(TrackCohort item) async {
     final c = item.cohort;
-    final messenger = ScaffoldMessenger.of(context);
-    final isPaid = !c.isFree;
-    if (!isPaid) {
-      try {
-        await _api.joinFreeCohort(c.id, packageType: c.offers.choices.last);
-        messenger.showSnackBar(const SnackBar(content: Text('تم الانضمام إلى الفوج. تجده في «حصصي».')));
-      } catch (e) {
-        messenger.showSnackBar(SnackBar(content: Text(institutionErrorMessage(e)), backgroundColor: Colors.redAccent));
-      }
+    if (c.isFree) {
+      await FreeJoinSheet.show(
+        context,
+        api: _free,
+        cohortId: c.id,
+        cohortName: c.name,
+        ownerName: item.institutionName ?? c.teacherName ?? 'الأستاذ',
+        packages: FreeJoinSheet.packagesOf(c.offers),
+      );
+      await _loadRequests();
       return;
     }
     await SubscriptionPackageModal.show(
@@ -376,7 +394,7 @@ class _LanguagesAcademiesScreenState extends State<LanguagesAcademiesScreen> {
     final level = _track == 'languages'
         ? [_catalog.languageLabel(d.language), if (d.cefrLevel != null) d.cefrLevel!].join(' • ')
         : [_catalog.fieldLabel(d.field), if (d.levelLabel != null) d.levelLabel!].join(' • ');
-    final isPaid = !c.isFree;
+    final waiting = _waiting.contains(c.id);
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: InstitutionUi.box(
@@ -395,7 +413,7 @@ class _LanguagesAcademiesScreenState extends State<LanguagesAcademiesScreen> {
                 : 'أستاذ مستقل: ${c.teacherName ?? '-'}',
             style: InstitutionUi.muted,
           ),
-          Text('${c.enrolledCount}/${c.maxStudents} تلميذ • ${c.includedSessionsCount} حصة شهرياً',
+          Text('${c.enrolledCount}/${c.maxStudents} تلميذ • ${c.isFree ? 'الدخول بطلب' : '${c.includedSessionsCount} حصة شهرياً'}',
               style: InstitutionUi.muted),
           if (c.description != null && c.description!.isNotEmpty)
             Text(c.description!, style: InstitutionUi.muted, maxLines: 2, overflow: TextOverflow.ellipsis),
@@ -406,9 +424,9 @@ class _LanguagesAcademiesScreenState extends State<LanguagesAcademiesScreen> {
             const Spacer(),
             FilledButton.icon(
               key: Key('track_cohort_join_${c.id}'),
-              onPressed: c.isFull ? null : () => _subscribe(item),
+              onPressed: c.isFull && !waiting ? null : () => _subscribe(item),
               icon: const Icon(Icons.group_add, size: 16),
-              label: Text(c.isFull ? 'مكتمل' : (isPaid ? 'اشتراك' : 'انضمام')),
+              label: Text(waiting ? 'طلبك ينتظر الرد' : (c.isFull ? 'مكتمل' : (c.isFree ? 'طلب الدخول' : 'اشتراك'))),
             ),
           ]),
         ]),

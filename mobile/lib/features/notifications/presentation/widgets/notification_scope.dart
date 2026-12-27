@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:pindo_future_mobile/features/cohorts/presentation/widgets/free/join_requests_sheet.dart';
 import 'package:pindo_future_mobile/features/support/presentation/support_screens.dart';
 import 'package:pindo_future_mobile/core/network/api_client.dart';
 import 'package:pindo_future_mobile/core/notifications/local_notifier.dart';
@@ -148,6 +149,10 @@ class _NotificationScopeState extends State<NotificationScope> {
       Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) => SupportConversationScreen(type: data['case_type'] == 'report' ? 'reports' : 'cases', id: caseId),
       ));
+      return;
+    }
+    if (data['type'] == 'cohort_join_requested') {
+      JoinRequestsSheet.show(context, cohortId: int.tryParse('${data['cohort_id']}'));
       return;
     }
     NotificationCenterSheet.show(context, _center);

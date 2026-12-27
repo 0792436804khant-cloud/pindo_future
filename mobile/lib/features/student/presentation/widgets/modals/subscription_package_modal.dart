@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:pindo_future_mobile/features/monetization/web_handoff/web_handoff_service.dart';
-import '../../../../../core/errors/exceptions.dart';
+import '../../../../auth/data/datasources/auth_local_datasource.dart';
+import '../../../../cohorts/data/free_cohort_api.dart';
 import '../../../../cohorts/domain/entities/cohort_offers.dart';
-import '../../../../monetization/services/subscription_payment_service.dart';
+import '../../../../cohorts/presentation/widgets/free/free_join_sheet.dart';
 import 'algerian_payment_sheet_modal.dart';
 
 class SubscriptionPackageModal extends StatefulWidget {
@@ -95,7 +96,6 @@ class SubscriptionPackageModal extends StatefulWidget {
 
 class _SubscriptionPackageModalState extends State<SubscriptionPackageModal> {
   late String _selected;
-  bool _joining = false;
 
   static const Color _brightCyan = Color(0xFF00E5FF);
   static const Color _electricPurple = Color(0xFF7C4DFF);
@@ -114,37 +114,29 @@ class _SubscriptionPackageModalState extends State<SubscriptionPackageModal> {
 
   int get _selectedPrice => widget.offers.priceOf(_selected) ?? 0;
 
-  /// A free offer opens at once, without a receipt.
-  Future<void> _joinFree() async {
-    final messenger = ScaffoldMessenger.of(context);
-    setState(() => _joining = true);
-    try {
-      await SubscriptionPaymentService.instance.joinFreeOffer(
-        cohortId: widget.cohortId,
-        packageType: _selected,
-        token: widget.studentToken,
-      );
-      widget.onReceiptSubmitted?.call();
-      if (mounted) Navigator.of(context).pop();
-      messenger.showSnackBar(const SnackBar(
-        content: Text('تم الانضمام. مرحباً بك 🎉', textDirection: TextDirection.rtl),
-        backgroundColor: Color(0xFF10B981),
-      ));
-    } catch (e) {
-      if (mounted) setState(() => _joining = false);
-      messenger.showSnackBar(SnackBar(
-        content: Text(e is ServerException ? e.message : 'تعذر الانضمام. حاول مرة أخرى.',
-            textDirection: TextDirection.rtl),
-        backgroundColor: const Color(0xFFEF4444),
-      ));
-    }
+  /// A free offer is asked for, never paid: the owner of the cohort answers.
+  Future<void> _askToEnter() async {
+    final sent = await FreeJoinSheet.show(
+      context,
+      api: FreeCohortApi(
+          tokenProvider: () async => (widget.studentToken?.isNotEmpty ?? false)
+              ? widget.studentToken
+              : await AuthLocalDataSourceImpl().getToken()),
+      cohortId: widget.cohortId ?? 0,
+      cohortName: widget.cohortName,
+      ownerName: widget.teacherName,
+      packages: [_selected],
+    );
+    if (!sent || !mounted) return;
+    widget.onReceiptSubmitted?.call();
+    Navigator.of(context).pop();
   }
 
   Future<void> _proceedToPayment() async {
     final packageType = _selected;
     final chosenPackage = CohortOffers.nameOf(packageType);
     final price = _selectedPrice;
-    if (price <= 0) return _joinFree();
+    if (price <= 0) return _askToEnter();
 
     if (widget.onPackageConfirmed != null) {
       await widget.onPackageConfirmed!(packageType, chosenPackage, price);
@@ -260,13 +252,13 @@ class _SubscriptionPackageModalState extends State<SubscriptionPackageModal> {
               switch (type) {
                 CohortOffers.liveOnly => _packageCard(
                     type: type,
-                    badge: '${widget.includedSessionsCount} حصص',
+                    badge: widget.offers.live == 0 ? 'كل الحصص' : '${widget.includedSessionsCount} حصص',
                     badgeColor: _brightCyan,
                     features: [
-                      '${widget.includedSessionsCount} حصص مباشرة في كل اشتراك',
+                      _sessionsLine(type),
                       'السبورة التفاعلية ومحادثة الفوج 💬',
                       'لا تشمل مكتبة التسجيلات',
-                      if (extraLine != null) extraLine,
+                      if (extraLine != null && widget.offers.priceOf(type) != 0) extraLine,
                     ],
                   ),
                 CohortOffers.libraryOnly => _packageCard(
@@ -284,9 +276,9 @@ class _SubscriptionPackageModalState extends State<SubscriptionPackageModal> {
                     badge: 'الكل معاً ⭐',
                     badgeColor: const Color(0xFFF59E0B),
                     features: [
-                      '${widget.includedSessionsCount} حصص مباشرة في كل اشتراك',
+                      _sessionsLine(type),
                       'مكتبة التسجيلات والملخصات كاملة 🎬📚',
-                      if (extraLine != null) extraLine,
+                      if (extraLine != null && widget.offers.priceOf(type) != 0) extraLine,
                     ],
                   ),
               },
@@ -298,7 +290,7 @@ class _SubscriptionPackageModalState extends State<SubscriptionPackageModal> {
               width: double.infinity,
               height: 48,
               child: ElevatedButton.icon(
-                onPressed: _joining || widget.offers.choices.isEmpty ? null : _proceedToPayment,
+                onPressed: widget.offers.choices.isEmpty ? null : _proceedToPayment,
                 style: ElevatedButton.styleFrom(
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   backgroundColor: _brightCyan,
@@ -306,10 +298,10 @@ class _SubscriptionPackageModalState extends State<SubscriptionPackageModal> {
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                   elevation: 4,
                 ),
-                icon: Icon(WebHandoffService.joinsOnWeb ? Icons.group_add_rounded : Icons.payment, size: 18),
+                icon: Icon(WebHandoffService.joinsOnWeb || _selectedPrice <= 0 ? Icons.group_add_rounded : Icons.payment, size: 18),
                 label: Text(
                   _selectedPrice <= 0
-                      ? 'انضم مجاناً'
+                      ? 'طلب الدخول المجاني'
                       : WebHandoffService.ctaLabel('المتابعة إلى الدفع ($_selectedPrice دج) 💳'),
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
@@ -323,6 +315,10 @@ class _SubscriptionPackageModalState extends State<SubscriptionPackageModal> {
     );
   }
 
+  String _sessionsLine(String type) => widget.offers.priceOf(type) == 0
+      ? 'كل حصص الفوج المباشرة'
+      : '${widget.includedSessionsCount} حصص مباشرة في كل اشتراك';
+
   Widget _packageCard({
     required String type,
     required String badge,
@@ -332,7 +328,7 @@ class _SubscriptionPackageModalState extends State<SubscriptionPackageModal> {
     final isSelected = _selected == type;
     final title = CohortOffers.nameOf(type);
     final amount = widget.offers.priceOf(type) ?? 0;
-    final price = amount <= 0 ? 'مجاني' : '$amount دج / اشتراك';
+    final price = amount <= 0 ? 'مجاني، بطلب يقبله الأستاذ' : '$amount دج / اشتراك';
 
     return InkWell(
       key: Key('package_$type'),

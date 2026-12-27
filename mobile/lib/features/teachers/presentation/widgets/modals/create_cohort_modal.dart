@@ -165,8 +165,8 @@ class _CreateCohortModalState extends State<CreateCohortModal> {
       'max_students': int.tryParse(_maxStudentsController.text) ?? 50,
       'included_sessions_count': includedSessions,
       'extra_sessions_count': extraSessions,
-      'extra_sessions_is_paid': _extraSessionsIsPaid,
-      'extra_session_price_dzd': extraPrice,
+      'extra_sessions_is_paid': _extraSessionsIsPaid && !_offers.allFree,
+      'extra_session_price_dzd': _offers.allFree ? 0.0 : extraPrice,
       'is_active': _isOpenRegistration,
     };
 
@@ -178,9 +178,11 @@ class _CreateCohortModalState extends State<CreateCohortModal> {
         setState(() => _isSubmitting = false);
         Navigator.of(context).pop();
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('تم إنشاء الفوج الدراسي بنجاح وإضافته إلى قائمة أفواجك.'),
-            backgroundColor: Color(0xFF10B981),
+          SnackBar(
+            content: Text(_offers.someFree
+                ? 'أُنشئ الفوج، ووصل طلب المجانية إلى الإدارة. يُفتح للتلاميذ بعد موافقتها.'
+                : 'تم إنشاء الفوج الدراسي بنجاح وإضافته إلى قائمة أفواجك.'),
+            backgroundColor: const Color(0xFF10B981),
           ),
         );
       }
@@ -400,7 +402,11 @@ class _CreateCohortModalState extends State<CreateCohortModal> {
               const SizedBox(height: 16),
 
               // نظام عدد الحصص لكل اشتراك + الحصص الإضافية
-              Container(
+              ListenableBuilder(
+                listenable: _offers,
+                builder: (context, _) => _offers.allFree
+                    ? const SizedBox.shrink()
+                    : Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
                   color: Colors.white.withValues(alpha: 0.04),
@@ -501,6 +507,7 @@ class _CreateCohortModalState extends State<CreateCohortModal> {
                     ],
                   ],
                 ),
+              ),
               ),
               const SizedBox(height: 14),
 

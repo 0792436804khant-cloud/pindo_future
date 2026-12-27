@@ -191,10 +191,6 @@ class InstitutionRemoteDataSource {
     return _list(_map(res)['data']).map(TrackCohort.fromJson).toList();
   }
 
-  Future<void> joinFreeCohort(int cohortId, {String packageType = 'full_bundle'}) async {
-    await apiClient.post('/student/cohorts/$cohortId/join', body: {'package_type': packageType}, token: await tokenProvider());
-  }
-
   /// Public page of one approved institution (anyone can open it).
   Future<InstitutionPublicPage> fetchInstitutionPage(String slug) async {
     final res = await apiClient.get('/institutions/$slug', token: await tokenProvider());

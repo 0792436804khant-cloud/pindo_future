@@ -89,8 +89,9 @@ class StudyCohortEntity {
 
   int get availableSeats => (maxStudents - enrolledCount).clamp(0, maxStudents);
 
-  String get formattedPrice =>
-      monthlyPrice == 0 ? 'مجاني' : '${monthlyPrice.toStringAsFixed(0)} دج/شهرياً';
+  String get formattedPrice => isFree
+      ? 'مجاني'
+      : (monthlyPrice > 0 ? '${monthlyPrice.toStringAsFixed(0)} دج/شهرياً' : offers.priceLabel);
 
   String get wilayaName => AlgerianEducationConstants.getWilayaName(teacherWilaya);
 }
