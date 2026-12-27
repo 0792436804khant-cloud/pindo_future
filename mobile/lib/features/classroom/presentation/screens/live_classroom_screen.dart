@@ -86,12 +86,14 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
   // A new app version waits until the class ends instead of reloading mid-class.
   VoidCallback? _releaseUpdateHold;
 
+  bool _isRecordingNow() => _recorder.isRecording;
+
   @override
   void initState() {
     super.initState();
     _releaseUpdateHold = AppUpdateService.instance.hold();
     widget.controller.addListener(_onClassroomStateChanged);
-    widget.controller.roomService.isRecordingProbe = () => _recorder.isRecording;
+    widget.controller.roomService.isRecordingProbe = _isRecordingNow;
     _speakingGrantSub = widget.controller.speakingGrantChanges.listen(_onSpeakingGrantChanged);
     _deviceNoticeSub = widget.controller.roomService.captureDevices.notices.listen(_onDeviceNotice);
     if (!kIsWeb) {
@@ -312,6 +314,8 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
     _releaseUpdateHold?.call();
     _lifecycle?.dispose();
     widget.controller.removeListener(_onClassroomStateChanged);
+    final room = widget.controller.roomService;
+    if (room.isRecordingProbe == _isRecordingNow) room.isRecordingProbe = null;
     unawaited(_speakingGrantSub?.cancel());
     unawaited(_deviceNoticeSub?.cancel());
     _autoRecordRetryTimer?.cancel();
@@ -1766,6 +1770,26 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
     return remotes.first;
   }
 
+  Widget? _whiteboardWidget;
+  Object? _whiteboardFor;
+
+  /// The board (or the pen over the video). It listens to the drawing by itself, so the same widget
+  /// is kept: a message or an arrival in the class does not go through the board again.
+  Widget _whiteboard(ClassroomController controller, {required bool isTeacher, bool screenPen = false}) {
+    final wanted = (controller, isTeacher, widget.sessionId, screenPen);
+    if (_whiteboardWidget == null || _whiteboardFor != wanted) {
+      _whiteboardFor = wanted;
+      _whiteboardWidget = InteractiveWhiteboardCanvas(
+        controller: controller,
+        isTeacher: isTeacher,
+        sessionId: widget.sessionId,
+        isOverlayMode: screenPen,
+        onCloseOverlay: screenPen && isTeacher ? () => controller.toggleScreenAnnotation(enabled: false) : null,
+      );
+    }
+    return _whiteboardWidget!;
+  }
+
   Widget _buildActiveRoomView(
     ClassroomController controller, {
     required bool isWideHeader,
@@ -1797,11 +1821,7 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
           Positioned.fill(
             child: ClipRRect(
               borderRadius: _isFullScreen ? BorderRadius.zero : BorderRadius.circular(14),
-              child: InteractiveWhiteboardCanvas(
-                controller: controller,
-                isTeacher: isTeacher,
-                sessionId: widget.sessionId,
-              ),
+              child: _whiteboard(controller, isTeacher: isTeacher),
             ),
           ),
           if (stageParticipant != null && stageVideoTrack != null)
@@ -1976,13 +1996,7 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
           ),
           if (controller.isScreenAnnotationEnabled)
             Positioned.fill(
-              child: InteractiveWhiteboardCanvas(
-                controller: controller,
-                isTeacher: isTeacher,
-                sessionId: widget.sessionId,
-                isOverlayMode: true,
-                onCloseOverlay: isTeacher ? () => controller.toggleScreenAnnotation(enabled: false) : null,
-              ),
+              child: _whiteboard(controller, isTeacher: isTeacher, screenPen: true),
             ),
           if (stageParticipant != null && stageVideoTrack != null && screenShareTrack != null)
             Positioned.fill(
@@ -2037,13 +2051,7 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
           ),
           if (controller.isScreenAnnotationEnabled)
             Positioned.fill(
-              child: InteractiveWhiteboardCanvas(
-                controller: controller,
-                isTeacher: isTeacher,
-                sessionId: widget.sessionId,
-                isOverlayMode: true,
-                onCloseOverlay: isTeacher ? () => controller.toggleScreenAnnotation(enabled: false) : null,
-              ),
+              child: _whiteboard(controller, isTeacher: isTeacher, screenPen: true),
             ),
         ],
       );

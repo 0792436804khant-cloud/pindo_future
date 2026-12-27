@@ -622,7 +622,7 @@ class _InteractiveWhiteboardCanvasState extends State<InteractiveWhiteboardCanva
               cache: _inkCache,
               hidden: _hidden,
               localEraser: _activeEraser,
-              repaint: Listenable.merge([_board.live, _activeEraser]),
+              repaint: Listenable.merge([_board.live.erasers, _activeEraser]),
             ),
           ),
         ),

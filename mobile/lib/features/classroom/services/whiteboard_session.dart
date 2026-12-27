@@ -81,6 +81,12 @@ class WhiteboardLiveFeed extends ChangeNotifier {
   Iterable<WhiteboardLiveStroke> get strokes => _strokes.values;
   bool get isEmpty => _strokes.isEmpty;
 
+  /// Moves only when an eraser being dragged changes: the finished ink is repainted for those
+  /// alone, not each time the teacher's pen advances.
+  Listenable get erasers => _erasers;
+  final ValueNotifier<int> _erasers = ValueNotifier(0);
+  bool _hadEraser = false;
+
   void apply(Map<String, dynamic> data) {
     final id = data['id'] as String?;
     if (id == null) return;
@@ -142,13 +148,19 @@ class WhiteboardLiveFeed extends ChangeNotifier {
   }
 
   void _notify() {
-    if (!_disposed) notifyListeners();
+    if (_disposed) return;
+    final hasEraser = _strokes.values.any((s) => s.tool == WhiteboardTool.eraser);
+    // Also once more after the last one left, to take its trace away.
+    if (hasEraser || _hadEraser) _erasers.value++;
+    _hadEraser = hasEraser;
+    notifyListeners();
   }
 
   @override
   void dispose() {
     _disposed = true;
     _sweeper?.cancel();
+    _erasers.dispose();
     super.dispose();
   }
 }
@@ -347,6 +359,7 @@ class WhiteboardSession extends ChangeNotifier {
 
   /// Forgets everything (left the room).
   void reset() {
+    if (_disposed) return; // Leaving finishes after the screen is gone.
     _strokes.clear();
     _undo.clear();
     _redo.clear();
