@@ -143,7 +143,7 @@ elif MODE == 'races':
     show('12 people react at once', a, 'reactions kept', sql(f"select json_array_length(reactions::json) from cohort_chat_messages where id={F['message']}"), n)
 
     a = together([(('POST', f"/sessions/{M['storm_session_id']}/attendance/join", one, {}), {})] * n)
-    show('one class entry sent 12 times', a, 'attendance rows', sql(f"select count(*) from session_attendances where student_id={me}"), 1)
+    show('one class entry sent 12 times', a, 'attendance rows', sql(f"select count(*) from classroom_attendances where user_id={me} and session_id='{M['storm_session_id']}'"), 1)
 
     part = os.urandom(3 * 1048576)
     up = json.loads(call('POST', '/teacher/recordings/uploads/init', TEACHER, {

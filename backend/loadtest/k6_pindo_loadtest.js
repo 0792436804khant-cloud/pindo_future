@@ -9,7 +9,7 @@ const manifest = JSON.parse(open(MANIFEST_PATH));
 const BASE_URL = (__ENV.PINDO_BASE_URL || 'http://127.0.0.1:8099').replace(/\/$/, '');
 
 // Hard production safety guard: NEVER accidentally fire load tests at live production
-if (BASE_URL.includes('pindofuture-production.up.railway.app') && __ENV.ALLOW_PROD_LOADTEST !== 'YES_STAGING_ONLY') {
+if (/pindofuture(-production\.up\.railway\.app|\.com)/.test(BASE_URL) && __ENV.ALLOW_PROD_LOADTEST !== 'YES_STAGING_ONLY') {
     throw new Error(`SAFETY ABORT: Refusing to run load test against production URL (${BASE_URL}). Target an isolated staging environment.`);
 }
 

@@ -28,5 +28,15 @@ const keep = (trend, r) => { trend.add(r.timings.duration); check(r, { 'answered
 
 export const dashboard = () => keep(t.dashboard, http.get(`${BASE}/api/v1/student/dashboard`, params()));
 export const notifications = () => keep(t.notifications, http.get(`${BASE}/api/v1/notifications?after_id=1`, params()));
-export const chat = () => keep(t.chat, http.get(`${BASE}/api/v1/cohorts/${m.storm_cohort_id}/chat/messages`, params()));
+// An open room: always the same person, who names the version already on the screen, and reads
+// everything again every tenth time. A server that does not know versions ignores the name.
+let version = '';
+export const chat = () => {
+    const known = version && __ITER % 10 !== 0 ? `&known_version=${version}` : '';
+    const r = http.get(`${BASE}/api/v1/cohorts/${m.storm_cohort_id}/chat/messages?receipts=counts${known}`, {
+        headers: { Authorization: `Bearer ${m.students[__VU % 300].token}`, Accept: 'application/json' }, timeout: '10s', responseType: 'text',
+    });
+    keep(t.chat, r);
+    version = (/"version":"(\w+)"/.exec(r.body || '') || [])[1] || '';
+};
 export const entry = () => keep(t.entry, http.post(`${BASE}/api/v1/sessions/${m.storm_session_id}/token`, null, params()));
