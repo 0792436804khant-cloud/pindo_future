@@ -148,7 +148,9 @@ class _InstitutionCohortDetailScreenState extends State<InstitutionCohortDetailS
                 if ((s['phone'] ?? s['email']) != null)
                   Text([s['phone'], s['email']].whereType<String>().join(' • '), style: InstitutionUi.muted),
                 Text(
-                  'الحصص: ${s['sessions_attended'] ?? 0}/${s['sessions_quota'] ?? 0} • '
+                  s['unlimited_sessions'] == true
+                      ? 'عضو مجاني • حضر ${s['sessions_attended'] ?? 0} من الحصص'
+                      : 'الحصص: ${s['sessions_attended'] ?? 0}/${s['sessions_quota'] ?? 0} • '
                   'دفع ${_num(s['price_paid_dzd']).toStringAsFixed(0)} دج • '
                   'حتى ${_date(s['ends_at'])}',
                   style: InstitutionUi.muted,
@@ -225,6 +227,11 @@ class _InstitutionCohortDetailScreenState extends State<InstitutionCohortDetailS
             Text(value, style: TextStyle(color: color, fontWeight: FontWeight.bold)),
           ]),
         );
+    final offers = _list(_data!['offers']);
+    final free = offers.isNotEmpty && offers.every((o) => _num(o['price_dzd']) == 0);
+    if (free && _num(m['payments_count']) == 0) {
+      return InstitutionUi.empty('هذا الفوج مجاني: يدخله التلاميذ بطلب تقبله، ولا يدفعون شيئاً.');
+    }
     return ListView(padding: const EdgeInsets.all(16), children: [
       InstitutionUi.box(
         key: const Key('cohort_money'),

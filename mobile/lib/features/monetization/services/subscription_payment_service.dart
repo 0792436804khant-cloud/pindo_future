@@ -3,7 +3,6 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:pindo_future_mobile/core/config/platform_payment_config.dart';
 import 'package:pindo_future_mobile/core/constants/api_constants.dart';
-import 'package:pindo_future_mobile/core/network/api_client.dart';
 import 'package:pindo_future_mobile/features/auth/data/datasources/auth_local_datasource.dart';
 import '../domain/entities/subscription_payment_receipt.dart';
 import '../domain/entities/transfer_details.dart';
@@ -154,15 +153,6 @@ class SubscriptionPaymentService {
     _receiptsNotifier.value = [receipt, ..._receiptsNotifier.value];
     debugPrint('[SubscriptionPaymentService] 💳 Receipt submitted: $ref for $studentName ($priceDzd DZD -> Teacher Net: ${breakdown.teacherPayoutDzd} DZD, Platform: ${breakdown.platformCommissionDzd} DZD)');
     return receipt;
-  }
-
-  /// Join an offer that costs nothing; it opens at once.
-  Future<void> joinFreeOffer({required int? cohortId, required String packageType, String? token}) async {
-    await ApiClient().post(
-      '/student/cohorts/$cohortId/join',
-      body: {'package_type': packageType},
-      token: (token != null && token.isNotEmpty) ? token : await AuthLocalDataSourceImpl().getToken(),
-    );
   }
 
   /// Upload a real payment receipt image/PDF to the Laravel verification backend.

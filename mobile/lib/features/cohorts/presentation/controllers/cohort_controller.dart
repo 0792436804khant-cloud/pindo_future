@@ -21,7 +21,6 @@ class CohortController extends ChangeNotifier {
   // Student & Public Cohorts
   List<StudyCohortEntity> _publicCohorts = [];
   List<StudyCohortEntity> _studentCohorts = [];
-  bool _isJoining = false;
 
   CohortController({required this.cohortRepository});
 
@@ -38,7 +37,6 @@ class CohortController extends ChangeNotifier {
 
   List<StudyCohortEntity> get publicCohorts => List.unmodifiable(_publicCohorts);
   List<StudyCohortEntity> get studentCohorts => List.unmodifiable(_studentCohorts);
-  bool get isJoining => _isJoining;
 
   void clearMessages() {
     _errorMessage = null;
@@ -205,39 +203,6 @@ class CohortController extends ChangeNotifier {
       _state = CohortUiState.error;
     } finally {
       notifyListeners();
-    }
-  }
-
-  /// Join a cohort
-  Future<bool> joinCohort(
-    String token,
-    int cohortId, {
-    String packageType = 'full_bundle',
-    String? paymentMethod,
-    String? txReference,
-  }) async {
-    _isJoining = true;
-    _errorMessage = null;
-    notifyListeners();
-
-    try {
-      final cohort = await cohortRepository.joinCohort(
-        token,
-        cohortId,
-        packageType: packageType,
-        paymentMethod: paymentMethod,
-        txReference: txReference,
-      );
-      _studentCohorts = [cohort, ..._studentCohorts];
-      _successMessage = 'تم الانضمام إلى الفوج بنجاح!';
-      _isJoining = false;
-      notifyListeners();
-      return true;
-    } catch (e) {
-      _errorMessage = e.toString();
-      _isJoining = false;
-      notifyListeners();
-      return false;
     }
   }
 

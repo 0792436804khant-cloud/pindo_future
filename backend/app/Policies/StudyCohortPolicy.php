@@ -16,4 +16,18 @@ class StudyCohortPolicy
     {
         return InstitutionAccess::canManageCohort($user, $cohort);
     }
+
+    /** Accept or refuse students who ask to enter a free cohort. */
+    public function answerJoinRequests(User $user, StudyCohort $cohort): bool
+    {
+        return InstitutionAccess::canManageCohort($user, $cohort);
+    }
+
+    /** Agree with the administration about free offers: whoever sets the cohort's prices. */
+    public function manageFree(User $user, StudyCohort $cohort): bool
+    {
+        return $cohort->belongsToInstitution()
+            ? $cohort->institution !== null && InstitutionAccess::canManage($user, $cohort->institution)
+            : $user->id === $cohort->teacher_id;
+    }
 }

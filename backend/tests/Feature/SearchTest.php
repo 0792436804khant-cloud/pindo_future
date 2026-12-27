@@ -26,7 +26,7 @@ class SearchTest extends TestCase
 
     private function cohort(User $teacher, string $name, array $extra = []): StudyCohort
     {
-        return StudyCohort::create($extra + ['teacher_id' => $teacher->id, 'name' => $name, 'subject' => 'الرياضيات', 'academic_level' => '3AS', 'is_active' => true, 'included_sessions_count' => 4, 'monthly_price' => 0]);
+        return StudyCohort::create($extra + ['teacher_id' => $teacher->id, 'name' => $name, 'subject' => 'الرياضيات', 'academic_level' => '3AS', 'is_active' => true, 'included_sessions_count' => 4, 'monthly_price' => 2000]);
     }
 
     private function school(string $name, string $type = 'language_school', string $status = 'approved'): Institution

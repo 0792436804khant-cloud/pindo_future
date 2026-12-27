@@ -18,6 +18,9 @@ class LiveAlert extends Model
     public const SERVERS_FULL = 'servers_full';
     public const SERVERS_NEAR_FULL = 'servers_near_full';
 
+    /** The uploads volume is filling up. */
+    public const STORAGE_LOW = 'storage_low';
+
     /** A problem that lasts is not shown again right after someone closed its alert. */
     private const QUIET_MINUTES = 60;
 
@@ -30,6 +33,7 @@ class LiveAlert extends Model
         self::SERVER_DOWN => 'خادم بث متوقف',
         self::SERVERS_FULL => 'خوادم البث ممتلئة',
         self::SERVERS_NEAR_FULL => 'خوادم البث قاربت الامتلاء',
+        self::STORAGE_LOW => 'مساحة التخزين تمتلئ',
     ];
 
     protected $guarded = ['id'];

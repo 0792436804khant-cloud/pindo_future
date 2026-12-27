@@ -122,6 +122,9 @@ class CohortOffers
     public static function fromLegacyPrices(float $monthly, float $live, float $library, float $bundle, bool $hasLibrary): array
     {
         $library = $hasLibrary ? $library : 0.0;
+        if ($live <= 0 && $library <= 0 && $monthly <= 0) {
+            $live = $bundle;   // only the bundle has a price: it is not free
+        }
         if ($live <= 0) {
             $live = $library > 0 && $bundle > 0 ? max(0.0, round($bundle - $library, 2)) : ($library > 0 && $monthly <= $library ? 0.0 : $monthly);
         }

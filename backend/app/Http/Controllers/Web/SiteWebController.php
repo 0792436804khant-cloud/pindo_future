@@ -8,12 +8,13 @@ use App\Models\Role;
 use App\Models\StudyCohort;
 use App\Models\User;
 use App\Services\AndroidReleaseService;
+use App\Support\FileDelivery;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\View\View;
-use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Symfony\Component\HttpFoundation\Response;
 
 class SiteWebController extends Controller
 {
@@ -50,7 +51,7 @@ class SiteWebController extends Controller
                     ->limit(6)
                     ->get(['id', 'exam_code', 'title', 'cycle', 'stream', 'subject_name_ar', 'year', 'duration_minutes', 'coefficient']);
                 $totalExamsCount = ExamPaper::where('is_published', true)->count();
-                $activeCohortsCount = StudyCohort::where('is_active', true)->count();
+                $activeCohortsCount = StudyCohort::openToStudents()->count();
                 $verifiedTeachersCount = User::where('role', Role::TEACHER)
                     ->where('is_verified', true)
                     ->count();
@@ -87,9 +88,10 @@ class SiteWebController extends Controller
 
         $cohorts = $teacher
             ? StudyCohort::where('teacher_id', $teacher->id)
-                ->where('is_active', true)
+                ->openToStudents()
                 ->orderByDesc('created_at')
                 ->get()
+                ->map(fn (StudyCohort $c) => $c->asSeenByStudents())
             : collect();
 
         return view('site.teacher', [
@@ -110,7 +112,7 @@ class SiteWebController extends Controller
     /**
      * Direct Signed Android APK Download Endpoint.
      */
-    public function downloadAndroid(AndroidReleaseService $releases): BinaryFileResponse|RedirectResponse
+    public function downloadAndroid(Request $request, AndroidReleaseService $releases): Response
     {
         $apkPath = $releases->apkPath();
 
@@ -121,7 +123,8 @@ class SiteWebController extends Controller
         $versionName = $releases->current()['version_name'] ?? '1.0';
 
         // no-cache: a phone that downloaded an older APK must not be handed that copy again.
-        return response()->download($apkPath, 'PindoFuture-v'.$versionName.'.apk', [
+        return FileDelivery::send($request, $apkPath, [
+            'Content-Disposition' => 'attachment; filename="PindoFuture-v'.$versionName.'.apk"',
             'Content-Type' => 'application/vnd.android.package-archive',
             'Cache-Control' => 'no-cache, must-revalidate',
         ]);

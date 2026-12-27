@@ -114,6 +114,7 @@ class DatabaseBackupService
             throw new RuntimeException("Cannot write {$partial}");
         }
 
+        $complete = false;
         try {
             $this->writeLine($gz, [
                 'format' => self::FORMAT,
@@ -130,8 +131,16 @@ class DatabaseBackupService
                     $this->writeLine($gz, ['t' => $table, 'r' => $row]);
                 });
             }
+            $complete = true;
         } finally {
-            gzclose($gz);
+            // Closing writes the last bytes. Half a backup must never push a good one out.
+            $complete = gzclose($gz) && $complete;
+            if (! $complete) {
+                @unlink($partial);
+            }
+        }
+        if (! $complete) {
+            throw new RuntimeException('The backup could not be written completely: the disk is probably full.');
         }
 
         // Retry briefly: on Windows an antivirus may hold a freshly written file for a moment.
@@ -268,7 +277,10 @@ class DatabaseBackupService
     /** @param resource $gz */
     private function writeLine($gz, array $data): void
     {
-        gzwrite($gz, json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE) . "\n");
+        $line = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE) . "\n";
+        if (gzwrite($gz, $line) !== strlen($line)) {
+            throw new RuntimeException('The backup could not be written completely: the disk is probably full.');
+        }
     }
 
     /** Keeps the newest {@see KEEP} backups, always including the one just written. */

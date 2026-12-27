@@ -12,9 +12,13 @@ use App\Models\SessionRecording;
 use App\Models\StudyCohort;
 use App\Models\User;
 use App\Services\CacheManagerService;
+use App\Services\Library\ChunkedUploads;
+use App\Services\Library\StorageSpace;
 use App\Services\RecordingAnnouncer;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
@@ -208,7 +212,7 @@ class LibraryController extends Controller
     /**
      * Initialize a resumable chunked multi-GB recording upload (for 4-5 hour HD/4K live sessions).
      */
-    public function initChunkedUpload(Request $request): JsonResponse
+    public function initChunkedUpload(Request $request, ChunkedUploads $uploads): JsonResponse
     {
         $teacher = $request->user();
         $validated = $request->validate([
@@ -256,13 +260,8 @@ class LibraryController extends Controller
             }
         }
 
-        $uploadId = 'UPL_' . strtoupper(Str::random(16));
-        $dir = "chunked_uploads/{$teacher->id}_{$uploadId}";
-
-        $manifest = [
-            'upload_id' => $uploadId,
-            'teacher_id' => $teacher->id,
-            'session_id' => $validated['session_id'] ?: ('LIB_' . ($validated['cohort_id'] ?? 0) . '_' . time()),
+        $uploadId = $uploads->open($teacher, [
+            'session_id' => ($validated['session_id'] ?? null) ?: ('LIB_' . ($validated['cohort_id'] ?? 0) . '_' . time()),
             'cohort_id' => $validated['cohort_id'] ?? null,
             'title' => $validated['title'],
             'description' => $validated['description'] ?? null,
@@ -271,13 +270,12 @@ class LibraryController extends Controller
             'total_size_bytes' => $totalBytes,
             'total_chunks' => $totalChunks,
             'chunk_size_bytes' => $chunkSize,
+            // Older apps cut the video with a size of their own that they do not tell.
+            'exact_parts' => ! empty($validated['chunk_size_bytes']),
             'duration_seconds' => (int) ($validated['duration_seconds'] ?? 0),
             'save_mode' => $validated['save_mode'] ?? 'live_capture',
             'is_published' => array_key_exists('is_published', $validated) ? (bool) $validated['is_published'] : true,
-            'created_at' => now()->toIso8601String(),
-        ];
-
-        Storage::disk('local')->put("{$dir}/manifest.json", json_encode($manifest));
+        ], $this->resolveRecordingsDisk());
 
         return response()->json([
             'status' => 'success',
@@ -291,186 +289,120 @@ class LibraryController extends Controller
     /**
      * Receive and persist a single chunk (typically 8 MB) of a multi-GB recording upload.
      */
-    public function uploadRecordingChunk(Request $request, string $uploadId): JsonResponse
+    public function uploadRecordingChunk(Request $request, string $uploadId, ChunkedUploads $uploads): JsonResponse
     {
-        if (! preg_match('/^[A-Za-z0-9_-]{8,64}$/', $uploadId)) {
-            return response()->json(['status' => 'error', 'message' => 'Invalid upload ID.'], 422);
-        }
-
-        $teacher = $request->user();
-        $dir = "chunked_uploads/{$teacher->id}_{$uploadId}";
-        $manifestRaw = Storage::disk('local')->exists("{$dir}/manifest.json")
-            ? Storage::disk('local')->get("{$dir}/manifest.json")
-            : null;
-
-        if (! $manifestRaw) {
-            return response()->json(['status' => 'error', 'message' => 'Upload session not found or expired.'], 404);
-        }
-
-        $manifest = json_decode($manifestRaw, true);
-        if (! is_array($manifest) || (int) ($manifest['teacher_id'] ?? 0) !== (int) $teacher->id) {
-            return response()->json(['status' => 'error', 'message' => 'Unauthorized upload session.'], 403);
+        $details = $uploads->details($request->user(), $uploadId);
+        if ($details === null) {
+            return $this->uploadNotFound();
         }
 
         $validated = $request->validate([
             'chunk_index' => 'required|integer|min:0',
-            'chunk_file' => 'required|file|max:65536', // up to 64 MB per chunk
+            'chunk_file' => 'required|file|max:' . intdiv(self::MAX_CHUNK_SIZE_BYTES, 1024),
         ]);
-
-        $chunkIndex = (int) $validated['chunk_index'];
-        $totalChunks = (int) ($manifest['total_chunks'] ?? 0);
-        if ($chunkIndex >= $totalChunks) {
-            return response()->json(['status' => 'error', 'message' => 'Chunk index out of bounds.'], 422);
-        }
-
-        $chunkFile = $request->file('chunk_file');
-        Storage::disk('local')->putFileAs($dir, $chunkFile, "part_{$chunkIndex}.bin");
+        $uploads->addPart($request->user(), $details, (int) $validated['chunk_index'], $request->file('chunk_file'));
 
         return response()->json([
             'status' => 'success',
             'upload_id' => $uploadId,
-            'chunk_index' => $chunkIndex,
+            'chunk_index' => (int) $validated['chunk_index'],
             'received' => true,
         ]);
     }
 
     /**
-     * Stream-assemble all received chunks sequentially (with <4MB PHP RAM) into persistent S3/Volume storage.
+     * Joins the parts into the recording. Phones send this again when the answer is slow to come:
+     * the second request waits for the first one and gets the same recording.
      */
-    public function completeChunkedUpload(Request $request, string $uploadId, CacheManagerService $cache): JsonResponse
+    public function completeChunkedUpload(Request $request, string $uploadId, CacheManagerService $cache, ChunkedUploads $uploads): JsonResponse
     {
-        if (! preg_match('/^[A-Za-z0-9_-]{8,64}$/', $uploadId)) {
-            return response()->json(['status' => 'error', 'message' => 'Invalid upload ID.'], 422);
-        }
-
-        if (function_exists('set_time_limit')) {
-            @set_time_limit(0);
-        }
-
         $teacher = $request->user();
-        $dir = "chunked_uploads/{$teacher->id}_{$uploadId}";
-        if (! Storage::disk('local')->exists("{$dir}/manifest.json")) {
-            return response()->json(['status' => 'error', 'message' => 'Upload session not found or expired.'], 404);
-        }
-
-        $manifest = json_decode(Storage::disk('local')->get("{$dir}/manifest.json"), true);
-        if (! is_array($manifest) || (int) ($manifest['teacher_id'] ?? 0) !== (int) $teacher->id) {
-            return response()->json(['status' => 'error', 'message' => 'Unauthorized upload session.'], 403);
-        }
-
-        $totalChunks = (int) ($manifest['total_chunks'] ?? 0);
-        $missing = [];
-        for ($i = 0; $i < $totalChunks; $i++) {
-            if (! Storage::disk('local')->exists("{$dir}/part_{$i}.bin")) {
-                $missing[] = $i;
-            }
-        }
-
-        if (! empty($missing)) {
-            return response()->json([
-                'status' => 'error',
-                'message' => 'بعض أجزاء الفيديو لم تكتمل بعد.',
-                'missing_chunks' => $missing,
-            ], 422);
-        }
-
-        $receivedBytes = 0;
-        for ($i = 0; $i < $totalChunks; $i++) {
-            $receivedBytes += (int) Storage::disk('local')->size("{$dir}/part_{$i}.bin");
-        }
-        $expectedBytes = (int) ($manifest['total_size_bytes'] ?? 0);
-        if ($expectedBytes > 0 && $receivedBytes !== $expectedBytes) {
-            return response()->json([
-                'status' => 'error',
-                'message' => 'حجم الأجزاء المستلمة لا يطابق حجم الفيديو، أعد الرفع.',
-                'expected_bytes' => $expectedBytes,
-                'received_bytes' => $receivedBytes,
-            ], 422);
-        }
-
-        $cohortId = ! empty($manifest['cohort_id']) ? (int) $manifest['cohort_id'] : null;
-        if ($cohortId) {
-            StudyCohort::where('id', $cohortId)
-                ->where('teacher_id', $teacher->id)
-                ->firstOrFail();
-        }
-
-        $session = $this->resolveOrCreateRecordingSession(
-            $teacher,
-            (string) $manifest['session_id'],
-            $cohortId,
-            (string) $manifest['title']
-        );
-
-        $recordingCode = SessionRecording::generateUniqueRecordingCode();
-        $ext = $this->resolveVideoExtension($manifest['filename'] ?? '', $manifest['mime_type'] ?? '');
-        $mimeType = $manifest['mime_type'] ?: ($ext === 'mp4' ? 'video/mp4' : 'video/webm');
-        $targetDisk = $this->resolveRecordingsDisk();
-        $folder = 'recordings/cohort_' . ($cohortId ?? 'general') . '/' . $session->session_id;
-        $storedPath = "{$folder}/{$recordingCode}.{$ext}";
-
-        $assembledTemp = tempnam(sys_get_temp_dir(), 'pindo_assembled_');
-        $outHandle = fopen($assembledTemp, 'wb');
-        if ($outHandle === false) {
-            return response()->json(['status' => 'error', 'message' => 'Unable to open assembly buffer.'], 500);
+        $doneKey = "chunked-upload:done:{$teacher->id}:{$uploadId}";
+        $lock = Cache::lock("chunked-upload:{$teacher->id}:{$uploadId}", 600);
+        try {
+            $lock->block(20);
+        } catch (LockTimeoutException) {
+            return response()->json(['status' => 'error', 'message' => 'يجري تجميع الفيديو. انتظر قليلاً ثم أعد المحاولة.'], 503);
         }
 
         try {
-            for ($i = 0; $i < $totalChunks; $i++) {
-                $inStream = Storage::disk('local')->readStream("{$dir}/part_{$i}.bin");
-                if ($inStream === false) {
-                    throw new \RuntimeException("Missing readable stream for chunk {$i}");
-                }
-                stream_copy_to_stream($inStream, $outHandle);
-                fclose($inStream);
+            if ($done = SessionRecording::where('teacher_id', $teacher->id)->find(Cache::get($doneKey))) {
+                return $this->uploadFinished($done);
             }
-            fclose($outHandle);
-            $outHandle = null;
+            $details = $uploads->details($teacher, $uploadId);
+            if ($details === null) {
+                return $this->uploadNotFound();
+            }
+            if ($missing = $uploads->missingParts($teacher, $details)) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'بعض أجزاء الفيديو لم تكتمل بعد.',
+                    'missing_chunks' => $missing,
+                ], 422);
+            }
+            $received = $uploads->receivedBytes($teacher, $details);
+            if ($received !== (int) $details['total_size_bytes']) {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'حجم الأجزاء المستلمة لا يطابق حجم الفيديو، أعد الرفع.',
+                    'expected_bytes' => (int) $details['total_size_bytes'],
+                    'received_bytes' => $received,
+                ], 422);
+            }
 
-            $finalSizeBytes = (int) filesize($assembledTemp);
-            $readStream = fopen($assembledTemp, 'rb');
-            if ($readStream === false) {
-                throw new \RuntimeException('Failed reading assembled recording stream.');
-            }
-            Storage::disk($targetDisk)->writeStream($storedPath, $readStream);
-            if (is_resource($readStream)) {
-                fclose($readStream);
-            }
+            $recording = $this->saveJoinedRecording($teacher, $details, $uploads, $cache);
+            Cache::put($doneKey, $recording->id, now()->addDay());
+            $uploads->forget($teacher, $uploadId);
+
+            return $this->uploadFinished($recording);
         } finally {
-            if (is_resource($outHandle)) {
-                fclose($outHandle);
-            }
-            if ($assembledTemp && file_exists($assembledTemp)) {
-                @unlink($assembledTemp);
-            }
-            Storage::disk('local')->deleteDirectory($dir);
+            $lock->release();
         }
+    }
 
-        $recording = $this->finalizeUploadedRecording(
+    /** @param array<string, mixed> $details */
+    private function saveJoinedRecording(User $teacher, array $details, ChunkedUploads $uploads, CacheManagerService $cache): SessionRecording
+    {
+        @set_time_limit(0);
+        $cohortId = ! empty($details['cohort_id']) ? (int) $details['cohort_id'] : null;
+        if ($cohortId) {
+            StudyCohort::where('id', $cohortId)->where('teacher_id', $teacher->id)->firstOrFail();
+        }
+        $session = $this->resolveOrCreateRecordingSession($teacher, (string) $details['session_id'], $cohortId, (string) $details['title']);
+
+        $code = SessionRecording::generateUniqueRecordingCode();
+        $extension = $this->resolveVideoExtension($details['filename'] ?? '', $details['mime_type'] ?? '');
+        $disk = $this->resolveRecordingsDisk();
+        $path = 'recordings/cohort_' . ($cohortId ?? 'general') . "/{$session->session_id}/{$code}.{$extension}";
+        $size = $uploads->join($teacher, $details, $disk, $path);
+
+        return $this->finalizeUploadedRecording(
             $teacher,
             $session,
             $cohortId,
-            [
-                'title' => (string) $manifest['title'],
-                'description' => $manifest['description'] ?? null,
-                'save_mode' => $manifest['save_mode'] ?? 'live_capture',
-                'duration_seconds' => (int) ($manifest['duration_seconds'] ?? 0),
-                'is_published' => (bool) ($manifest['is_published'] ?? true),
-            ],
-            $recordingCode,
-            $storedPath,
-            $targetDisk,
-            $finalSizeBytes,
-            $mimeType,
-            $cache
+            $details,
+            $code,
+            $path,
+            $disk,
+            $size,
+            $details['mime_type'] ?: ($extension === 'mp4' ? 'video/mp4' : 'video/webm'),
+            $cache,
         );
+    }
 
+    private function uploadFinished(SessionRecording $recording): JsonResponse
+    {
         return response()->json([
             'status' => 'success',
             'message' => 'تم تجميع وحفظ تسجيل الحصة الكامل في المكتبة السحابية بنجاح.',
             'recording' => $recording,
-            'stream_url' => CohortLibraryController::buildSignedRecordingUrl($recording, $teacher->id),
+            'stream_url' => CohortLibraryController::buildSignedRecordingUrl($recording, (int) $recording->teacher_id),
         ], 201);
+    }
+
+    private function uploadNotFound(): JsonResponse
+    {
+        return response()->json(['status' => 'error', 'message' => 'انتهت جلسة رفع هذا الفيديو. ابدأ الرفع من جديد.'], 404);
     }
 
     /**
@@ -504,6 +436,7 @@ class LibraryController extends Controller
         $session = $this->resolveOrCreateRecordingSession($teacher, $sessionId, $cohortId, $validated['title']);
 
         $file = $request->file('video_file');
+        app(StorageSpace::class)->assertRoomFor((int) $file->getSize(), $this->resolveRecordingsDisk());
         $recordingCode = SessionRecording::generateUniqueRecordingCode();
         $clientMime = strtolower((string) ($file->getClientMimeType() ?: $file->getMimeType() ?: ''));
         $ext = $this->resolveVideoExtension($file->getClientOriginalName(), $clientMime);
@@ -873,6 +806,7 @@ class LibraryController extends Controller
         ]);
 
         $file = $request->file('file');
+        app(StorageSpace::class)->assertRoomFor((int) $file->getSize());
         $materialCode = CohortMaterial::generateUniqueMaterialCode();
         $ext = strtolower($file->getClientOriginalExtension() ?: 'pdf');
         $storedPath = $file->storeAs("materials/cohort_{$cohort->id}", "{$materialCode}.{$ext}", 'public');

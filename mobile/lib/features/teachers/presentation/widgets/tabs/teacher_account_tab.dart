@@ -1764,7 +1764,7 @@ class _TeacherAccountTabState extends State<TeacherAccountTab> {
                           style: const TextStyle(color: Colors.white70, fontSize: 11),
                         ),
                         Text(
-                          '${cs.monthlyPrice.toInt()} دج / شهرياً',
+                          cs.monthlyPrice <= 0 ? 'مجاني' : '${cs.monthlyPrice.toInt()} دج / شهرياً',
                           style: const TextStyle(color: Colors.amber, fontSize: 12, fontWeight: FontWeight.bold),
                         ),
                       ],

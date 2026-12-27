@@ -35,7 +35,7 @@ final class AdminAccessCatalog
         'students.manage' => ['students', 'تمديد الاشتراكات وربط الأولياء'],
 
         'cohorts.view' => ['cohorts', 'عرض الأفواج والدروس'],
-        'cohorts.manage' => ['cohorts', 'إغلاق الأفواج ونقل التلاميذ'],
+        'cohorts.manage' => ['cohorts', 'إغلاق الأفواج ونقل التلاميذ والموافقة على الأفواج المجانية'],
 
         'live.view' => ['live', 'متابعة مركز البث المباشر'],
         'live.monitor' => ['live', 'الدخول الخفي لمراقبة حصة'],

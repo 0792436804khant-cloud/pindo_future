@@ -480,8 +480,8 @@ class InstitutionFlowTest extends TestCase
         [, $school, $teacher] = $this->approvedSchool();
         $english = $this->schoolCohort($school, $teacher);
         $french = $this->schoolCohort($school, $teacher, ['name' => 'Fr', 'language' => 'fr', 'cefr_level' => 'A1']);
-        $maths = StudyCohort::create(['teacher_id' => $teacher->id, 'name' => 'Maths', 'subject' => 'Maths', 'academic_level' => '3AS', 'is_active' => true]);
-        $quran = StudyCohort::create(['teacher_id' => $teacher->id, 'name' => 'Tajwid', 'subject' => 'Quran', 'academic_level' => 'all', 'is_active' => true, 'track' => 'academy', 'field' => 'quran']);
+        $maths = StudyCohort::create(['teacher_id' => $teacher->id, 'name' => 'Maths', 'subject' => 'Maths', 'academic_level' => '3AS', 'is_active' => true, 'monthly_price' => 2000]);
+        $quran = StudyCohort::create(['teacher_id' => $teacher->id, 'name' => 'Tajwid', 'subject' => 'Quran', 'academic_level' => 'all', 'is_active' => true, 'track' => 'academy', 'field' => 'quran', 'monthly_price' => 1500]);
 
         $ids = fn (string $query) => collect($this->getJson('/api/v1/cohorts' . $query)->assertOk()->json('data'))->pluck('id')->sort()->values()->all();
 

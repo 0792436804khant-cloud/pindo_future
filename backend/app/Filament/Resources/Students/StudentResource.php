@@ -112,7 +112,7 @@ class StudentResource extends Resource
                         TextEntry::make('cohort.name')->label('الفوج'),
                         TextEntry::make('cohort.teacher.name')->label('الأستاذ')->placeholder('—'),
                         TextEntry::make('status')->label('الحالة')->badge(),
-                        TextEntry::make('sessions_quota')->label('رصيد الحصص'),
+                        TextEntry::make('sessions_quota')->label('رصيد الحصص')->formatStateUsing(fn (CohortMember $record) => $record->hasUnlimitedSessions() ? 'دون حد' : $record->sessions_quota),
                         TextEntry::make('sessions_attended')->label('حضر'),
                         TextEntry::make('ends_at')->label('ينتهي')->date('Y-m-d')->placeholder('—'),
                     ])
@@ -159,10 +159,9 @@ class StudentResource extends Resource
                     }
                     $before = $member->only(['ends_at', 'sessions_quota', 'status']);
                     $base = $member->ends_at && $member->ends_at->isFuture() ? $member->ends_at : now();
-                    $member->forceFill([
-                        'ends_at' => $days > 0 ? $base->copy()->addDays($days) : $member->ends_at,
-                        'sessions_quota' => (int) $member->sessions_quota + $sessions,
-                        'last_session_number' => (int) $member->last_session_number + $sessions,
+                    $openEnded = $member->status === 'active' && $member->ends_at === null;
+                    $member->addSessions($sessions)->forceFill([
+                        'ends_at' => $days > 0 && ! $openEnded ? $base->copy()->addDays($days) : $member->ends_at,
                         'status' => 'active',
                     ])->save();
                     app(CacheManagerService::class)->invalidateStudent($record->id);

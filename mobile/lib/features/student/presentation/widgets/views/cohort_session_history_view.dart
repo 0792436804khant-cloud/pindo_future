@@ -13,6 +13,7 @@ class CohortSessionHistoryView extends StatefulWidget {
   final String studentEmail;
   final String initialEnrollmentDate;
   final int remainingCredits;
+  final bool unlimitedSessions;
   final Function(String sessionId) onJoinLiveClassroom;
 
   const CohortSessionHistoryView({
@@ -25,6 +26,7 @@ class CohortSessionHistoryView extends StatefulWidget {
     required this.studentEmail,
     required this.initialEnrollmentDate,
     required this.remainingCredits,
+    this.unlimitedSessions = false,
     required this.onJoinLiveClassroom,
   });
 
@@ -38,6 +40,7 @@ class CohortSessionHistoryView extends StatefulWidget {
     required String studentEmail,
     required String initialEnrollmentDate,
     required int remainingCredits,
+    bool unlimitedSessions = false,
     required Function(String sessionId) onJoinLiveClassroom,
   }) {
     Navigator.of(context).push(
@@ -51,6 +54,7 @@ class CohortSessionHistoryView extends StatefulWidget {
           studentEmail: studentEmail,
           initialEnrollmentDate: initialEnrollmentDate,
           remainingCredits: remainingCredits,
+          unlimitedSessions: unlimitedSessions,
           onJoinLiveClassroom: onJoinLiveClassroom,
         ),
       ),
@@ -306,7 +310,7 @@ class _CohortSessionHistoryViewState extends State<CohortSessionHistoryView> {
                           border: Border.all(color: _brightCyan),
                         ),
                         child: Text(
-                          'الرصيد: ${widget.remainingCredits} حصص متبقية',
+                          widget.unlimitedSessions ? 'فوج مجاني' : 'الرصيد: ${widget.remainingCredits} حصص متبقية',
                           style: const TextStyle(color: _brightCyan, fontSize: 11, fontWeight: FontWeight.bold),
                         ),
                       ),

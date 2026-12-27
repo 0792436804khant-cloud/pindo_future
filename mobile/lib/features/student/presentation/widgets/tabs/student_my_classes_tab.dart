@@ -1,3 +1,4 @@
+import 'package:pindo_future_mobile/features/cohorts/presentation/widgets/free/my_join_requests_card.dart';
 import 'package:pindo_future_mobile/features/student/presentation/widgets/pay_extra_session_button.dart';
 import 'package:flutter/material.dart';
 import 'package:pindo_future_mobile/core/utils/session_window_helper.dart';
@@ -178,7 +179,9 @@ class _StudentMyClassesTabState extends State<StudentMyClassesTab> {
         : null;
 
     if (subs.activeCohortsCount == 0 && nextSession == null && enrolledCohorts.isEmpty) {
-      return Container(
+      return Column(children: [
+        MyJoinRequestsCard(refreshKey: widget.dashboardData),
+        Container(
         width: double.infinity,
         padding: const EdgeInsets.all(28),
         decoration: BoxDecoration(
@@ -222,11 +225,13 @@ class _StudentMyClassesTabState extends State<StudentMyClassesTab> {
             ),
           ],
         ),
-      );
+        ),
+      ]);
     }
 
     return Column(
       children: [
+        MyJoinRequestsCard(refreshKey: widget.dashboardData),
         if (enrolledCohorts.isNotEmpty)
           ...enrolledCohorts.map((c) {
             final cNext = (c.nextSession != null &&
@@ -246,6 +251,7 @@ class _StudentMyClassesTabState extends State<StudentMyClassesTab> {
                 subject: c.subject,
                 teacherName: c.teacherName,
                 remainingCredits: c.remainingSessions,
+                unlimitedSessions: c.unlimitedSessions,
                 initialEnrollmentDate: 'فوج نشط ومسجل',
                 scheduledAtRaw: cNext?.scheduledAt ?? '',
                 durationMinutes: cNext?.durationMinutes ?? 120,
@@ -327,6 +333,7 @@ class _StudentMyClassesTabState extends State<StudentMyClassesTab> {
     required String subject,
     required String teacherName,
     required int remainingCredits,
+    bool unlimitedSessions = false,
     required String initialEnrollmentDate,
     required String scheduledAtRaw,
     required int durationMinutes,
@@ -385,7 +392,7 @@ class _StudentMyClassesTabState extends State<StudentMyClassesTab> {
                 ),
               ),
               Text(
-                'الرصيد: $remainingCredits حصص',
+                unlimitedSessions ? 'فوج مجاني' : 'الرصيد: $remainingCredits حصص',
                 style: const TextStyle(color: _brightCyan, fontSize: 12, fontWeight: FontWeight.bold),
               ),
             ],
@@ -556,6 +563,7 @@ class _StudentMyClassesTabState extends State<StudentMyClassesTab> {
                 studentEmail: student.email,
                 initialEnrollmentDate: initialEnrollmentDate,
                 remainingCredits: remainingCredits,
+                unlimitedSessions: unlimitedSessions,
                 onJoinLiveClassroom: widget.onJoinLiveClassroom,
               ),
               style: OutlinedButton.styleFrom(

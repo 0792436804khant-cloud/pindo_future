@@ -1,13 +1,14 @@
-FROM php:8.4-cli-alpine
+# The fpm image also contains the command line PHP used by the workers.
+FROM php:8.4-fpm-alpine
 
 # Use official trusted extension installer to guarantee clean Alpine compilation
 COPY --from=mlocati/php-extension-installer /usr/bin/install-php-extensions /usr/local/bin/
 RUN install-php-extensions pdo_pgsql redis bcmath opcache zip pcntl intl
 
 # Install system utilities
-RUN apk add --no-cache git curl unzip bash
+RUN apk add --no-cache git curl unzip bash nginx su-exec
 
-# Configure PHP runtime limits globally in conf.d so php artisan serve child worker (php -S) inherits 512M uploads
+# PHP limits for the web processes and the workers
 RUN printf "file_uploads=On\nupload_max_filesize=512M\npost_max_size=512M\nmemory_limit=512M\nmax_execution_time=600\nmax_input_time=600\n" > /usr/local/etc/php/conf.d/99-pindo-uploads.ini
 
 # Install Composer v2
@@ -41,10 +42,13 @@ RUN rm -rf /var/www/bootstrap/cache/*.php /var/www/.env* \
 ENV PORT=8080
 EXPOSE 8080
 
-# Production entrypoint: fail-fast migrations, background workers, multi-worker server.
-# See backend/docker/start.sh (normalize CRLF in case the repo was checked out on Windows).
-RUN sed -i 's/\r$//' /var/www/docker/start.sh && chmod +x /var/www/docker/start.sh
+# Web server settings, and compressed copies of the web app so that nginx never compresses them again
+RUN cp /var/www/docker/web/php.ini /usr/local/etc/php/conf.d/98-pindo.ini \
+    && rm -f /usr/local/etc/php-fpm.d/*.conf \
+    && find /var/www/public -type f \( -name '*.js' -o -name '*.css' -o -name '*.wasm' -o -name '*.json' -o -name '*.ttf' -o -name '*.otf' -o -name '*.svg' -o -name '*.bin' \) -size +1k -exec gzip -9 -k -f {} +
 
-ENV PHP_CLI_SERVER_WORKERS=8
+# Production entrypoint: fail-fast migrations, background workers, nginx + php-fpm.
+# See backend/docker/start.sh (normalize CRLF in case the repo was checked out on Windows).
+RUN sed -i 's/\r$//' /var/www/docker/start.sh /var/www/docker/web/* && chmod +x /var/www/docker/start.sh
 
 CMD ["sh", "/var/www/docker/start.sh"]

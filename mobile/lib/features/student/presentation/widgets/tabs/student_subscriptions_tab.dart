@@ -296,13 +296,15 @@ class _StudentSubscriptionsTabState extends State<StudentSubscriptionsTab> {
                   borderRadius: BorderRadius.circular(20),
                   border: Border.all(color: statusColor),
                 ),
-                child: const Text(
-                  'فعال ومفعل ✓',
-                  style: TextStyle(color: statusColor, fontSize: 11, fontWeight: FontWeight.bold),
+                child: Text(
+                  cohort.isFree ? 'فوج مجاني ✓' : 'فعال ومفعل ✓',
+                  style: const TextStyle(color: statusColor, fontSize: 11, fontWeight: FontWeight.bold),
                 ),
               ),
               Text(
-                cohort.liveAccess
+                cohort.unlimitedSessions
+                    ? 'الحصص: دون حد'
+                    : cohort.liveAccess
                     ? 'الرصيد المتبقي: ${cohort.remainingSessions} / ${cohort.sessionsQuota} حصص'
                     : 'المكتبة فقط',
                 style: const TextStyle(color: _brightCyan, fontSize: 12, fontWeight: FontWeight.bold),
@@ -346,7 +348,9 @@ class _StudentSubscriptionsTabState extends State<StudentSubscriptionsTab> {
           ),
           const SizedBox(height: 6),
           Text(
-            'تاريخ انتهاء الصلاحية: ${cohort.endsAt ?? 'بدون تاريخ محدد'}',
+            cohort.isFree && cohort.endsAt == null
+                ? 'لا يوجد ما تدفعه أو تجدده في هذا الفوج'
+                : 'تاريخ انتهاء الصلاحية: ${cohort.endsAt ?? 'بدون تاريخ محدد'}',
             style: const TextStyle(color: Colors.white54, fontSize: 11),
           ),
           if (offer != null && offer.isPaid) ...[

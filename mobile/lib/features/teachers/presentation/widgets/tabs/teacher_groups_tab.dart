@@ -1,4 +1,5 @@
 import 'package:pindo_future_mobile/features/cohorts/domain/entities/cohort_offers.dart';
+import 'package:pindo_future_mobile/features/cohorts/presentation/widgets/free/free_review_box.dart';
 import 'package:pindo_future_mobile/features/teachers/presentation/widgets/modals/edit_cohort_offers_modal.dart';
 import 'package:flutter/material.dart';
 import 'package:pindo_future_mobile/core/network/api_client.dart';
@@ -229,7 +230,7 @@ class _TeacherGroupsTabState extends State<TeacherGroupsTab> {
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Text(
-                  cohort.isActive ? '🟢 التسجيل مفتوح' : '🔴 التسجيل مغلق',
+                  cohort.isActive ? (cohort.offers.isFree ? '🎁 مجاني، بطلب' : '🟢 التسجيل مفتوح') : '🔴 التسجيل مغلق',
                   style: TextStyle(
                     color: cohort.isActive ? const Color(0xFF10B981) : Colors.redAccent,
                     fontSize: 11,
@@ -271,11 +272,13 @@ class _TeacherGroupsTabState extends State<TeacherGroupsTab> {
                   border: Border.all(color: _brightCyan.withValues(alpha: 0.3)),
                 ),
                 child: Text(
-                  'الحصص المشمولة: من 1 إلى ${cohort.includedSessionsCount} حصص',
+                  cohort.offers.isFree
+                      ? 'كل الحصص مجانية'
+                      : 'الحصص المشمولة: من 1 إلى ${cohort.includedSessionsCount} حصص',
                   style: const TextStyle(color: _brightCyan, fontSize: 11, fontWeight: FontWeight.bold),
                 ),
               ),
-              if (cohort.extraSessionsCount > 0)
+              if (!cohort.offers.isFree && cohort.extraSessionsCount > 0)
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                   decoration: BoxDecoration(
@@ -299,6 +302,14 @@ class _TeacherGroupsTabState extends State<TeacherGroupsTab> {
             ],
           ),
 
+          FreeReviewBox(
+            cohortId: cohort.id,
+            review: cohort.freeReview,
+            waitingRequests: cohort.waitingRequests,
+            canAgree: !cohort.belongsToInstitution,
+            onChanged: widget.onRefresh,
+          ),
+
           if (cohort.belongsToInstitution) ...[
             const SizedBox(height: 10),
             Container(
@@ -313,7 +324,7 @@ class _TeacherGroupsTabState extends State<TeacherGroupsTab> {
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    'فوج «${cohort.institutionName ?? 'مؤسسة'}» • مداخيله تُدفع للمؤسسة',
+                    'فوج «${cohort.institutionName ?? 'مؤسسة'}»${cohort.offers.isFree ? '' : ' • مداخيله تُدفع للمؤسسة'}',
                     style: const TextStyle(color: Color(0xFF99F6E4), fontSize: 12),
                   ),
                 ),

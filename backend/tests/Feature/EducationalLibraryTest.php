@@ -610,8 +610,7 @@ class EducationalLibraryTest extends TestCase
                 'title' => 'حصة',
                 'filename' => 'live.webm',
                 'total_size_bytes' => 2000,
-                'total_chunks' => 1,
-                'chunk_size_bytes' => 2000,
+                'total_chunks' => 1, // an older app: it does not tell the size of its parts
             ])
             ->assertStatus(201)
             ->json('upload_id');

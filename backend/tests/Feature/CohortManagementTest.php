@@ -113,6 +113,7 @@ class CohortManagementTest extends TestCase
             'subject' => 'Maths',
             'academic_level' => '3AS BAC',
             'stream' => 'علوم تجريبية',
+            'monthly_price' => 2000,
             'max_students' => 50,
             'is_active' => true,
         ]);
@@ -151,9 +152,12 @@ class CohortManagementTest extends TestCase
             'is_active' => true,
         ]);
 
-        // Student 1 joins
-        $join1 = $this->actingAs($student1)->postJson("/api/v1/student/cohorts/{$cohort->id}/join");
-        $join1->assertStatus(201);
+        // Free: the administration agrees, the student asks, the teacher accepts.
+        $cohort->forceFill(['free_status' => 'approved'])->saveQuietly();
+        $ask = fn (User $student) => $this->actingAs($student)->postJson("/api/v1/student/cohorts/{$cohort->id}/join", ['by_request' => true]);
+        $accept = fn (User $student) => $this->actingAs($teacher)->postJson('/api/v1/cohort-join-requests/' . \App\Models\CohortJoinRequest::where('student_id', $student->id)->latest('id')->value('id') . '/accept');
+        $ask($student1)->assertStatus(202);
+        $accept($student1)->assertOk();
         $this->assertEquals(1, $cohort->fresh()->enrolled_count);
 
         // Student 1 duplicate join returns 422
@@ -170,8 +174,8 @@ class CohortManagementTest extends TestCase
         $this->assertEquals(0, $cohort->fresh()->enrolled_count);
 
         // Now Student 2 can join
-        $join2Success = $this->actingAs($student2)->postJson("/api/v1/student/cohorts/{$cohort->id}/join");
-        $join2Success->assertStatus(201);
+        $ask($student2)->assertStatus(202);
+        $accept($student2)->assertOk();
         $this->assertEquals(1, $cohort->fresh()->enrolled_count);
     }
 

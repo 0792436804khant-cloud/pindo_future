@@ -5,11 +5,14 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\ClassroomSession;
 use App\Models\CohortChatMessage;
+use App\Models\CohortMember;
 use App\Models\CohortMessageRead;
 use App\Models\StudyCohort;
 use App\Models\User;
+use App\Services\Chat\CohortChatFeed;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
@@ -26,11 +29,14 @@ class CohortChatController extends Controller
         'jpg', 'jpeg', 'png', 'webp', 'gif', 'mp3', 'm4a', 'ogg', 'wav', 'mp4',
     ];
 
+    /** Different emojis on one message. */
+    private const MAX_REACTIONS = 24;
+
     /**
      * List all cohort chat rooms accessible to the authenticated teacher, student, or admin.
      * Includes persisted last message preview, unread count, members count, and live broadcast flag.
      */
-    public function rooms(Request $request): JsonResponse
+    public function rooms(Request $request, CohortChatFeed $feed): JsonResponse
     {
         $user = $request->user();
         $roleStr = is_string($user->role) ? $user->role : ($user->role?->value ?? 'student');
@@ -59,21 +65,15 @@ class CohortChatController extends Controller
                 ->all()
             : [];
 
-        $rooms = $cohorts->map(function (StudyCohort $cohort) use ($user, $liveCohortIds) {
-            $latestMsg = CohortChatMessage::where('cohort_id', $cohort->id)
-                ->with('sender:id,name')
-                ->latest('created_at')
-                ->first();
+        $newest = $feed->newestMessages($cohortIds);
+        $unread = $feed->unreadCounts($cohortIds, $user->id);
+        $members = CohortMember::whereIn('cohort_id', $cohortIds)->where('status', 'active')
+            ->groupBy('cohort_id')->selectRaw('cohort_id, count(*) as members')->pluck('members', 'cohort_id');
 
-            $unreadCount = CohortChatMessage::where('cohort_id', $cohort->id)
-                ->where('sender_id', '!=', $user->id)
-                ->whereDoesntHave('reads', function ($q) use ($user) {
-                    $q->where('user_id', $user->id)->whereNotNull('read_at');
-                })
-                ->count();
-
-            $activeMembersCount = $cohort->members()->where('status', 'active')->count();
-            $totalMembersCount = $activeMembersCount + ($cohort->teacher_id ? 1 : 0);
+        $rooms = $cohorts->map(function (StudyCohort $cohort) use ($newest, $unread, $members, $liveCohortIds) {
+            $latestMsg = $newest->get($cohort->id);
+            $unreadCount = (int) $unread->get($cohort->id, 0);
+            $totalMembersCount = (int) $members->get($cohort->id, 0) + ($cohort->teacher_id ? 1 : 0);
 
             $isLiveNow = isset($liveCohortIds[$cohort->id]);
 
@@ -120,51 +120,35 @@ class CohortChatController extends Controller
      * List cohort chat messages, mark incoming messages delivered+read by the
      * current user, and include full social-style delivery/read receipt telemetry.
      */
-    public function index(string $cohortIdentifier, Request $request): JsonResponse
+    public function index(string $cohortIdentifier, Request $request, CohortChatFeed $feed): JsonResponse
     {
+        $validated = $request->validate([
+            // The version of the room the app already has: the answer is one line when nothing changed.
+            'known_version' => ['sometimes', 'nullable', 'string', 'max:40'],
+            // "counts": the names of the readers are asked for separately (see readers()).
+            'receipts' => ['sometimes', 'string', 'in:counts,names'],
+        ]);
         $user = $request->user();
         $cohort = $this->resolveAuthorizedCohort($cohortIdentifier, $user);
 
-        // Batch mark ONLY unread incoming messages as delivered & read (avoids O(N) SQL queries on months of history)
-        $now = now();
-        $unreadIds = CohortChatMessage::where('cohort_id', $cohort->id)
-            ->where('sender_id', '!=', $user->id)
-            ->whereDoesntHave('reads', function ($q) use ($user) {
-                $q->where('user_id', $user->id)->whereNotNull('read_at');
-            })
-            ->pluck('id');
-
-        if ($unreadIds->isNotEmpty()) {
-            $timestampStr = $now->toDateTimeString();
-            foreach ($unreadIds->chunk(200) as $chunk) {
-                $rows = $chunk->map(fn ($msgId) => [
-                    'message_id' => $msgId,
-                    'user_id' => $user->id,
-                    'delivered_at' => $timestampStr,
-                    'read_at' => $timestampStr,
-                    'created_at' => $timestampStr,
-                    'updated_at' => $timestampStr,
-                ])->values()->all();
-
-                CohortMessageRead::upsert(
-                    $rows,
-                    ['message_id', 'user_id'],
-                    ['delivered_at', 'read_at', 'updated_at']
-                );
-            }
+        $version = $feed->version($cohort->id);
+        if (($validated['known_version'] ?? null) === $version) {
+            return response()->json(['status' => 'success', 'data' => ['unchanged' => true, 'version' => $version]]);
         }
 
-        // Load all active cohort members + teacher for receipt comparison
-        $cohortParticipants = $this->getCohortParticipants($cohort);
+        $feed->markRead($cohort, $user, $version);
 
-        $messages = CohortChatMessage::where('cohort_id', $cohort->id)
-            ->with(['sender:id,name,role', 'reads.user:id,name,role'])
-            ->orderByDesc('created_at')
-            ->limit(100)
-            ->get()
-            ->reverse()
-            ->values()
-            ->map(fn (CohortChatMessage $m) => $this->formatMessage($m, $cohort, $cohortParticipants, $user->id));
+        $messages = $feed->latest($cohort);
+        $mine = $messages->where('sender_id', $user->id);
+        $membersCount = $feed->membersCount($cohort);
+        $readCounts = $feed->readCounts($cohort, $mine);
+
+        // Apps up to 1.0.28 show the names from this list.
+        $withNames = ($validated['receipts'] ?? 'names') === 'names' && $mine->isNotEmpty();
+        $participants = $withNames ? $feed->participants($cohort) : collect();
+        $reads = $withNames
+            ? CohortMessageRead::whereIn('message_id', $mine->pluck('id'))->toBase()->get(['message_id', 'user_id', 'read_at'])->groupBy('message_id')
+            : collect();
 
         return response()->json([
             'status' => 'success',
@@ -172,16 +156,40 @@ class CohortChatController extends Controller
                 'cohort_id' => $cohort->id,
                 'cohort_code' => $cohort->cohort_code,
                 'cohort_name' => $cohort->name,
-                'members_count' => $cohortParticipants->count(),
-                'messages' => $messages,
+                'members_count' => $membersCount,
+                'version' => $version,
+                'messages' => $messages->map(fn (CohortChatMessage $m) => $this->formatMessage(
+                    $m,
+                    $cohort,
+                    $user->id,
+                    max(0, $membersCount - 1),
+                    $readCounts->get($m->id, 0),
+                    $withNames && $m->sender_id === $user->id ? $feed->readers($m, $participants, $reads->get($m->id, collect())) : null,
+                )),
             ],
+        ]);
+    }
+
+    /**
+     * Who has read one message: for its sender and for the teacher of the cohort.
+     */
+    public function readers(string $cohortIdentifier, int $messageId, Request $request, CohortChatFeed $feed): JsonResponse
+    {
+        $user = $request->user();
+        $cohort = $this->resolveAuthorizedCohort($cohortIdentifier, $user);
+        $message = CohortChatMessage::where('cohort_id', $cohort->id)->findOrFail($messageId);
+        abort_unless($message->sender_id === $user->id || $cohort->teacher_id === $user->id, 403);
+
+        return response()->json([
+            'status' => 'success',
+            'data' => $feed->readers($message, $feed->participants($cohort), $message->reads()->toBase()->get(['user_id', 'read_at'])),
         ]);
     }
 
     /**
      * Send a new message to the cohort chat room.
      */
-    public function store(string $cohortIdentifier, Request $request): JsonResponse
+    public function store(string $cohortIdentifier, Request $request, CohortChatFeed $feed): JsonResponse
     {
         $user = $request->user();
         $cohort = $this->resolveAuthorizedCohort($cohortIdentifier, $user);
@@ -270,12 +278,12 @@ class CohortChatController extends Controller
             'reactions' => [],
         ]);
 
-        $msg->load(['sender:id,name,role', 'reads.user:id,name,role']);
-        $cohortParticipants = $this->getCohortParticipants($cohort);
+        $msg->load('sender:id,name,role');
+        $participants = $feed->participants($cohort);
 
         return response()->json([
             'status' => 'success',
-            'data' => $this->formatMessage($msg, $cohort, $cohortParticipants, $user->id),
+            'data' => $this->formatMessage($msg, $cohort, $user->id, max(0, $participants->count() - 1), 0, $feed->readers($msg, $participants, collect())),
         ], 201);
     }
 
@@ -290,13 +298,11 @@ class CohortChatController extends Controller
         $msg = CohortChatMessage::where('cohort_id', $cohort->id)->findOrFail($messageId);
         if ($msg->sender_id !== $user->id) {
             $now = now();
-            $read = CohortMessageRead::firstOrNew([
-                'message_id' => $msg->id,
-                'user_id' => $user->id,
-            ]);
-            $read->delivered_at = $read->delivered_at ?? $now;
-            $read->read_at = $read->read_at ?? $now;
-            $read->save();
+            CohortMessageRead::upsert(
+                [['message_id' => $msg->id, 'user_id' => $user->id, 'delivered_at' => $now, 'read_at' => $now]],
+                ['message_id', 'user_id'],
+                ['updated_at'],
+            );
         }
 
         return response()->json(['status' => 'success']);
@@ -314,17 +320,19 @@ class CohortChatController extends Controller
             'emoji' => ['required', 'string', 'max:16'],
         ]);
 
-        $msg = CohortChatMessage::where('cohort_id', $cohort->id)->findOrFail($messageId);
-        $reactions = is_array($msg->reactions) ? $msg->reactions : [];
-        $emoji = $validated['emoji'];
+        // One at a time, otherwise two people who react together erase each other's emoji.
+        $reactions = DB::transaction(function () use ($cohort, $messageId, $validated) {
+            $msg = CohortChatMessage::where('cohort_id', $cohort->id)->lockForUpdate()->findOrFail($messageId);
+            $reactions = is_array($msg->reactions) ? $msg->reactions : [];
+            if (in_array($validated['emoji'], $reactions, true)) {
+                $reactions = array_values(array_diff($reactions, [$validated['emoji']]));
+            } elseif (count($reactions) < self::MAX_REACTIONS) {
+                $reactions[] = $validated['emoji'];
+            }
+            $msg->update(['reactions' => $reactions]);
 
-        if (in_array($emoji, $reactions, true)) {
-            $reactions = array_values(array_diff($reactions, [$emoji]));
-        } else {
-            $reactions[] = $emoji;
-        }
-
-        $msg->update(['reactions' => $reactions]);
+            return $reactions;
+        });
 
         return response()->json([
             'status' => 'success',
@@ -377,75 +385,15 @@ class CohortChatController extends Controller
         return $cohort;
     }
 
-    private function getCohortParticipants(StudyCohort $cohort)
-    {
-        $students = $cohort->members()
-            ->where('status', 'active')
-            ->with('student:id,name,role')
-            ->get()
-            ->map(fn ($m) => [
-                'user_id' => $m->student_id,
-                'name' => $m->student?->name ?? 'طالب',
-                'role' => 'student',
-            ]);
-
-        $cohort->loadMissing('teacher:id,name');
-        if ($cohort->teacher) {
-            $students->push([
-                'user_id' => $cohort->teacher->id,
-                'name' => $cohort->teacher->name,
-                'role' => 'teacher',
-            ]);
-        }
-
-        return $students->unique('user_id')->values();
-    }
-
+    /** @param array{read_by: list<array<string, mixed>>, unread_by: list<array<string, mixed>>}|null $readers */
     private function formatMessage(
         CohortChatMessage $m,
         StudyCohort $cohort,
-        $participants,
-        int $currentUserId
+        int $currentUserId,
+        int $recipients,
+        int $readCount,
+        ?array $readers,
     ): array {
-        $recipients = $participants->where('user_id', '!=', $m->sender_id)->values();
-        $readsByUserId = $m->reads->keyBy('user_id');
-
-        $readBy = [];
-        $unreadBy = [];
-        $deliveredCount = 0;
-
-        foreach ($recipients as $p) {
-            $rec = $readsByUserId->get($p['user_id']);
-            if ($rec && $rec->read_at) {
-                $deliveredCount++;
-                $readBy[] = [
-                    'user_id' => $p['user_id'],
-                    'name' => $p['name'],
-                    'role' => $p['role'],
-                    'read_at' => $rec->read_at->toIso8601String(),
-                ];
-            } else {
-                if ($rec && $rec->delivered_at) {
-                    $deliveredCount++;
-                }
-                $unreadBy[] = [
-                    'user_id' => $p['user_id'],
-                    'name' => $p['name'],
-                    'role' => $p['role'],
-                ];
-            }
-        }
-
-        $readCount = count($readBy);
-        $totalRecipients = $recipients->count();
-
-        $deliveryStatus = 'sent';
-        if ($readCount > 0) {
-            $deliveryStatus = 'read';
-        } elseif ($deliveredCount > 0) {
-            $deliveryStatus = 'delivered';
-        }
-
         return [
             'id' => (string) $m->id,
             'cohort_id' => (string) $cohort->id,
@@ -465,12 +413,12 @@ class CohortChatController extends Controller
             'reactions' => $m->reactions ?? [],
             'timestamp' => $m->created_at?->toIso8601String(),
             'is_mine' => $m->sender_id === $currentUserId,
-            'delivery_status' => $deliveryStatus,
-            'delivered_count' => $deliveredCount,
+            'delivery_status' => $readCount > 0 ? 'read' : 'sent',
+            'delivered_count' => $readCount,
             'read_count' => $readCount,
-            'total_recipients' => $totalRecipients,
-            'read_by' => $readBy,
-            'unread_by' => $unreadBy,
+            'total_recipients' => $recipients,
+            'read_by' => $readers['read_by'] ?? [],
+            'unread_by' => $readers['unread_by'] ?? [],
         ];
     }
 

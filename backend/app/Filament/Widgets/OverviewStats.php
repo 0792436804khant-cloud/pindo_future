@@ -4,6 +4,7 @@ namespace App\Filament\Widgets;
 
 use App\Filament\Concerns\AdminFormat;
 use App\Filament\Concerns\AdminGate;
+use App\Filament\Resources\Cohorts\CohortResource;
 use App\Models\ClassroomSession;
 use App\Models\ContentReport;
 use App\Models\LiveAlert;
@@ -11,6 +12,7 @@ use App\Models\Order;
 use App\Models\TeacherEarning;
 use App\Models\TeacherPayout;
 use App\Models\User;
+use App\Services\Library\StorageSpace;
 use App\Services\Payments\ReceiptQueue;
 use Filament\Support\Icons\Heroicon;
 use Filament\Widgets\StatsOverviewWidget;
@@ -53,6 +55,12 @@ class OverviewStats extends StatsOverviewWidget
                 ->icon(Heroicon::OutlinedIdentification)
                 ->url(url('/control/teachers'));
         }
+        if ($can('cohorts.manage') && ($free = CohortResource::freeWaiting()) > 0) {
+            $stats[] = Stat::make('أفواج مجانية تنتظر موافقتك', $free)
+                ->color('warning')
+                ->icon(Heroicon::OutlinedGift)
+                ->url(url('/control/cohorts?tab=free_waiting'));
+        }
         if ($can('receipts.view')) {
             ['waiting' => $receipts, 'late' => $late] = app(ReceiptQueue::class)->counts();
             $stats[] = Stat::make('وصولات بانتظار المراجعة', $receipts)
@@ -83,6 +91,13 @@ class OverviewStats extends StatsOverviewWidget
                 ->color('success')
                 ->icon(Heroicon::OutlinedPresentationChartLine)
                 ->chart($this->dailyRevenue());
+        }
+        if ($can('settings.manage') && ($used = app(StorageSpace::class)->usedPercent()) !== null) {
+            $freeGb = app(StorageSpace::class)->freeBytes() / 1073741824;
+            $stats[] = Stat::make('مساحة التخزين', "{$used}%")
+                ->description('الباقي ' . number_format($freeGb, 1) . ' غيغابايت')
+                ->color($used >= config('uploads.warn_percent') ? 'danger' : 'gray')
+                ->icon(Heroicon::OutlinedServerStack);
         }
         if ($can('students.view')) {
             $stats[] = Stat::make('التلاميذ', User::where('role', 'student')->count())

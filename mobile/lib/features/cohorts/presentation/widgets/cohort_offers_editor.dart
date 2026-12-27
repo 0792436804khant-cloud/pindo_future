@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/config/platform_payment_config.dart';
 import '../../domain/entities/cohort_offers.dart';
+import 'free/free_ui.dart';
 
 /// The offers being edited in a form: which ones are sold and at what price.
 class CohortOffersController extends ChangeNotifier {
@@ -50,6 +51,12 @@ class CohortOffersController extends ChangeNotifier {
         bundle: _price(CohortOffers.fullBundle),
       );
 
+  /// Everything sold here costs nothing.
+  bool get allFree => _sold.containsValue(true) && error == null && offers.isFree;
+
+  /// At least one offer is free, so the administration has to agree first.
+  bool get someFree => types.any((t) => offers.priceOf(t) == 0);
+
   /// Why the offers cannot be saved, in words; null when they are fine. The server checks the same.
   String? get error {
     if (!_sold.containsValue(true)) return 'اختر عرضاً واحداً على الأقل: الحصص، المكتبة، أو الاثنين معاً.';
@@ -69,7 +76,7 @@ class CohortOffersController extends ChangeNotifier {
   }
 
   String? get extraError =>
-      extraIsPaid && (int.tryParse(extraPrice.text.trim()) ?? 0) <= 0 ? 'اكتب سعر الحصة الإضافية.' : null;
+      extraIsPaid && !allFree && (int.tryParse(extraPrice.text.trim()) ?? 0) <= 0 ? 'اكتب سعر الحصة الإضافية.' : null;
 
   Map<String, dynamic> toPayload() {
     final o = offers;
@@ -84,8 +91,8 @@ class CohortOffersController extends ChangeNotifier {
   }
 
   Map<String, dynamic> extraPayload() => {
-        'extra_sessions_is_paid': extraIsPaid,
-        'extra_session_price_dzd': extraIsPaid ? (double.tryParse(extraPrice.text.trim()) ?? 0.0) : 0.0,
+        'extra_sessions_is_paid': extraIsPaid && !allFree,
+        'extra_session_price_dzd': extraIsPaid && !allFree ? (double.tryParse(extraPrice.text.trim()) ?? 0.0) : 0.0,
       };
 
   @override
@@ -161,7 +168,7 @@ class CohortOffersEditor extends StatelessWidget {
                     _ => '$netLabel: ${_net(type)} دج',
                   },
                 ),
-              if (withExtraSessions)
+              if (withExtraSessions && !controller.allFree)
                 _row(
                   id: 'extra',
                   title: 'الحصص الإضافية مدفوعة',
@@ -171,6 +178,16 @@ class CohortOffersEditor extends StatelessWidget {
                   onChanged: controller.setExtraIsPaid,
                   field: controller.extraPrice,
                   net: 'للحصة الواحدة',
+                ),
+              if (controller.someFree)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: FreeUi.note(
+                    'السعر 0 يعني مجاني: توافق الإدارة أولاً، ثم يرسل التلميذ طلب دخول وأنت تقبله أو ترفضه. لا يظهر له أي دفع.',
+                    FreeUi.green,
+                    icon: Icons.volunteer_activism_rounded,
+                    key: const Key('offers_free_note'),
+                  ),
                 ),
               if (error != null)
                 Padding(

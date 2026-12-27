@@ -16,6 +16,7 @@ use App\Services\Cohorts\SessionQuotaService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 
 class ClassroomInteractionController extends Controller
 {
@@ -146,12 +147,19 @@ class ClassroomInteractionController extends Controller
             $quota->enter($session, $user);
         }
 
-        $attendance = ClassroomAttendance::create([
-            'session_id' => $session->session_id,
-            'user_id' => $user->id,
-            'role' => $user->role ?? 'student',
-            'joined_at' => now(),
-        ]);
+        // One row per person and class (LiveAttendanceService fills in the real times): asking twice, or
+        // coming back after a cut, must not count as attending two classes.
+        $attendance = DB::transaction(function () use ($session, $user) {
+            ClassroomSession::whereKey($session->id)->lockForUpdate()->first();
+
+            return ClassroomAttendance::where('session_id', $session->session_id)->where('user_id', $user->id)->oldest('id')->first()
+                ?? ClassroomAttendance::create([
+                    'session_id' => $session->session_id,
+                    'user_id' => $user->id,
+                    'role' => $user->role ?? 'student',
+                    'joined_at' => now(),
+                ]);
+        });
 
         $activeAttendeesCount = ClassroomAttendance::where('session_id', $session->session_id)
             ->whereNull('left_at')

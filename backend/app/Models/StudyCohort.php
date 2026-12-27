@@ -2,12 +2,16 @@
 
 namespace App\Models;
 
+use App\Services\Admin\AdminActionException;
+use App\Services\Cohorts\FreeCohortService;
 use App\Support\CohortOffers;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Str;
 
 class StudyCohort extends Model
@@ -60,7 +64,8 @@ class StudyCohort extends Model
         'level_label',
     ];
 
-    protected $hidden = ['previous_offers'];
+    // The state of the free offers is for the owner only (FreeCohortService::state).
+    protected $hidden = ['previous_offers', 'free_status', 'free_max_students', 'free_until'];
 
     protected $casts = [
         'max_students' => 'integer',
@@ -80,6 +85,8 @@ class StudyCohort extends Model
         'extra_session_price_dzd' => 'float',
         'schedule' => 'array',
         'is_active' => 'boolean',
+        'free_max_students' => 'integer',
+        'free_until' => 'date',
     ];
 
     protected static function boot()
@@ -92,7 +99,11 @@ class StudyCohort extends Model
             $cleanup->deleteAfterCommit($cleanup->filesOfCohort($cohort));
         });
 
-        static::saving(fn (StudyCohort $cohort) => CohortOffers::sync($cohort));
+        static::saving(function (StudyCohort $cohort) {
+            CohortOffers::sync($cohort);
+            FreeCohortService::mark($cohort);
+        });
+        static::saved(fn (StudyCohort $cohort) => app(FreeCohortService::class)->follow($cohort));
 
         static::creating(function (StudyCohort $cohort) {
             if (empty($cohort->cohort_code)) {
@@ -251,10 +262,99 @@ class StudyCohort extends Model
     }
 
     /**
+     * The offers with price 0. They are entered by a request, once the administration agreed.
+     *
+     * @return list<string>
+     */
+    public function freePackages(bool $original = false): array
+    {
+        $value = fn (string $column) => $original ? $this->getOriginal($column) : $this->{$column};
+
+        return array_values(array_filter(
+            self::PACKAGES,
+            fn (string $package) => $value(CohortOffers::COLUMNS[$package][0]) && (float) $value(CohortOffers::COLUMNS[$package][1]) <= 0
+        ));
+    }
+
+    /** The administration agreed to the free offers, and the agreed time is not over. */
+    public function freeEntryOpen(): bool
+    {
+        return $this->free_status === CohortFreeAgreement::APPROVED
+            && ($this->free_until === null || $this->free_until->endOfDay()->isFuture());
+    }
+
+    /** Places left for students who enter without paying: the cohort's, and those agreed on. */
+    public function freePlacesLeft(): int
+    {
+        $left = (int) $this->max_students - (int) $this->enrolled_count;
+        if ($this->free_max_students !== null) {
+            $inside = $this->isFree()
+                ? (int) $this->enrolled_count
+                : $this->members()->where('status', 'active')->where('price_paid_dzd', '<=', 0)->count();
+            $left = min($left, $this->free_max_students - $inside);
+        }
+
+        return max(0, $left);
+    }
+
+    /** What students may find: a cohort with only free offers is hidden until it is approved. */
+    public function scopeOpenToStudents(Builder $query): Builder
+    {
+        return $query->where('is_active', true)->where(fn (Builder $q) => $q
+            ->whereNull('free_status')
+            ->orWhereRaw('(live_sessions_price + library_price + bundle_price) > 0')
+            ->orWhere(fn (Builder $q) => $q->where('free_status', CohortFreeAgreement::APPROVED)
+                ->where(fn (Builder $q) => $q->whereNull('free_until')->orWhereDate('free_until', '>=', today()))));
+    }
+
+    /**
+     * The cohort as students see it: free offers that are not open are not offered. A copy to show,
+     * never to save.
+     */
+    public function asSeenByStudents(): static
+    {
+        if ($this->free_status === null || $this->freeEntryOpen()) {
+            return $this;
+        }
+        $shown = clone $this;
+        foreach ($this->freePackages() as $package) {
+            $shown->setAttribute(CohortOffers::COLUMNS[$package][0], false);
+        }
+        $shown->include_library = $shown->sells_library || $shown->sells_bundle;
+
+        return $shown;
+    }
+
+    /** The current agreement about the free offers. */
+    public function freeAgreement(): HasOne
+    {
+        return $this->hasOne(CohortFreeAgreement::class, 'cohort_id')
+            ->ofMany(['id' => 'max'], fn (Builder $q) => $q->where('status', '!=', CohortFreeAgreement::CLOSED));
+    }
+
+    public function freeAgreements(): HasMany
+    {
+        return $this->hasMany(CohortFreeAgreement::class, 'cohort_id');
+    }
+
+    public function joinRequests(): HasMany
+    {
+        return $this->hasMany(CohortJoinRequest::class, 'cohort_id');
+    }
+
+    /** An extra class with a price needs a cohort that sells something. */
+    public function assertCanSellExtraSession(string $category): void
+    {
+        if ($category === ClassroomSession::CATEGORY_EXTRA_PAID && $this->isFree()) {
+            throw new AdminActionException('هذا الفوج مجاني، فلا تُباع فيه حصص إضافية. اختر «حصة إضافية مجانية».');
+        }
+    }
+
+    /**
      * What a student can choose today. Live sessions alone are left out when the bundle gives the
      * library for the same price.
      *
-     * @return list<array{package_type: string, name: string, price_dzd: float, sessions_count: int}>
+     * @return list<array{package_type: string, name: string, price_dzd: float, sessions_count: int, by_request: bool}>
      */
     public function offers(): array
     {
@@ -269,6 +369,8 @@ class StudyCohort extends Model
                 'name' => Order::PRODUCT_LABELS[$package],
                 'price_dzd' => $price,
                 'sessions_count' => $package === self::PACKAGE_LIBRARY_ONLY ? 0 : $this->sessionsPerCycle(),
+                // Nothing to pay: the student sends a request and the teacher answers it.
+                'by_request' => $price <= 0,
             ];
         }
 

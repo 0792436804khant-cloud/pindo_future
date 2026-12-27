@@ -25,17 +25,14 @@ class TeacherDashboardController extends Controller
     {
         $teacher = $request->user();
 
-        if (\Illuminate\Support\Facades\Cache::add("pindo:rem_tick:{$teacher->id}", 1, 45)) {
-            app(\App\Services\NotificationService::class)->dispatchUpcomingSessionReminders($teacher->id);
-        }
-
         $cacheKey = "teacher:dashboard:{$teacher->id}";
         $buildPayload = function () use ($teacher) {
                 $now = Carbon::now();
 
                 // 1. Cohorts and Students Metrics
                 $cohorts = StudyCohort::where('teacher_id', $teacher->id)
-                    ->with('institution:id,name')
+                    ->with(['institution:id,name', 'freeAgreement'])
+                    ->withCount(['joinRequests as waiting_requests' => fn ($q) => $q->where('status', \App\Models\CohortJoinRequest::PENDING)])
                     ->orderByDesc('created_at')
                     ->get();
         $cohortIds = $cohorts->pluck('id')->toArray();
@@ -201,6 +198,8 @@ class TeacherDashboardController extends Controller
                 'sells_bundle' => $c->sells_bundle,
                 'bundle_price' => (float) $c->bundle_price,
                 'offers' => $c->offers(),
+                'free_review' => app(\App\Services\Cohorts\FreeCohortService::class)->state($c),
+                'waiting_requests' => (int) $c->waiting_requests,
                 'is_active' => $c->is_active,
                 'has_library' => (bool) $c->include_library,
                 'included_sessions_count' => (int) ($c->included_sessions_count ?? 8),

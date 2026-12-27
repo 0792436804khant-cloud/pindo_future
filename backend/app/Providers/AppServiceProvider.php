@@ -59,7 +59,7 @@ class AppServiceProvider extends ServiceProvider
             User::class => ['name', 'role', 'suspended_at', 'is_verified', 'teaching_subjects', 'teaching_levels', 'teacher_id'],
             TeacherPlatform::class => ['headline', 'settings'],
             Institution::class => ['name', 'status', 'headline', 'city', 'specialties', 'logo_path', 'type', 'slug'],
-            StudyCohort::class => ['name', 'subject', 'stream', 'academic_level', 'description', 'is_active', 'teacher_id', 'institution_id'],
+            StudyCohort::class => ['name', 'subject', 'stream', 'academic_level', 'description', 'is_active', 'teacher_id', 'institution_id', 'sells_live', 'sells_library', 'sells_bundle', 'free_status'],
         ];
         foreach ($searched as $model => $columns) {
             $model::saved(fn ($record) => $record->wasRecentlyCreated || $record->wasChanged($columns) ? SearchIndex::forget() : null);

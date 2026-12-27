@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:pindo_future_mobile/features/cohorts/domain/entities/free_cohort.dart';
 import 'package:pindo_future_mobile/core/utils/session_window_helper.dart';
 import 'package:pindo_future_mobile/features/cohorts/domain/entities/cohort_offers.dart';
 
@@ -1119,6 +1120,12 @@ class TeacherCohortItem {
 
   bool get belongsToInstitution => institutionId != null;
 
+  /// The agreement with the administration when the cohort offers something free.
+  final FreeReview? freeReview;
+
+  /// Students who ask to enter and wait for an answer.
+  final int waitingRequests;
+
   const TeacherCohortItem({
     required this.id,
     required this.cohortCode,
@@ -1140,6 +1147,8 @@ class TeacherCohortItem {
     this.extraSessionPriceDzd = 0.0,
     this.institutionId,
     this.institutionName,
+    this.freeReview,
+    this.waitingRequests = 0,
     CohortOffers? offers,
   })  : _offers = offers,
         liveSessionsPrice = liveSessionsPrice ?? monthlyPrice,
@@ -1173,6 +1182,8 @@ class TeacherCohortItem {
       extraSessionPriceDzd: json['extra_session_price_dzd'] is num ? (json['extra_session_price_dzd'] as num).toDouble() : 0.0,
       institutionId: json['institution_id'] is num ? (json['institution_id'] as num).toInt() : null,
       institutionName: json['institution_name']?.toString(),
+      freeReview: FreeReview.fromJson(json['free_review']),
+      waitingRequests: json['waiting_requests'] is num ? (json['waiting_requests'] as num).toInt() : 0,
     );
   }
 }

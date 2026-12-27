@@ -59,6 +59,31 @@ class CohortMember extends Model
         });
     }
 
+    /** Quota 0: classes are not counted down (a free cohort, where there is nothing to renew). */
+    public function hasUnlimitedSessions(): bool
+    {
+        return $this->live_access !== false && $this->sessions_quota === 0;
+    }
+
+    /** The quota to show in the apps, which expect a number above what was attended. */
+    public function shownQuota(int $perCycle = 8): int
+    {
+        return $this->hasUnlimitedSessions()
+            ? (int) $this->sessions_attended + max(1, $perCycle)
+            : (int) ($this->sessions_quota ?? $perCycle);
+    }
+
+    /** Adds sessions to the quota; without a limit there is nothing to add. */
+    public function addSessions(int $sessions): static
+    {
+        if (! $this->hasUnlimitedSessions()) {
+            $this->sessions_quota = (int) $this->sessions_quota + $sessions;
+            $this->last_session_number = (int) $this->last_session_number + $sessions;
+        }
+
+        return $this;
+    }
+
     public function hasEnded(): bool
     {
         return $this->ends_at !== null && $this->ends_at->isPast();
@@ -102,7 +127,7 @@ class CohortMember extends Model
      */
     public function remainingSessions(): int
     {
-        $quota = max(0, (int) ($this->sessions_quota ?? 8));
+        $quota = max(0, $this->shownQuota());
         $attended = max(0, (int) ($this->sessions_attended ?? 0));
 
         return max(0, $quota - $attended);

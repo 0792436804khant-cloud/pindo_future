@@ -16,6 +16,8 @@ class SendPushNotificationJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable;
 
+    private const PEOPLE_PER_JOB = 100;
+
     public int $tries = 2;
     public int $timeout = 60;
 
@@ -48,6 +50,10 @@ class SendPushNotificationJob implements ShouldQueue
             return;
         }
 
-        static::dispatch(array_values(array_unique(array_map('intval', $userIds))), $title, $body, $type, $data)->afterCommit();
+        // Small jobs: one that fails is tried again without disturbing the phones already served,
+        // and the two workers share a big class.
+        foreach (array_chunk(array_values(array_unique(array_map('intval', $userIds))), self::PEOPLE_PER_JOB) as $people) {
+            static::dispatch($people, $title, $body, $type, $data)->afterCommit();
+        }
     }
 }

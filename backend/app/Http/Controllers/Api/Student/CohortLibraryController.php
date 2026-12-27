@@ -11,6 +11,7 @@ use App\Models\Role;
 use App\Models\SessionRecording;
 use App\Models\StudyCohort;
 use App\Models\User;
+use App\Support\FileDelivery;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -433,61 +434,15 @@ class CohortLibraryController extends Controller
             ]);
         }
 
-        $fullPath = Storage::disk($disk)->path($recording->video_storage_path);
-        $fileSize = filesize($fullPath);
-        $mimeType = $recording->mime_type ?: 'video/webm';
-
-        $start = 0;
-        $end = $fileSize - 1;
-        $statusCode = 200;
-        $headers = [
-            'Content-Type' => $mimeType,
+        return FileDelivery::send($request, Storage::disk($disk)->path($recording->video_storage_path), [
+            'Content-Type' => $recording->mime_type ?: 'video/webm',
             'Content-Disposition' => 'inline; filename="protected_stream"',
-            'Accept-Ranges' => 'bytes',
             'Cache-Control' => 'private, no-store, no-cache, must-revalidate, max-age=0',
             'Pragma' => 'no-cache',
             'Referrer-Policy' => 'no-referrer',
             'Cross-Origin-Resource-Policy' => 'same-origin',
             'X-Content-Type-Options' => 'nosniff',
-        ];
-
-        $rangeHeader = $request->header('Range');
-        if ($rangeHeader && preg_match('/bytes=(\d+)-(\d*)/', $rangeHeader, $matches)) {
-            $start = (int) $matches[1];
-            if (! empty($matches[2])) {
-                $end = min((int) $matches[2], $fileSize - 1);
-            }
-            if ($start > $end || $start >= $fileSize) {
-                return response('', 416, ['Content-Range' => "bytes */{$fileSize}"]);
-            }
-            $statusCode = 206;
-            $headers['Content-Range'] = "bytes {$start}-{$end}/{$fileSize}";
-        }
-
-        $length = ($end - $start) + 1;
-        $headers['Content-Length'] = $length;
-
-        return response()->stream(function () use ($fullPath, $start, $length) {
-            $stream = fopen($fullPath, 'rb');
-            if ($stream === false) {
-                return;
-            }
-            fseek($stream, $start);
-            $remaining = $length;
-            while ($remaining > 0 && ! feof($stream)) {
-                $chunk = fread($stream, min(1024 * 64, $remaining));
-                if ($chunk === false) {
-                    break;
-                }
-                echo $chunk;
-                $remaining -= strlen($chunk);
-                if (ob_get_level() > 0) {
-                    ob_flush();
-                }
-                flush();
-            }
-            fclose($stream);
-        }, $statusCode, $headers);
+        ]);
     }
 
     /**
@@ -529,8 +484,9 @@ class CohortLibraryController extends Controller
             abort(404, 'الملف غير موجود في وحدة التخزين.');
         }
 
-        return Storage::disk('public')->response($material->file_path, null, [
-            'Content-Disposition' => 'inline',
+        return FileDelivery::send($request, Storage::disk('public')->path($material->file_path), [
+            'Content-Type' => Storage::disk('public')->mimeType($material->file_path) ?: 'application/octet-stream',
+            'Content-Disposition' => 'inline; filename="' . basename($material->file_path) . '"',
             'Cache-Control' => 'private, no-store, max-age=0',
             'X-Content-Type-Options' => 'nosniff',
             'Referrer-Policy' => 'no-referrer',

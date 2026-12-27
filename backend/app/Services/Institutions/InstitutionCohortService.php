@@ -5,6 +5,7 @@ namespace App\Services\Institutions;
 use App\Models\AppNotification;
 use App\Models\ClassroomAttendance;
 use App\Models\ClassroomSession;
+use App\Models\CohortJoinRequest;
 use App\Models\CohortMember;
 use App\Models\Institution;
 use App\Models\StudyCohort;
@@ -12,6 +13,7 @@ use App\Models\TeacherEarning;
 use App\Models\User;
 use App\Services\CacheManagerService;
 use App\Services\Cohorts\CohortCreationService;
+use App\Services\Cohorts\FreeCohortService;
 use App\Support\CohortOffers;
 use App\Support\InstitutionAccess;
 use App\Support\TeachingTracks;
@@ -22,7 +24,10 @@ use App\Support\TeachingTracks;
  */
 class InstitutionCohortService
 {
-    public function __construct(private readonly CohortCreationService $creator) {}
+    public function __construct(
+        private readonly CohortCreationService $creator,
+        private readonly FreeCohortService $free,
+    ) {}
 
     public function create(Institution $institution, array $validated): StudyCohort
     {
@@ -79,14 +84,25 @@ class InstitutionCohortService
     public function list(Institution $institution): array
     {
         return StudyCohort::where('institution_id', $institution->id)
-            ->with('teacher:id,name,teacher_id')
+            ->with(['teacher:id,name,teacher_id', 'freeAgreement'])
+            ->withCount(['joinRequests as waiting_requests' => fn ($q) => $q->where('status', CohortJoinRequest::PENDING)])
             ->orderByDesc('is_active')
             ->orderByDesc('id')
             ->get()
-            ->map(fn (StudyCohort $c) => $this->present($c))
+            ->map(fn (StudyCohort $c) => $this->forOwner($c))
             ->all();
     }
 
+    /** With the state of the free offers and the students waiting to enter. */
+    public function forOwner(StudyCohort $cohort): array
+    {
+        return $this->present($cohort) + [
+            'free_review' => $this->free->state($cohort),
+            'waiting_requests' => (int) ($cohort->waiting_requests ?? $cohort->joinRequests()->where('status', CohortJoinRequest::PENDING)->count()),
+        ];
+    }
+
+    /** What anyone may see. */
     public function present(StudyCohort $cohort): array
     {
         return [
@@ -153,7 +169,8 @@ class InstitutionCohortService
                 'live_access' => (bool) $m->live_access,
                 'library_access' => (bool) $m->library_access,
                 'sessions_attended' => (int) $m->sessions_attended,
-                'sessions_quota' => (int) $m->sessions_quota,
+                'sessions_quota' => $m->shownQuota($cohort->sessionsPerCycle()),
+                'unlimited_sessions' => $m->hasUnlimitedSessions(),
                 'joined_at' => $m->joined_at?->toIso8601String(),
                 'ends_at' => $m->ends_at?->toIso8601String(),
             ])->all();
@@ -171,7 +188,7 @@ class InstitutionCohortService
 
         $earnings = TeacherEarning::where('cohort_id', $cohort->id)->where('institution_id', $institution->id);
 
-        return $this->present($cohort) + [
+        return $this->forOwner($cohort) + [
             'teacher_contact' => $cohort->teacher ? [
                 'email' => $cohort->teacher->email,
                 'phone' => $cohort->teacher->phone,

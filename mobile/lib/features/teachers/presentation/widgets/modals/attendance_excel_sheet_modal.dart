@@ -853,7 +853,8 @@ class _AttendanceExcelSheetModalState extends State<AttendanceExcelSheetModal> {
         final quota = student['sessions_quota'] is num ? (student['sessions_quota'] as num).toInt() : _includedSessionsCount;
         final attendedCount = student['sessions_attended'] is num ? (student['sessions_attended'] as num).toInt() : 0;
         final rate = _calculateAttendanceRate(studentId);
-        final quotaExhausted = attendedCount >= quota;
+        final unlimited = student['unlimited_sessions'] == true;
+        final quotaExhausted = !unlimited && attendedCount >= quota;
 
         return Container(
           padding: const EdgeInsets.all(14),
@@ -896,7 +897,9 @@ class _AttendanceExcelSheetModalState extends State<AttendanceExcelSheetModal> {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          quotaExhausted
+                          unlimited
+                              ? 'فوج مجاني • حضر $attendedCount'
+                              : quotaExhausted
                               ? 'استهلك الرصيد ($attendedCount / $quota حصص) • يحتاج تجديد'
                               : 'رصيد الاشتراك: $attendedCount / $quota حصص مدفوعة',
                           style: TextStyle(
@@ -956,7 +959,7 @@ class _AttendanceExcelSheetModalState extends State<AttendanceExcelSheetModal> {
                             final s = cycleSessions[i];
                             final sessionId = s['id'] as int;
                             final status = _recordsMap['${studentId}_$sessionId'] ?? 'P';
-                            final beyondStudentQuota = globalSessionNum > quota;
+                            final beyondStudentQuota = !unlimited && globalSessionNum > quota;
 
                             return InkWell(
                               onTap: () => _cycleStatus(studentId, sessionId),
@@ -1317,7 +1320,8 @@ class _AttendanceExcelSheetModalState extends State<AttendanceExcelSheetModal> {
                 final absences = countAbsencesForStudent(studentId);
                 final rate = _calculateAttendanceRate(studentId);
                 final hasWarning = absences >= 3;
-                final quotaExhausted = attended >= quota;
+                final unlimited = student['unlimited_sessions'] == true;
+                final quotaExhausted = !unlimited && attended >= quota;
                 final rowTint = studentIdx.isEven
                     ? Colors.white.withValues(alpha: 0.02)
                     : const Color(0xFF0F172A).withValues(alpha: 0.7);
@@ -1356,7 +1360,7 @@ class _AttendanceExcelSheetModalState extends State<AttendanceExcelSheetModal> {
                             overflow: TextOverflow.ellipsis,
                           ),
                           Text(
-                            'الرصيد: $attended / $quota حصص',
+                            unlimited ? 'فوج مجاني • حضر $attended' : 'الرصيد: $attended / $quota حصص',
                             style: TextStyle(
                               color: quotaExhausted ? Colors.amberAccent : const Color(0xFF6EE7B7),
                               fontSize: 10,

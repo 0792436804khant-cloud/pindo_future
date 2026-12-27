@@ -36,7 +36,7 @@ class InstitutionPublicController extends Controller
             ->when($request->filled('search'), function ($q) use ($request) {
                 $q->whereIn('id', app(SearchService::class)->ids(SearchIndex::INSTITUTION, (string) $request->query('search')));
             })
-            ->withCount(['cohorts as active_cohorts_count' => fn ($q) => $q->where('is_active', true)])
+            ->withCount(['cohorts as active_cohorts_count' => fn ($q) => $q->openToStudents()])
             ->orderBy('name')
             ->limit(100)
             ->get()
@@ -54,11 +54,11 @@ class InstitutionPublicController extends Controller
             ->map(fn ($t) => ['id' => $t->id, 'name' => $t->name, 'teacher_id' => $t->teacher_id, 'is_verified' => (bool) $t->is_verified]);
 
         $activeCohorts = StudyCohort::where('institution_id', $institution->id)
-            ->where('is_active', true)
+            ->openToStudents()
             ->with('teacher:id,name,teacher_id')
             ->orderByDesc('id')
             ->get()
-            ->map(fn (StudyCohort $c) => $cohorts->present($c));
+            ->map(fn (StudyCohort $c) => $cohorts->present($c->asSeenByStudents()));
 
         return response()->json([
             'status' => 'success',
