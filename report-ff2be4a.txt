@@ -1,0 +1,167 @@
+
+===== Server =====
+HTTP/1.1 200 OK
+X-Powered-By: PHP/8.4.29
+cpus=2
+Seeding @loadtest.local dataset: 60 teachers, 200 cohorts, 6000 students, 1500 parents, 3 months history...
+✅ Synthetic load-test dataset ready! Manifest: storage/app/private/loadtest_manifest.json
+
+===== 1. One request at a time (ms, queries are warm) =====
+student dashboard                first    162  then     17 ms     22.8 KB  status 200
+notifications                    first     30  then     18 ms      3.6 KB  status 200
+my chats                         first     30  then     28 ms      1.9 KB  status 200
+chat of a 320-student cohort     first    106  then     75 ms   3419.2 KB  status 200
+library                          first     27  then     23 ms      0.6 KB  status 200
+my payments                      first     22  then     16 ms      0.0 KB  status 200
+search y                         first     44  then     22 ms      1.1 KB  status 200
+cohort explorer                  first     28  then     22 ms      8.7 KB  status 200
+class entry                      first     48  then     26 ms      1.7 KB  status 200
+teacher dashboard                first    265  then     16 ms      8.8 KB  status 200
+teacher cohort list              first     20  then     20 ms      5.8 KB  status 200
+teacher cohort page              first     43  then     44 ms    263.1 KB  status 200
+teacher recordings               first     28  then     23 ms     12.4 KB  status 200
+teacher public page              first     14  then      9 ms      0.1 KB  status 404
+parent academics                 first     25  then     18 ms      0.1 KB  status 200
+exam bank                        first     19  then     18 ms      5.5 KB  status 200
+
+===== 2. Is the site alive while 16 slow phones download a video? =====
+before: answered 10, no answer in 5 s: 0, median 5 ms, slowest 12 ms
+during 16 downloads: answered 0, no answer in 5 s: 3
+transfers still running at the end: 16 of 16
+after: answered 10, no answer in 5 s: 0, median 7 ms, slowest 12 ms
+
+===== 3. Is the site alive while 16 slow phones upload? =====
+Traceback (most recent call last):
+  File "/home/runner/work/pindo_future/pindo_future/backend/loadtest/probe.py", line 103, in <module>
+    f"{BASE}/api/v1/teacher/recordings/uploads/{init['upload_id']}/chunk"] for i in range(16)], 'during 16 uploads')
+                                                ~~~~^^^^^^^^^^^^^
+KeyError: 'upload_id'
+
+===== 4. The same request sent 12 times at once =====
+ok   last seat of a cohort: answers {422: 11, 201: 1}; members = 1 (expected 1)
+ok   one receipt pressed 12 times: answers {201: 1, 422: 9, 429: 2}; orders = 1 (expected 1)
+      receipt files kept on the disk: 1
+ok   one withdrawal pressed 12 times: answers {422: 11, 201: 1}; paid out over balance = 1 (expected 1)
+BAD  one registration pressed 12 times: answers {500: 6, 422: 5, 201: 1}; accounts = 1 (expected 1)
+      b'{\n    "message": "Server Error"\n}'
+ok   one phone registered 12 times: answers {201: 12}; devices = 1 (expected 1)
+ok   one exam started 12 times: answers {200: 11, 201: 1}; open simulations = 1 (expected 1)
+BAD  one message read 12 times: answers {200: 11, 500: 1}; read marks = 1 (expected 1)
+      b'{\n    "message": "Server Error"\n}'
+BAD  12 people react at once: answers {200: 12}; reactions kept = 8 (expected 12)
+BAD  one class entry sent 12 times: answers {200: 12}; attendance rows =  (expected 1)
+Traceback (most recent call last):
+  File "/home/runner/work/pindo_future/pindo_future/backend/loadtest/probe.py", line 149, in <module>
+    up = json.loads(call('POST', '/teacher/recordings/uploads/init', TEACHER, {
+         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+        'title': 'race', 'filename': 'a.mp4', 'total_size_bytes': len(part), 'total_chunks': 1, 'chunk_size_bytes': len(part)})[2])['upload_id']
+        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^
+KeyError: 'upload_id'
+
+===== 5. 300 people using the app together =====
+  █ TOTAL RESULTS 
+    checks_total.......: 874    24.970372/s
+    checks_succeeded...: 50.00% 437 out of 874
+    checks_failed......: 50.00% 437 out of 874
+    ✗ answered 200
+      ↳  50% — ✓ 437 / ✗ 437
+    CUSTOM
+    ms_chat........................: med=9.99s p(95)=10s   max=10s  
+    ms_class_entry.................: med=9.65s p(95)=10s   max=10s  
+    ms_dashboard...................: med=9.99s p(95)=10s   max=10s  
+    ms_notifications...............: med=9.37s p(95)=10s   max=10s  
+    HTTP
+    http_req_duration..............: med=9.99s p(95)=10s   max=10s  
+      { expected_response:true }...: med=3.07s p(95)=9.53s max=9.99s
+    http_req_failed................: 50.00% 437 out of 874
+    http_reqs......................: 874    24.970372/s
+    EXECUTION
+    dropped_iterations.............: 1      0.02857/s
+    iteration_duration.............: med=9.99s p(95)=10s   max=10s  
+    iterations.....................: 874    24.970372/s
+    vus............................: 10     min=4          max=350
+    vus_max........................: 601    min=600        max=601
+    NETWORK
+    data_received..................: 403 MB 12 MB/s
+    data_sent......................: 180 kB 5.2 kB/s
+pindo cpu=198.87% mem=421.6MiB / 4GiB
+redis cpu=0.70% mem=5.324MiB / 15.61GiB
+pg cpu=46.94% mem=87.01MiB / 15.61GiB
+buildx_buildkit_builder-e5072365-17bc-4d19-b653-e090448812da0 cpu=0.02% mem=111.3MiB / 15.61GiB
+
+===== 5. 1000 people using the app together =====
+  █ TOTAL RESULTS 
+    checks_total.......: 2474    70.680258/s
+    checks_succeeded...: 0.00%   0 out of 2474
+    checks_failed......: 100.00% 2474 out of 2474
+    ✗ answered 200
+      ↳  0% — ✓ 0 / ✗ 2474
+    CUSTOM
+    ms_chat..............: med=10s p(95)=10s max=10.01s
+    ms_class_entry.......: med=10s p(95)=10s max=10s   
+    ms_dashboard.........: med=10s p(95)=10s max=10s   
+    ms_notifications.....: med=10s p(95)=10s max=10.01s
+    HTTP
+    http_req_duration....: med=10s p(95)=10s max=10.01s
+    http_req_failed......: 100.00% 2474 out of 2474
+    http_reqs............: 2474    70.680258/s
+    EXECUTION
+    dropped_iterations...: 445     12.713304/s
+    iteration_duration...: med=10s p(95)=10s max=10.01s
+    iterations...........: 2474    70.680258/s
+    vus..................: 69      min=46           max=1031
+    vus_max..............: 1044    min=600          max=1044
+    NETWORK
+    data_received........: 0 B     0 B/s
+    data_sent............: 509 kB  15 kB/s
+pindo cpu=201.35% mem=522.8MiB / 4GiB
+redis cpu=0.37% mem=5.098MiB / 15.61GiB
+pg cpu=52.73% mem=92.86MiB / 15.61GiB
+buildx_buildkit_builder-e5072365-17bc-4d19-b653-e090448812da0 cpu=0.01% mem=105.1MiB / 15.61GiB
+
+===== 5. 2500 people using the app together =====
+  █ TOTAL RESULTS 
+    checks_total.......: 4691    134.024609/s
+    checks_succeeded...: 0.00%   0 out of 4691
+    checks_failed......: 100.00% 4691 out of 4691
+    ✗ answered 200
+      ↳  0% — ✓ 0 / ✗ 4691
+    CUSTOM
+    ms_chat..............: med=10s p(95)=10s max=10.02s
+    ms_class_entry.......: med=10s p(95)=10s max=10.01s
+    ms_dashboard.........: med=10s p(95)=10s max=10.01s
+    ms_notifications.....: med=10s p(95)=10s max=10.02s
+    HTTP
+    http_req_duration....: med=10s p(95)=10s max=10.02s
+    http_req_failed......: 100.00% 4691 out of 4691
+    http_reqs............: 4691    134.024609/s
+    EXECUTION
+    dropped_iterations...: 2603    74.36923/s
+    iteration_duration...: med=10s p(95)=10s max=10.02s
+    iterations...........: 4691    134.024609/s
+    vus..................: 94      min=94           max=1908
+    vus_max..............: 1917    min=600          max=1917
+    NETWORK
+    data_received........: 0 B     0 B/s
+    data_sent............: 967 kB  28 kB/s
+pindo cpu=198.07% mem=725.1MiB / 4GiB
+redis cpu=0.32% mem=4.758MiB / 15.61GiB
+pg cpu=16.70% mem=94.74MiB / 15.61GiB
+buildx_buildkit_builder-e5072365-17bc-4d19-b653-e090448812da0 cpu=0.01% mem=105.1MiB / 15.61GiB
+
+===== 6. Errors written by the server =====
+      9  staging.ERROR: لديك وصل قيد المراجعة لنفس الطلب. انتظر الرد عليه قبل إرسال وصل آخر. {"userId":1567,"exception":"[object] (App\\Services\\Payments\\ReceiptAlreadyPending(code: 0): لديك وصل قيد المراجعة لنفس الطلب. انتظر الرد عليه قبل إرسال
+      6 DETAIL:  Key (email)=(race727113d4@loadtest.local) already exists. (Connection: pgsql, Host: pg, Port: 5432, Database: pindo, SQL: insert into "users" ("name", "email", "phone", "password", "role", "teacher_id", "teaching_levels", "teaching_years", "teaching_s
+      6  staging.ERROR: SQLSTATE[23505]: Unique violation: 7 ERROR:  duplicate key value violates unique constraint "users_email_unique"
+      6  [object] (PDOException(code: 23505): SQLSTATE[23505]: Unique violation: 7 ERROR:  duplicate key value violates unique constraint \"users_email_unique\"
+      2  staging.ERROR: Undefined array key "session_id" {"userId":2,"exception":"[object] (ErrorException(code: 0): Undefined array key \"session_id\" at /var/www/app/Http/Controllers/Api/Teacher/LibraryController.php:265)
+      1 DETAIL:  Key (message_id, user_id)=(400, 1567) already exists. (Connection: pgsql, Host: pg, Port: 5432, Database: pindo, SQL: insert into "cohort_message_reads" ("message_id", "user_id", "delivered_at", "read_at", "updated_at", "created_at") values (400, 1567
+      1  staging.ERROR: عذراً، هذا الفوج ممتلئ حالياً {"userId":1593,"exception":"[object] (App\\Services\\Admin\\AdminActionException(code: 0): عذراً، هذا الفوج ممتلئ حالياً at /var/www/app/Http/Controllers/Api/Student/CohortEnrollmentController.
+      1  staging.ERROR: عذراً، هذا الفوج ممتلئ حالياً {"userId":1592,"exception":"[object] (App\\Services\\Admin\\AdminActionException(code: 0): عذراً، هذا الفوج ممتلئ حالياً at /var/www/app/Http/Controllers/Api/Student/CohortEnrollmentController.
+      1  staging.ERROR: عذراً، هذا الفوج ممتلئ حالياً {"userId":1590,"exception":"[object] (App\\Services\\Admin\\AdminActionException(code: 0): عذراً، هذا الفوج ممتلئ حالياً at /var/www/app/Http/Controllers/Api/Student/CohortEnrollmentController.
+      1  staging.ERROR: عذراً، هذا الفوج ممتلئ حالياً {"userId":1589,"exception":"[object] (App\\Services\\Admin\\AdminActionException(code: 0): عذراً، هذا الفوج ممتلئ حالياً at /var/www/app/Http/Controllers/Api/Student/CohortEnrollmentController.
+      1  staging.ERROR: عذراً، هذا الفوج ممتلئ حالياً {"userId":1588,"exception":"[object] (App\\Services\\Admin\\AdminActionException(code: 0): عذراً، هذا الفوج ممتلئ حالياً at /var/www/app/Http/Controllers/Api/Student/CohortEnrollmentController.
+      1  staging.ERROR: عذراً، هذا الفوج ممتلئ حالياً {"userId":1587,"exception":"[object] (App\\Services\\Admin\\AdminActionException(code: 0): عذراً، هذا الفوج ممتلئ حالياً at /var/www/app/Http/Controllers/Api/Student/CohortEnrollmentController.
+      1  staging.ERROR: عذراً، هذا الفوج ممتلئ حالياً {"userId":1586,"exception":"[object] (App\\Services\\Admin\\AdminActionException(code: 0): عذراً، هذا الفوج ممتلئ حالياً at /var/www/app/Http/Controllers/Api/Student/CohortEnrollmentController.
+      1  staging.ERROR: عذراً، هذا الفوج ممتلئ حالياً {"userId":1585,"exception":"[object] (App\\Services\\Admin\\AdminActionException(code: 0): عذراً، هذا الفوج ممتلئ حالياً at /var/www/app/Http/Controllers/Api/Student/CohortEnrollmentController.
+      1  staging.ERROR: عذراً، هذا الفوج ممتلئ حالياً {"userId":1584,"exception":"[object] (App\\Services\\Admin\\AdminActionException(code: 0): عذراً، هذا الفوج ممتلئ حالياً at /var/www/app/Http/Controllers/Api/Student/CohortEnrollmentController.
