@@ -44,7 +44,7 @@ class CohortAttendanceController extends Controller
             ->values()
             ->map(function ($m, int $index) use ($includedQuota): array {
                 $attended = max(0, (int) ($m->sessions_attended ?? 0));
-                $quota = $m->hasUnlimitedSessions() ? max($includedQuota, $attended) : max(1, (int) ($m->sessions_quota ?? $includedQuota));
+                $quota = $m->hasUnlimitedSessions() ? max($includedQuota, $attended + 1) : max(1, (int) ($m->sessions_quota ?? $includedQuota));
 
                 return [
                     'number' => $index + 1,
@@ -54,6 +54,7 @@ class CohortAttendanceController extends Controller
                     'email' => $m->student?->email ?? '',
                     'package_type' => $m->package_type ?? 'full_bundle',
                     'sessions_quota' => $quota,
+                    'unlimited_sessions' => $m->hasUnlimitedSessions(),
                     'sessions_attended' => $attended,
                     'first_session_number' => (int) ($m->first_session_number ?? 1),
                     'last_session_number' => (int) ($m->last_session_number ?? $quota),

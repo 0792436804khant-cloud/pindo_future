@@ -288,7 +288,8 @@ class FreeCohortTest extends TestCase
         }
         $this->assertSame(12, $this->member($student, $cohort)->sessions_attended);
         $this->assertFalse($this->told($student, 'subscription_quota_reached'));
-        $this->actingAs($this->teacher, 'sanctum')->getJson("/api/v1/teacher/cohorts/{$cohort->id}/attendance")->assertOk()->assertJsonPath('data.students.0.sessions_attended', 12);
+        $this->actingAs($this->teacher, 'sanctum')->getJson("/api/v1/teacher/cohorts/{$cohort->id}/attendance")->assertOk()->assertJsonPath('data.students.0.sessions_attended', 12)
+            ->assertJsonPath('data.students.0.sessions_quota', 13)->assertJsonPath('data.students.0.unlimited_sessions', true);
         $this->postJson("/api/v1/teacher/cohorts/{$cohort->id}/sessions", ['title' => 'x', 'session_category' => 'extra_paid', 'extra_price_dzd' => 500])->assertUnprocessable();
         $this->postJson("/api/v1/teacher/cohorts/{$cohort->id}/sessions", ['title' => 'x', 'session_category' => 'extra_free'])->assertCreated();
     }

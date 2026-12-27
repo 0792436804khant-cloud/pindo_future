@@ -169,7 +169,8 @@ class InstitutionCohortService
                 'live_access' => (bool) $m->live_access,
                 'library_access' => (bool) $m->library_access,
                 'sessions_attended' => (int) $m->sessions_attended,
-                'sessions_quota' => (int) $m->sessions_quota,
+                'sessions_quota' => $m->shownQuota($cohort->sessionsPerCycle()),
+                'unlimited_sessions' => $m->hasUnlimitedSessions(),
                 'joined_at' => $m->joined_at?->toIso8601String(),
                 'ends_at' => $m->ends_at?->toIso8601String(),
             ])->all();

@@ -26,7 +26,7 @@ docker run -d --name pindo --network load -p 8080:8080 --cpus "$CPUS" --memory 4
   pindo:test >/dev/null
 
 for i in $(seq 1 90); do curl -sf -o /dev/null "$BASE/api/v1/health" && break; sleep 1; done
-section "Server"; curl -sI "$BASE/" | grep -i '^server\|^x-powered\|^http'; echo "cpus=$CPUS"
+section "Server"; curl -sI "$BASE/" | grep -i '^server\|^x-powered\|^http'; echo "cpus=$CPUS of $(lscpu | sed -n 's/^Model name: *//p' | head -1)"
 
 app php artisan pindo:seed-loadtest --students=6000 --parents=1500 --cohorts=200 --storm-size=320 --tokens=320 --force-staging 2>&1 | cut -c1-300 | tail -3
 docker cp fixtures.php pindo:/tmp/fixtures.php
