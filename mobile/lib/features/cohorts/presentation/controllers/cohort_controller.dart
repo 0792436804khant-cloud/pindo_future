@@ -156,6 +156,8 @@ class CohortController extends ChangeNotifier {
     }
   }
 
+  int _publicRequest = 0;
+
   /// Public cohort discovery
   Future<void> loadPublicCohorts({
     String? academicLevel,
@@ -164,25 +166,29 @@ class CohortController extends ChangeNotifier {
     String? search,
     int? wilaya,
   }) async {
+    final request = ++_publicRequest;
     _state = CohortUiState.loading;
     _errorMessage = null;
     notifyListeners();
 
     try {
-      _publicCohorts = await cohortRepository.getPublicCohorts(
+      final found = await cohortRepository.getPublicCohorts(
         academicLevel: academicLevel,
         stream: stream,
         subject: subject,
         search: search,
         wilaya: wilaya,
       );
+      // An older, slower answer must not replace the newest one.
+      if (request != _publicRequest) return;
+      _publicCohorts = found;
       _state = CohortUiState.loaded;
     } catch (e) {
+      if (request != _publicRequest) return;
       _errorMessage = e.toString();
       _state = CohortUiState.error;
-    } finally {
-      notifyListeners();
     }
+    notifyListeners();
   }
 
   /// Load student enrolled cohorts

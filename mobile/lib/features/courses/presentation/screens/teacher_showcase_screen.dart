@@ -1,5 +1,6 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:pindo_future_mobile/features/support/presentation/support_widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import '../../../../core/network/api_client.dart';
@@ -391,7 +392,7 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
       backgroundColor: const Color(0xFF070B14), // Deep Cosmic Midnight
       appBar: AppBar(
         title: const Text(
-          'Instructor Showcase',
+          'صفحة الأستاذ',
           style: TextStyle(
             fontWeight: FontWeight.bold,
             color: Colors.white,
@@ -402,10 +403,23 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
         backgroundColor: const Color(0xFF0F172A).withValues(alpha: 0.90),
         elevation: 0,
         actions: [
+          ListenableBuilder(
+            listenable: widget.controller,
+            builder: (context, _) {
+              final teacher = widget.controller.teacherShowcase;
+              if (teacher == null) return const SizedBox.shrink();
+              return IconButton(
+                key: const Key('report_teacher'),
+                tooltip: 'إبلاغ عن هذا الأستاذ',
+                icon: const Icon(Icons.flag_outlined, color: Colors.white60, size: 20),
+                onPressed: () => showReportSheet(context, reportedUserId: teacher.id, about: 'الأستاذ ${teacher.name}'),
+              );
+            },
+          ),
           Padding(
             padding: const EdgeInsets.only(right: 8.0),
             child: GlassmorphicScaleButton(
-              tooltip: 'Refresh Showcase',
+              tooltip: 'تحديث',
               onPressed: () => widget.controller.loadTeacherShowcase(widget.teacherId),
               child: Container(
                 padding: const EdgeInsets.all(8),
@@ -459,7 +473,7 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
 
           final showcase = widget.controller.teacherShowcase;
           if (showcase == null) {
-            return const Center(child: Text('Instructor profile not found.', style: TextStyle(color: Colors.white70)));
+            return const Center(child: Text('صفحة الأستاذ غير متاحة.', style: TextStyle(color: Colors.white70)));
           }
 
           // Extract unique categories
@@ -1478,7 +1492,7 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
             child: TextField(
               style: const TextStyle(color: Colors.white, fontSize: 13),
               decoration: InputDecoration(
-                hintText: 'Search instructor courses by topic or title...',
+                hintText: 'ابحث في دورات الأستاذ...',
                 hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.4)),
                 prefixIcon: const Icon(Icons.search, color: _brightCyan),
                 suffixIcon: _searchQuery.isNotEmpty

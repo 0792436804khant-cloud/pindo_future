@@ -499,6 +499,9 @@ class TracksCatalog {
 class InstitutionEarnings {
   final double availableBalance;
   final double pendingPayout;
+
+  /// Kept until a student's complaint about its receipt is settled.
+  final double held;
   final double paidOut;
   final double totalNet;
   final double platformFees;
@@ -522,6 +525,7 @@ class InstitutionEarnings {
     this.preferredMethod = 'ccp',
     this.availableBalance = 0,
     this.pendingPayout = 0,
+    this.held = 0,
     this.paidOut = 0,
     this.totalNet = 0,
     this.platformFees = 0,
@@ -538,6 +542,7 @@ class InstitutionEarnings {
       preferredMethod: accounts['preferred_method']?.toString() == 'bank_transfer' ? 'bank_transfer' : 'ccp',
       availableBalance: _double(summary['available_balance']),
       pendingPayout: _double(summary['pending_payout']),
+      held: _double(summary['held_balance']),
       paidOut: _double(summary['paid_out']),
       totalNet: _double(summary['total_net_earned']),
       platformFees: _double(summary['platform_fees']),

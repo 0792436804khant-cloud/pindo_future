@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../auth/data/datasources/auth_local_datasource.dart';
 import '../../../auth/domain/entities/user.dart';
+import '../../../search/presentation/open_search.dart';
 import '../../../student/presentation/widgets/modals/subscription_package_modal.dart';
 import '../../data/institution_remote_datasource.dart';
 import '../../domain/institution_entities.dart';
@@ -17,7 +18,10 @@ class LanguagesAcademiesScreen extends StatefulWidget {
   final InstitutionRemoteDataSource? api;
   final String initialTrack;
 
-  const LanguagesAcademiesScreen({super.key, required this.student, this.api, this.initialTrack = 'languages'});
+  /// Shows only this institution's cohorts at first.
+  final String? initialInstitutionSlug;
+
+  const LanguagesAcademiesScreen({super.key, required this.student, this.api, this.initialTrack = 'languages', this.initialInstitutionSlug});
 
   @override
   State<LanguagesAcademiesScreen> createState() => _LanguagesAcademiesScreenState();
@@ -44,6 +48,16 @@ class _LanguagesAcademiesScreenState extends State<LanguagesAcademiesScreen> {
     _api.fetchCatalog().then((c) {
       if (mounted) setState(() => _catalog = c);
     });
+    _start();
+  }
+
+  Future<void> _start() async {
+    final slug = widget.initialInstitutionSlug;
+    if (slug != null) {
+      final all = await _api.fetchDirectory(type: _institutionType).catchError((_) => <InstitutionSummary>[]);
+      if (!mounted) return;
+      _institution = all.where((i) => i.slug == slug).firstOrNull;
+    }
     _load();
   }
 
@@ -242,6 +256,14 @@ class _LanguagesAcademiesScreenState extends State<LanguagesAcademiesScreen> {
             surfaceTintColor: Colors.transparent,
             foregroundColor: Colors.white,
             title: const Text('اللغات والأكاديميات'),
+            actions: [
+              IconButton(
+                key: const Key('languages_search'),
+                tooltip: 'بحث',
+                icon: const Icon(Icons.search_rounded),
+                onPressed: () => openSearch(context, user: widget.student, type: _track == 'languages' ? 'school' : 'academy'),
+              ),
+            ],
           ),
           body: RefreshIndicator(
             onRefresh: _load,

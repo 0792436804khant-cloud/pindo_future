@@ -824,6 +824,9 @@ class TeacherStats {
   final double paidOutEarnings;
   final double grossSales;
   final double pendingEarnings;
+
+  /// Kept until a student's complaint about its receipt is settled.
+  final double heldEarnings;
   final double liveGrossSales;
   final double libraryGrossSales;
   final double livePlatformFees;
@@ -842,6 +845,7 @@ class TeacherStats {
     this.paidOutEarnings = 0.0,
     required this.grossSales,
     required this.pendingEarnings,
+    this.heldEarnings = 0.0,
     this.liveGrossSales = 0.0,
     this.libraryGrossSales = 0.0,
     this.livePlatformFees = 0.0,
@@ -880,6 +884,7 @@ class TeacherStats {
       pendingEarnings: json['pending_earnings'] is num
           ? (json['pending_earnings'] as num).toDouble()
           : 0.0,
+      heldEarnings: (json['held_earnings'] as num?)?.toDouble() ?? 0.0,
       liveGrossSales: json['live_gross_sales'] is num
           ? (json['live_gross_sales'] as num).toDouble()
           : 0.0,
@@ -1221,6 +1226,21 @@ class TeacherTransactionItem {
     required this.status,
     required this.date,
   });
+
+  /// Money given back to a student is written as a negative line.
+  bool get isRefund => amount < 0;
+  bool get isHeld => status == 'held';
+  bool get isConfirmed => status == 'مؤكد' || status == 'available' || status == 'paid_out';
+
+  String get statusLabel => isRefund
+      ? 'أُرجع إلى التلميذ'
+      : isHeld
+          ? 'معلّق بسبب شكوى'
+          : isConfirmed
+              ? 'معتمد من الإدارة'
+              : 'قيد المراجعة';
+
+  String get signedAmount => '${isRefund ? '' : '+'}${amount.toStringAsFixed(0)} دج';
 
   factory TeacherTransactionItem.fromJson(Map<String, dynamic> json) {
     return TeacherTransactionItem(

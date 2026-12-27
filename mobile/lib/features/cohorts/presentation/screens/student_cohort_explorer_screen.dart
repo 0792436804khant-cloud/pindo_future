@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../../../../core/constants/algerian_education_constants.dart';
 import '../../../../core/network/api_client.dart';
@@ -33,6 +35,7 @@ class _StudentCohortExplorerScreenState extends State<StudentCohortExplorerScree
   String? _selectedStream;
   String? _selectedLevel;
   String _filterScope = 'all'; // 'all', 'secondary', 'university'
+  Timer? _typing;
 
   @override
   void initState() {
@@ -45,20 +48,33 @@ class _StudentCohortExplorerScreenState extends State<StudentCohortExplorerScree
   }
 
   void _loadData() {
-    widget.cohortController.loadPublicCohorts(
-      stream: _selectedStream,
-      academicLevel: _selectedLevel,
-      search: _searchController.text.trim().isEmpty ? null : _searchController.text.trim(),
-    );
+    _searchCohorts();
 
     if (widget.student.token != null) {
       widget.cohortController.loadStudentCohorts(widget.student.token!);
     }
   }
 
+  /// Results follow the typing, one request per pause.
+  void _onTyped() {
+    setState(() {}); // the clear button
+    _typing?.cancel();
+    _typing = Timer(const Duration(milliseconds: 200), _searchCohorts);
+  }
+
+  void _searchCohorts() {
+    _typing?.cancel();
+    widget.cohortController.loadPublicCohorts(
+      stream: _selectedStream,
+      academicLevel: _selectedLevel,
+      search: _searchController.text.trim().isEmpty ? null : _searchController.text.trim(),
+    );
+  }
+
   @override
   void dispose() {
     _tabController.dispose();
+    _typing?.cancel();
     _searchController.dispose();
     super.dispose();
   }
@@ -142,7 +158,8 @@ class _StudentCohortExplorerScreenState extends State<StudentCohortExplorerScree
           TextField(
             controller: _searchController,
             style: const TextStyle(color: Colors.white, fontSize: 13),
-            onSubmitted: (_) => _loadData(),
+            onChanged: (_) => _onTyped(),
+            onSubmitted: (_) => _searchCohorts(),
             decoration: InputDecoration(
               hintText: 'ابحث باسم الأستاذ، التخصص الجامعي، المقياس، أو الفوج...',
               hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.5)),

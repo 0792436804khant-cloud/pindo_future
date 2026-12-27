@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:pindo_future_mobile/features/support/presentation/support_screens.dart';
 import 'package:flutter/services.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:pindo_future_mobile/core/constants/api_constants.dart';
 import 'package:pindo_future_mobile/features/teachers/data/models/teacher_dashboard_model.dart';
-import '../modals/teacher_support_modal.dart';
 import '../modals/teacher_story_viewer_modal.dart';
 import '../modals/add_teacher_story_modal.dart';
 import '../modals/add_workplace_modal.dart';
@@ -2139,7 +2139,7 @@ class _TeacherAccountTabState extends State<TeacherAccountTab> {
             title: const Text('الدعم الفني والمشكلات التقنية', style: TextStyle(color: Colors.white, fontSize: 13.5)),
             subtitle: const Text('الإبلاغ عن انقطاع البث أو استفسار مالي', style: TextStyle(color: Colors.white54, fontSize: 11)),
             trailing: const Icon(Icons.arrow_forward_ios_rounded, color: Colors.white30, size: 14),
-            onTap: () => TeacherSupportModal.show(context),
+            onTap: () => SupportInboxScreen.open(context, teacher: true),
           ),
           const Divider(color: Colors.white10, height: 1),
           ListTile(

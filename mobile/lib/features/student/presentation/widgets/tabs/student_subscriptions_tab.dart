@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:pindo_future_mobile/features/support/data/support_api.dart';
+import 'package:pindo_future_mobile/features/support/presentation/support_screens.dart';
+import 'package:pindo_future_mobile/features/support/presentation/support_widgets.dart';
 import 'package:pindo_future_mobile/features/monetization/web_handoff/web_handoff_service.dart';
 import 'package:pindo_future_mobile/features/student/data/models/student_dashboard_model.dart';
 import 'package:pindo_future_mobile/features/monetization/services/subscription_payment_service.dart';
@@ -15,11 +18,15 @@ class StudentSubscriptionsTab extends StatefulWidget {
   /// Replaces the server in tests; null means the payments could not be loaded.
   final Future<List<Map<String, dynamic>>?> Function()? loadOrders;
 
+  /// Replaces the server in tests.
+  final SupportApi? supportApi;
+
   const StudentSubscriptionsTab({
     super.key,
     required this.dashboardData,
     required this.onOpenCohortsExplorer,
     this.loadOrders,
+    this.supportApi,
   });
 
   @override
@@ -123,9 +130,11 @@ class _StudentSubscriptionsTabState extends State<StudentSubscriptionsTab> {
                         children: [
                           const Icon(Icons.hourglass_top_rounded, color: Color(0xFFFBBF24), size: 20),
                           const SizedBox(width: 8),
-                          Text(
-                            'طلب اشتراك قيد المراجعة ⏱️ (${pending.length})',
-                            style: const TextStyle(color: Color(0xFFFDE68A), fontWeight: FontWeight.bold, fontSize: 13),
+                          Expanded(
+                            child: Text(
+                              'طلب اشتراك قيد المراجعة ⏱️ (${pending.length})',
+                              style: const TextStyle(color: Color(0xFFFDE68A), fontWeight: FontWeight.bold, fontSize: 13),
+                            ),
                           ),
                         ],
                       ),
@@ -435,7 +444,8 @@ class _StudentSubscriptionsTabState extends State<StudentSubscriptionsTab> {
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: Colors.white10),
       ),
-      child: Row(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Expanded(
@@ -473,7 +483,69 @@ class _StudentSubscriptionsTabState extends State<StudentSubscriptionsTab> {
           ),
         ],
       ),
+      ..._paymentNotes(line),
+      ]),
     );
+  }
+
+  /// Lost time, refunds, the open complaint, and the way to complain.
+  List<Widget> _paymentNotes(_PaymentLine line) {
+    final complaint = line.complaint;
+    final notes = [
+      if (line.isLate) 'تأخرنا في مراجعة وصلك. لن يضيع حقك: يُضاف وقت التأخير إلى اشتراكك عند القبول.',
+      if (line.rejectionReason.isNotEmpty) 'سبب الرفض: ${line.rejectionReason}',
+      if (line.creditedDays > 0) 'أُضيف ${line.creditedDays} يوم إلى اشتراكك تعويضاً عن التأخير.',
+      if (line.refunded > 0) 'أُرجع إليك ${line.refunded.toStringAsFixed(0)} دج.',
+    ];
+    return [
+      for (final note in notes)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(note, style: const TextStyle(color: Color(0xFFFDE68A), fontSize: 12, height: 1.4)),
+        ),
+      if (complaint != null)
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton.icon(
+            key: Key('payment_case_${line.id}'),
+            onPressed: () => _openComplaint(complaint),
+            icon: const Icon(Icons.forum_outlined, size: 18, color: _brightCyan),
+            label: Text('شكواك: ${complaint.statusLabel}', style: const TextStyle(color: _brightCyan, fontSize: 12.5)),
+          ),
+        ),
+      if (line.complaintReasons.isNotEmpty && !(complaint?.isOpen ?? false))
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton.icon(
+            key: Key('payment_problem_${line.id}'),
+            onPressed: () => _complain(line),
+            icon: const Icon(Icons.report_problem_outlined, size: 18, color: Color(0xFFFBBF24)),
+            label: const Text('لدي مشكلة', style: TextStyle(color: Color(0xFFFBBF24), fontSize: 12.5)),
+          ),
+        ),
+    ];
+  }
+
+  Future<void> _openComplaint(SupportConversation c, {bool loaded = false}) async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => SupportConversationScreen(type: c.type, id: c.id, initial: loaded ? c : null, api: widget.supportApi),
+    ));
+    _loadOrders();
+  }
+
+  Future<void> _complain(_PaymentLine line) async {
+    final created = await SupportFormSheet<SupportConversation>(
+      title: 'مشكلة في هذا الدفع',
+      intro: 'تصل شكواك إلى الإدارة، وتُعلَّق أرباح هذا الوصل حتى تُحل.',
+      messageHint: 'اشرح ما حدث. إن كان لديك دليل، أرفق صورته.',
+      sendLabel: 'إرسال الشكوى',
+      reasons: line.complaintReasons,
+      header: Text('${line.cohort} • ${line.amount} دج • ${line.reference}', style: const TextStyle(color: Colors.white70, fontSize: 13)),
+      onSend: (reason, message, picture) =>
+          (widget.supportApi ?? SupportApi()).complain(line.id, reason, message, picture: picture),
+    ).show(context);
+    if (created == null || !mounted) return;
+    await _openComplaint(created, loaded: true);
   }
 }
 
@@ -485,6 +557,17 @@ class _PaymentLine {
   final String amount;
   final String reference;
   final String status;
+  final int id;
+
+  /// The review took longer than promised.
+  final bool isLate;
+  final String rejectionReason;
+  final int creditedDays;
+  final double refunded;
+  final SupportConversation? complaint;
+
+  /// What can be complained about now; empty when nothing can.
+  final Map<String, String> complaintReasons;
 
   const _PaymentLine({
     required this.cohort,
@@ -494,6 +577,13 @@ class _PaymentLine {
     required this.amount,
     required this.reference,
     required this.status,
+    this.id = 0,
+    this.isLate = false,
+    this.rejectionReason = '',
+    this.creditedDays = 0,
+    this.refunded = 0,
+    this.complaint,
+    this.complaintReasons = const {},
   });
 
   factory _PaymentLine.fromOrder(Map<String, dynamic> json) => _PaymentLine(
@@ -509,6 +599,16 @@ class _PaymentLine {
         amount: (num.tryParse('${json['amount']}') ?? 0).round().toString(),
         reference: json['order_number']?.toString() ?? '',
         status: json['status']?.toString() ?? '',
+        id: (json['id'] as num?)?.toInt() ?? 0,
+        isLate: json['status'] == 'pending' &&
+            (DateTime.tryParse('${json['review_due_at']}')?.isBefore(DateTime.now()) ?? false),
+        rejectionReason: json['status'] == 'failed' ? json['rejection_reason']?.toString() ?? '' : '',
+        creditedDays: (json['credited_days'] as num?)?.toInt() ?? 0,
+        refunded: double.tryParse('${json['refunded_amount']}') ?? 0,
+        complaint: json['case'] is Map<String, dynamic> ? SupportConversation.fromJson(json['case'] as Map<String, dynamic>) : null,
+        complaintReasons: {
+          for (final r in (json['complaint_reasons'] as List? ?? const []).whereType<Map>()) '${r['key']}': '${r['label']}',
+        },
       );
 
   factory _PaymentLine.fromReceipt(SubscriptionPaymentReceipt r) => _PaymentLine(

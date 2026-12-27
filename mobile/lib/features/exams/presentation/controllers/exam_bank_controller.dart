@@ -112,26 +112,32 @@ class ExamBankController extends ChangeNotifier {
     loadExams();
   }
 
+  int _examsRequest = 0;
+
   Future<void> loadExams() async {
+    final request = ++_examsRequest;
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
 
     try {
       final cycleFilter = _selectedCycle == 'all' ? null : _selectedCycle;
-      _exams = await repository.getExamPapers(
+      final found = await repository.getExamPapers(
         cycle: cycleFilter,
         stream: _selectedStream,
         subject: _selectedSubject,
         year: _selectedYear,
         search: _searchQuery.isEmpty ? null : _searchQuery,
       );
+      // An older, slower answer must not replace the newest one.
+      if (request != _examsRequest) return;
+      _exams = found;
     } catch (e) {
-      _errorMessage = 'تعذر تحميل مواضيع الامتحانات، يرجى المحاولة ثانية ($e)';
-    } finally {
-      _isLoading = false;
-      notifyListeners();
+      if (request != _examsRequest) return;
+      _errorMessage = 'تعذر تحميل مواضيع الامتحانات، يرجى المحاولة ثانية';
     }
+    _isLoading = false;
+    notifyListeners();
   }
 
   Future<void> loadExamDetails(int examId) async {
