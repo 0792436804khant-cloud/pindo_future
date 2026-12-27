@@ -22,7 +22,8 @@ class CreditLedgerAndVoucherTest extends TestCase
 
     public function test_voucher_redemption_enrolls_student_and_credits_sessions(): void
     {
-        $student = User::where('role', Role::STUDENT)->first();
+        // Not the demo student: they already have the course.
+        $student = User::create(['name' => 'buyer', 'email' => 'buyer@voucher.test', 'password' => 'secret-Pass-1', 'role' => Role::STUDENT]);
         $course = Course::published()->first();
 
         $response = $this->actingAs($student, 'sanctum')
@@ -69,7 +70,8 @@ class CreditLedgerAndVoucherTest extends TestCase
 
     public function test_voucher_cannot_be_redeemed_twice_for_same_course(): void
     {
-        $student = User::where('role', Role::STUDENT)->first();
+        // Not the demo student: they already have the course.
+        $student = User::create(['name' => 'buyer', 'email' => 'buyer@voucher.test', 'password' => 'secret-Pass-1', 'role' => Role::STUDENT]);
         $course = Course::published()->first();
 
         $this->actingAs($student, 'sanctum')
@@ -99,5 +101,31 @@ class CreditLedgerAndVoucherTest extends TestCase
             ->assertJsonPath('card_payments_enabled', false);
 
         $this->assertSame($ordersBefore, \App\Models\Order::count());
+    }
+
+    public function test_a_voucher_code_serves_one_student_only(): void
+    {
+        $course = Course::published()->first();
+        $students = collect(['one', 'two'])->map(fn ($n) => User::create(['name' => $n, 'email' => "{$n}@voucher.test", 'password' => 'secret-Pass-1', 'role' => Role::STUDENT]));
+
+        $this->actingAs($students[0], 'sanctum')->postJson("/api/v1/checkout/voucher/{$course->id}", ['voucher_code' => 'PINDO2026'])->assertStatus(201);
+        $this->actingAs($students[1], 'sanctum')->postJson("/api/v1/checkout/voucher/{$course->id}", ['voucher_code' => 'PINDO2026'])->assertStatus(422);
+
+        $this->assertDatabaseMissing('enrollments', ['user_id' => $students[1]->id, 'course_id' => $course->id]);
+    }
+
+    public function test_a_course_is_paid_once_and_by_students_only(): void
+    {
+        config(['payments.card_simulator_enabled' => true]);
+        $course = Course::published()->first();
+        $student = User::create(['name' => 'once', 'email' => 'once@voucher.test', 'password' => 'secret-Pass-1', 'role' => Role::STUDENT]);
+        $card = ['card_number' => '4242424242424242', 'exp_month' => 12, 'exp_year' => 2035, 'cvc' => '123', 'cardholder_name' => 'Test'];
+
+        $this->actingAs($student, 'sanctum')->postJson("/api/v1/checkout/charge/{$course->id}", $card)->assertSuccessful();
+        $this->actingAs($student, 'sanctum')->postJson("/api/v1/checkout/charge/{$course->id}", $card)->assertStatus(422);
+        $this->assertSame(1, \App\Models\Order::where('user_id', $student->id)->count());
+
+        $teacher = User::where('role', Role::TEACHER)->first();
+        $this->actingAs($teacher, 'sanctum')->postJson("/api/v1/checkout/charge/{$course->id}", $card)->assertStatus(403);
     }
 }

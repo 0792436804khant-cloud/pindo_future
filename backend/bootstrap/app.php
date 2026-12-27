@@ -27,6 +27,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'admin.web' => \App\Http\Middleware\EnsureAdminWebSession::class,
             'teacher' => \App\Http\Middleware\EnsureUserIsTeacher::class,
             'parent' => \App\Http\Middleware\EnsureUserIsParent::class,
+            'student' => \App\Http\Middleware\EnsureUserIsStudent::class,
             'institution' => \App\Http\Middleware\EnsureUserIsInstitution::class,
             'admin.can' => \App\Http\Middleware\EnsureAdminPermission::class,
         ]);

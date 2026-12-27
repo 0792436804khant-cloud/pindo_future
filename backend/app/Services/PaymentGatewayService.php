@@ -3,11 +3,14 @@
 namespace App\Services;
 
 use App\Models\Course;
+use App\Models\CreditLedger;
 use App\Models\Enrollment;
 use App\Models\Order;
 use App\Models\TeacherEarning;
 use App\Models\User;
 use Exception;
+use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -76,77 +79,15 @@ class PaymentGatewayService
         $chargeId = 'ch_' . strtolower(Str::random(24));
 
         // 2. Execute transaction atomically
-        return DB::transaction(function () use ($student, $course, $amount, $cardBrand, $last4, $chargeId) {
-            // Check if student already actively enrolled
-            $existingEnrollment = Enrollment::where('user_id', $student->id)
-                ->where('course_id', $course->id)
-                ->first();
+        return DB::transaction(function () use ($student, $course, $cardBrand, $last4, $chargeId) {
+            $this->lockBuyer($student, $course);
 
-            // Calculate revenue split
-            $platformFee = round(($amount * (self::PLATFORM_FEE_PERCENTAGE / 100)), 2);
-            $netTeacherAmount = round(($amount - $platformFee), 2);
-
-            // A. Create Order Record
-            $order = Order::create([
-                'user_id' => $student->id,
-                'course_id' => $course->id,
-                'package_type' => Order::PRODUCT_COURSE,
-                'amount' => $amount,
-                'currency' => 'DZD',
-                'status' => Order::STATUS_COMPLETED,
-                'payment_method' => 'card',
-                'gateway_transaction_id' => $chargeId,
-                'payment_metadata' => [
-                    'brand' => $cardBrand,
-                    'last4' => $last4,
-                    'gateway' => 'stripe_simulator',
-                    'charge_id' => $chargeId,
-                ],
-                'paid_at' => now(),
-            ]);
-
-            // B. Create Teacher Earning Record
-            TeacherEarning::create([
-                'teacher_id' => $course->earningRecipientId(),
-                'institution_id' => $course->institution_id,
-                'order_id' => $order->id,
-                'course_id' => $course->id,
-                'package_type' => Order::PRODUCT_COURSE,
-                'gross_amount' => $amount,
-                'platform_fee' => $platformFee,
-                'net_amount' => $netTeacherAmount,
-                'status' => TeacherEarning::STATUS_AVAILABLE,
-            ]);
-
-            // C. Create or Reactivate Student Course Enrollment
-            if ($existingEnrollment) {
-                $existingEnrollment->update([
-                    'status' => Enrollment::STATUS_ACTIVE,
-                    'enrolled_at' => now(),
-                ]);
-            } else {
-                Enrollment::create([
-                    'user_id' => $student->id,
-                    'course_id' => $course->id,
-                    'status' => Enrollment::STATUS_ACTIVE,
-                    'enrolled_at' => now(),
-                    'progress_percentage' => 0,
-                ]);
-            }
-
-            // D. Record Double-Entry Session Credit Ledger (4 sessions credited per course)
-            $currentBalance = \App\Models\CreditLedger::getStudentBalance($student->id);
-            $sessionCredits = 4;
-            \App\Models\CreditLedger::create([
-                'student_id' => $student->id,
-                'order_id' => $order->id,
-                'type' => 'credit_purchase',
-                'credits_amount' => $sessionCredits,
-                'balance_after' => $currentBalance + $sessionCredits,
-                'notes' => "Course enrollment credits for '{$course->title}'",
-            ]);
-
-            return $order->load(['course.teacher', 'earning']);
+            return $this->grantCourse($student, $course, 'card', $chargeId, [
+                'brand' => $cardBrand,
+                'last4' => $last4,
+                'gateway' => 'stripe_simulator',
+                'charge_id' => $chargeId,
+            ], "Course enrollment credits for '{$course->title}'");
         });
     }
 
@@ -164,83 +105,95 @@ class PaymentGatewayService
             throw new Exception('رمز التفعيل غير صالح. يرجى التأكد من الرمز المسلّم من طرف المنصة.');
         }
 
-        $alreadyRedeemed = Order::where('user_id', $student->id)
-            ->where('course_id', $course->id)
-            ->where('payment_method', 'activation_voucher')
-            ->where('status', Order::STATUS_COMPLETED)
-            ->exists();
-        if ($alreadyRedeemed) {
-            throw new Exception('تم استعمال رمز تفعيل لهذه الدورة مسبقاً على حسابك.');
+        // Two students may type the same code at the same moment: the second waits, then finds it used.
+        try {
+            return Cache::lock('payment-voucher:' . sha1($code), 30)
+                ->block(5, fn () => $this->useVoucher($student, $course, $code));
+        } catch (LockTimeoutException) {
+            throw new Exception('هذا الرمز قيد الاستعمال الآن. أعد المحاولة بعد لحظات.');
         }
+    }
 
-        $amount = (float) $course->price;
-        $chargeId = 'vouch_' . strtolower(Str::random(20));
+    private function useVoucher(User $student, Course $course, string $code): Order
+    {
+        return DB::transaction(function () use ($student, $course, $code) {
+            $this->lockBuyer($student, $course);
 
-        $voucherPlatformFee = round($amount * (self::PLATFORM_FEE_PERCENTAGE / 100), 2);
-
-        return DB::transaction(function () use ($student, $course, $amount, $code, $chargeId, $voucherPlatformFee) {
-            $existingEnrollment = Enrollment::where('user_id', $student->id)
-                ->where('course_id', $course->id)
-                ->first();
-
-            $order = Order::create([
-                'user_id' => $student->id,
-                'course_id' => $course->id,
-                'package_type' => Order::PRODUCT_COURSE,
-                'amount' => $amount,
-                'currency' => 'DZD',
-                'status' => Order::STATUS_COMPLETED,
-                'payment_method' => 'activation_voucher',
-                'gateway_transaction_id' => $chargeId,
-                'payment_metadata' => [
-                    'voucher_code' => $code,
-                    'gateway' => 'academic_voucher_system',
-                    'charge_id' => $chargeId,
-                ],
-                'paid_at' => now(),
-            ]);
-
-            TeacherEarning::create([
-                'teacher_id' => $course->earningRecipientId(),
-                'institution_id' => $course->institution_id,
-                'order_id' => $order->id,
-                'course_id' => $course->id,
-                'package_type' => Order::PRODUCT_COURSE,
-                'gross_amount' => $amount,
-                'platform_fee' => $voucherPlatformFee,
-                'net_amount' => round($amount - $voucherPlatformFee, 2),
-                'status' => TeacherEarning::STATUS_AVAILABLE,
-            ]);
-
-            if ($existingEnrollment) {
-                $existingEnrollment->update([
-                    'status' => Enrollment::STATUS_ACTIVE,
-                    'enrolled_at' => now(),
-                ]);
-            } else {
-                Enrollment::create([
-                    'user_id' => $student->id,
-                    'course_id' => $course->id,
-                    'status' => Enrollment::STATUS_ACTIVE,
-                    'enrolled_at' => now(),
-                    'progress_percentage' => 0,
-                ]);
+            if (Order::where('payment_method', 'activation_voucher')
+                ->where('status', Order::STATUS_COMPLETED)
+                ->where('payment_metadata->voucher_code', $code)
+                ->exists()) {
+                throw new Exception('رمز التفعيل هذا مستعمل من قبل. كل رمز صالح لمرة واحدة.');
             }
 
-            // Credit Ledger allocation
-            $currentBalance = \App\Models\CreditLedger::getStudentBalance($student->id);
-            $sessionCredits = 4;
-            \App\Models\CreditLedger::create([
-                'student_id' => $student->id,
-                'order_id' => $order->id,
-                'type' => 'credit_purchase',
-                'credits_amount' => $sessionCredits,
-                'balance_after' => $currentBalance + $sessionCredits,
-                'notes' => "Voucher activation credits for '{$course->title}' ($code)",
-            ]);
+            $chargeId = 'vouch_' . strtolower(Str::random(20));
 
-            return $order->load(['course.teacher', 'earning']);
+            return $this->grantCourse($student, $course, 'activation_voucher', $chargeId, [
+                'voucher_code' => $code,
+                'gateway' => 'academic_voucher_system',
+                'charge_id' => $chargeId,
+            ], "Voucher activation credits for '{$course->title}' ($code)");
         });
+    }
+
+    /** One purchase at a time per student, and never a course they already have. */
+    private function lockBuyer(User $student, Course $course): void
+    {
+        User::whereKey($student->id)->lockForUpdate()->first();
+
+        if (Enrollment::where('user_id', $student->id)->where('course_id', $course->id)
+            ->whereIn('status', [Enrollment::STATUS_ACTIVE, Enrollment::STATUS_COMPLETED])
+            ->where(fn ($q) => $q->whereNull('ends_at')->orWhere('ends_at', '>', now()))
+            ->exists()) {
+            throw new Exception('أنت مسجل في هذه الدورة من قبل، ولا حاجة إلى الدفع مرة أخرى.');
+        }
+    }
+
+    /** The paid order, the teacher's share, the enrolment and the session credits. Inside lockBuyer's transaction. */
+    private function grantCourse(User $student, Course $course, string $method, string $chargeId, array $metadata, string $note): Order
+    {
+        $amount = (float) $course->price;
+        $platformFee = round($amount * (self::PLATFORM_FEE_PERCENTAGE / 100), 2);
+
+        $order = Order::create([
+            'user_id' => $student->id,
+            'course_id' => $course->id,
+            'package_type' => Order::PRODUCT_COURSE,
+            'amount' => $amount,
+            'currency' => 'DZD',
+            'status' => Order::STATUS_COMPLETED,
+            'payment_method' => $method,
+            'gateway_transaction_id' => $chargeId,
+            'payment_metadata' => $metadata,
+            'paid_at' => now(),
+        ]);
+
+        TeacherEarning::create([
+            'teacher_id' => $course->earningRecipientId(),
+            'institution_id' => $course->institution_id,
+            'order_id' => $order->id,
+            'course_id' => $course->id,
+            'package_type' => Order::PRODUCT_COURSE,
+            'gross_amount' => $amount,
+            'platform_fee' => $platformFee,
+            'net_amount' => round($amount - $platformFee, 2),
+            'status' => TeacherEarning::STATUS_AVAILABLE,
+        ]);
+
+        $enrollment = Enrollment::firstOrNew(['user_id' => $student->id, 'course_id' => $course->id], ['progress_percentage' => 0]);
+        $enrollment->fill(['status' => Enrollment::STATUS_ACTIVE, 'enrolled_at' => now(), 'ends_at' => null])->save();
+
+        $sessionCredits = 4;
+        CreditLedger::create([
+            'student_id' => $student->id,
+            'order_id' => $order->id,
+            'type' => 'credit_purchase',
+            'credits_amount' => $sessionCredits,
+            'balance_after' => CreditLedger::getStudentBalance($student->id) + $sessionCredits,
+            'notes' => $note,
+        ]);
+
+        return $order->load(['course.teacher', 'earning']);
     }
 
     /**

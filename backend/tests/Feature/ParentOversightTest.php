@@ -223,4 +223,20 @@ class ParentOversightTest extends TestCase
 
         $this->assertTrue($note->fresh()->is_acknowledged);
     }
+
+    public function test_the_schedule_holds_only_the_classes_of_the_child(): void
+    {
+        ParentStudent::create(['parent_id' => $this->parent->id, 'student_id' => $this->student->id, 'status' => 'active', 'relationship' => 'parent', 'linked_at' => now()]);
+        $cohort = fn (string $name) => StudyCohort::create(['teacher_id' => $this->teacher->id, 'name' => $name, 'subject' => 'x', 'academic_level' => '3AS', 'max_students' => 10]);
+        [$mine, $foreign] = [$cohort('mine'), $cohort('foreign')];
+        \App\Models\CohortMember::create(['cohort_id' => $mine->id, 'student_id' => $this->student->id, 'status' => 'active', 'joined_at' => now()]);
+        foreach (['of my child' => $mine->id, 'of others' => $foreign->id, 'standalone' => null] as $title => $cohortId) {
+            ClassroomSession::create(['user_id' => $this->teacher->id, 'cohort_id' => $cohortId, 'title' => $title, 'status' => 'scheduled', 'scheduled_at' => now()->addHour()]);
+        }
+
+        $titles = $this->actingAs($this->parent, 'sanctum')
+            ->getJson("/api/v1/parent/children/{$this->student->id}/schedule")->assertOk()->json('data.*.title');
+
+        $this->assertSame(['of my child'], $titles);
+    }
 }

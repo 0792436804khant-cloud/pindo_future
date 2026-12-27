@@ -80,8 +80,9 @@ class AdminDashboardController extends Controller
             ->map(fn (TeacherPayout $p) => $payoutService->formatPayout($p));
 
         // 7. Pending Subscription Payment Receipts (BaridiMob / CCP / Edahabia)
-        $pendingReceipts = Order::where('status', Order::STATUS_PENDING)
-            ->whereNotNull('cohort_id')
+        $pendingReceiptsQuery = Order::where('status', Order::STATUS_PENDING)->whereNotNull('cohort_id');
+        $pendingReceiptsCount = $pendingReceiptsQuery->count();
+        $pendingReceipts = $pendingReceiptsQuery
             ->with(['user:id,name,email,student_id', 'cohort.teacher:id,name'])
             ->orderByDesc('created_at')
             ->limit(25)
@@ -103,7 +104,7 @@ class AdminDashboardController extends Controller
                     'teacher_net_earnings' => $teacherNetEarnings,
                     'pending_payouts_count' => $pendingPayoutsCount,
                     'pending_payouts_amount' => $pendingPayoutsAmount,
-                    'pending_receipts_count' => $pendingReceipts->count(),
+                    'pending_receipts_count' => $pendingReceiptsCount,
                     'sfu_cluster_capacity' => 30000,
                     'sfu_cluster_status' => 'Operational',
                 ],
