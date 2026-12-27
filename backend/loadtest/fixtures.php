@@ -5,6 +5,7 @@
 use App\Http\Controllers\Api\Student\CohortLibraryController;
 use App\Models\Course;
 use App\Models\ExamPaper;
+use App\Models\Order;
 use App\Models\SessionRecording;
 use App\Models\StudyCohort;
 use App\Models\TeacherEarning;
@@ -40,8 +41,13 @@ $paid = StudyCohort::create([
     'teacher_id' => $teacher->id, 'name' => 'Paid', 'subject' => 'x', 'academic_level' => '3AS', 'is_active' => true, 'max_students' => 500,
     'included_sessions_count' => 8, 'sells_live' => true, 'live_sessions_price' => 2500,
 ]);
+$payer = User::where('email', 'stu_999@loadtest.local')->first() ?? User::where('email', 'like', 'stu_%')->latest('id')->firstOrFail();
+$order = Order::create([
+    'user_id' => $payer->id, 'cohort_id' => $paid->id, 'package_type' => 'live_only', 'amount' => 10000, 'currency' => 'DZD',
+    'status' => Order::STATUS_COMPLETED, 'payment_method' => 'BaridiMob', 'paid_at' => now(),
+]);
 TeacherEarning::create([
-    'teacher_id' => $teacher->id, 'gross_amount' => 10000, 'net_amount' => 8500, 'platform_fee' => 1500, 'status' => 'available',
+    'teacher_id' => $teacher->id, 'order_id' => $order->id, 'cohort_id' => $paid->id, 'gross_amount' => 10000, 'net_amount' => 8500, 'platform_fee' => 1500, 'status' => 'available',
 ]);
 
 echo json_encode([

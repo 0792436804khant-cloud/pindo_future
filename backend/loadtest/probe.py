@@ -76,7 +76,7 @@ if MODE == 'single':
         'library': ('GET', f'/student/cohorts/{storm}/library', s),
         'my payments': ('GET', '/student/orders', s),
         'search y': ('GET', '/search?q=y', s),
-        'cohort explorer': ('GET', '/student/cohorts/explore', s),
+        'cohort explorer': ('GET', '/student/cohorts', s),
         'class entry': ('POST', f"/sessions/{M['storm_session_id']}/token", s),
         'teacher dashboard': ('GET', '/teacher/dashboard', TEACHER),
         'teacher cohort list': ('GET', '/teacher/cohorts', TEACHER),
