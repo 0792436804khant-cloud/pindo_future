@@ -9,6 +9,7 @@ BASE=http://127.0.0.1:8080
 section() { printf '\n===== %s =====\n' "$*"; }
 app() { docker exec -i pindo "$@"; }
 
+docker pull -q postgres:16-alpine >/dev/null; docker pull -q redis:7-alpine >/dev/null; docker pull -q grafana/k6:latest >/dev/null
 docker network create load >/dev/null
 docker run -d --name pg --network load -e POSTGRES_PASSWORD=test -e POSTGRES_DB=pindo postgres:16-alpine >/dev/null
 docker run -d --name redis --network load redis:7-alpine >/dev/null
@@ -27,10 +28,10 @@ docker run -d --name pindo --network load -p 8080:8080 --cpus "$CPUS" --memory 4
 for i in $(seq 1 90); do curl -sf -o /dev/null "$BASE/api/v1/health" && break; sleep 1; done
 section "Server"; curl -sI "$BASE/" | grep -i '^server\|^x-powered\|^http'; echo "cpus=$CPUS"
 
-app php artisan pindo:seed-loadtest --students=6000 --parents=1500 --cohorts=200 --storm-size=320 --tokens=320 --force-staging | tail -1
+app php artisan pindo:seed-loadtest --students=6000 --parents=1500 --cohorts=200 --storm-size=320 --tokens=320 --force-staging 2>&1 | cut -c1-300 | tail -3
 docker cp fixtures.php pindo:/tmp/fixtures.php
 app php /tmp/fixtures.php > /tmp/fixtures.json || { cat /tmp/fixtures.json; docker logs pindo | tail -50; exit 1; }
-docker cp pindo:/var/www/storage/app/private/loadtest_manifest.json /tmp/manifest.json; chmod a+r /tmp/manifest.json
+docker cp pindo:/var/www/storage/app/private/loadtest_manifest.json /tmp/manifest.json || exit 1; chmod a+r /tmp/manifest.json
 docker exec pg psql -qU postgres -d pindo -c 'vacuum analyze'
 
 section "1. One request at a time (ms, queries are warm)"

@@ -12,8 +12,9 @@ use App\Models\User;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Facades\Storage;
 
-require '/var/www/vendor/autoload.php';
-$app = require '/var/www/bootstrap/app.php';
+$base = getenv('APP_BASE') ?: '/var/www';
+require $base . '/vendor/autoload.php';
+$app = require $base . '/bootstrap/app.php';
 $app->make(Kernel::class)->bootstrap();
 if ($app->environment('production')) {
     exit("Refusing to run in production\n");
