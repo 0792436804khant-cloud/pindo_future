@@ -11,6 +11,7 @@ use App\Models\StudyCohort;
 use App\Models\User;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use App\Jobs\SendPushNotificationJob;
 
 class NotificationService
@@ -161,155 +162,89 @@ class NotificationService
     }
 
     /**
-     * Dispatch pre-session upcoming reminders (24h & 1h windows) before scheduled start time
-     * to Teacher, Active Students, and Linked Parents with strict per-window deduplication.
+     * Reminds the teacher, the active students and their parents before a class: once within 24 hours
+     * of it and once within the last hour. Runs every minute, and when a class is created or moved.
      */
-    public function dispatchUpcomingSessionReminders(?int $onlyForUserId = null): int
+    public function dispatchUpcomingSessionReminders(): int
+    {
+        // One run at a time, otherwise two runs would both find that nobody was reminded yet.
+        $lock = Cache::lock('session-reminders', 300);
+        if (! $lock->get()) {
+            return 0; // the other run, or the one of the next minute, sends them
+        }
+
+        try {
+            return ClassroomSession::with(['teacher:id,name', 'cohort:id,name,subject'])
+                ->where('status', ClassroomSession::STATUS_SCHEDULED)
+                ->where('scheduled_at', '>', now())
+                ->where('scheduled_at', '<=', now()->addHours(24))
+                ->orderBy('scheduled_at')
+                ->get()
+                ->sum(fn (ClassroomSession $session) => $this->remindOfSession($session));
+        } finally {
+            $lock->release();
+        }
+    }
+
+    private function remindOfSession(ClassroomSession $session): int
     {
         $now = now();
-        $horizon = $now->copy()->addHours(24);
+        $minutesLeft = max(1, (int) $now->diffInMinutes($session->scheduled_at, false));
+        $window = $minutesLeft <= 60 ? 'pre_1h' : 'pre_24h';
+        $at = $session->scheduled_at->toIso8601String();
 
-        $upcomingSessions = ClassroomSession::with(['teacher:id,name', 'cohort:id,name,subject'])
-            ->where('status', ClassroomSession::STATUS_SCHEDULED)
-            ->whereNotNull('scheduled_at')
-            ->where('scheduled_at', '>', $now)
-            ->where('scheduled_at', '<=', $horizon)
-            ->orderBy('scheduled_at', 'asc')
-            ->get();
-
-        if ($upcomingSessions->isEmpty()) {
+        // Nothing to do while the same people have had this reminder: true almost every minute.
+        $audience = $this->sessionAudience($session);
+        $people = $audience['students']->merge($audience['parents'])->push((int) $session->user_id)->unique()->values();
+        $doneKey = "reminded:{$session->session_id}:{$window}:{$session->scheduled_at->getTimestamp()}";
+        $fingerprint = md5($people->sort()->implode(','));
+        if (Cache::get($doneKey) === $fingerprint) {
             return 0;
         }
 
-        $recentNotifications = AppNotification::where('created_at', '>=', $now->copy()->subHours(30))
-            ->when($onlyForUserId, fn ($q) => $q->where('user_id', $onlyForUserId))
-            ->get(['user_id', 'data']);
+        $reminded = AppNotification::forSession($session->session_id)
+            ->where('data->reminder_window', $window)
+            ->where('data->scheduled_at', $at)
+            ->pluck('user_id')->flip();
 
-        $sentLookup = [];
-        foreach ($recentNotifications as $n) {
-            $d = is_array($n->data) ? $n->data : [];
-            if (! empty($d['session_id']) && ! empty($d['reminder_window'])) {
-                $sentLookup["{$n->user_id}:{$d['session_id']}:{$d['reminder_window']}:".($d['scheduled_at'] ?? '')] = true;
-            }
-        }
+        $teacherName = $session->teacher?->name ?? 'الأستاذ';
+        $cohortName = $session->cohort?->name ?? 'الفوج الدراسي';
+        $time = $this->formatLocal($session->scheduled_at);
+        $remaining = $minutesLeft <= 60 ? "بعد {$minutesLeft} دقيقة" : 'خلال أقل من 24 ساعة';
+        $data = json_encode([
+            'session_id' => $session->session_id,
+            'cohort_id' => $session->cohort_id,
+            'reminder_window' => $window,
+            'scheduled_at' => $at,
+        ], JSON_UNESCAPED_UNICODE);
 
-        $rowsToInsert = [];
-        $cache = app(CacheManagerService::class);
-        $teachersToInvalidate = [];
-        $studentsToInvalidate = [];
-
-        foreach ($upcomingSessions as $session) {
-            $minutesLeft = max(1, (int) $now->diffInMinutes($session->scheduled_at, false));
-            $window = $minutesLeft <= 60 ? 'pre_1h' : 'pre_24h';
-            $at = $session->scheduled_at->toIso8601String();
-
-            $teacherName = $session->teacher?->name ?? 'الأستاذ';
-            $cohortName = $session->cohort?->name ?? 'الفوج الدراسي';
-            $timeFormatted = $this->formatLocal($session->scheduled_at);
-            $remainingLabel = $minutesLeft <= 60
-                ? "بعد {$minutesLeft} دقيقة"
-                : 'خلال أقل من 24 ساعة';
-
-            // 1. Teacher Reminder
-            $teacherKey = "{$session->user_id}:{$session->session_id}:{$window}:{$at}";
-            if ((! $onlyForUserId || $onlyForUserId === $session->user_id) && ! isset($sentLookup[$teacherKey])) {
-                $sentLookup[$teacherKey] = true;
-                $rowsToInsert[] = [
-                    'user_id' => $session->user_id,
-                    'type' => 'session',
-                    'title' => "⏰ تذكير بحصة مجدولة: {$session->title}",
-                    'body' => "حصتك مع {$cohortName} تبدأ بتاريخ {$timeFormatted} ({$remainingLabel}).",
-                    'data' => json_encode([
-                        'session_id' => $session->session_id,
-                        'cohort_id' => $session->cohort_id,
-                        'reminder_window' => $window,
-                        'scheduled_at' => $session->scheduled_at->toIso8601String(),
-                    ], JSON_UNESCAPED_UNICODE),
-                    'created_at' => $now,
-                    'updated_at' => $now,
+        $rows = [];
+        $add = function (int $userId, string $type, string $title, string $body) use (&$rows, $reminded, $data, $now) {
+            if (! $reminded->has($userId)) {
+                $rows[$userId] ??= [
+                    'user_id' => $userId, 'type' => $type, 'title' => $title, 'body' => $body,
+                    'data' => $data, 'created_at' => $now, 'updated_at' => $now,
                 ];
-                $teachersToInvalidate[$session->user_id] = true;
             }
-
-            // 2. Cohort / Course Active Students + Linked Parents Reminders
-            $studentIds = collect();
-            if ($session->cohort_id) {
-                $studentIds = CohortMember::where('cohort_id', $session->cohort_id)
-                    ->where('status', 'active')
-                    ->pluck('student_id');
-            }
-            if ($session->lesson?->module?->course_id) {
-                $courseStudentIds = Enrollment::where('course_id', $session->lesson->module->course_id)
-                    ->where('status', Enrollment::STATUS_ACTIVE)
-                    ->pluck('user_id');
-                $studentIds = $studentIds->merge($courseStudentIds);
-            }
-
-            $uniqueStudentIds = $studentIds->unique()->values();
-            if ($uniqueStudentIds->isEmpty()) {
-                continue;
-            }
-
-            foreach ($uniqueStudentIds as $studentId) {
-                $sKey = "{$studentId}:{$session->session_id}:{$window}:{$at}";
-                if ((! $onlyForUserId || $onlyForUserId === (int) $studentId) && ! isset($sentLookup[$sKey])) {
-                    $sentLookup[$sKey] = true;
-                    $rowsToInsert[] = [
-                        'user_id' => $studentId,
-                        'type' => AppNotification::TYPE_LIVE_SESSION_STARTING,
-                        'title' => "⏰ اقترب موعد حصة: {$session->title}",
-                        'body' => "حصة {$cohortName} مع الأستاذ {$teacherName} تبدأ بتاريخ {$timeFormatted} ({$remainingLabel}).",
-                        'data' => json_encode([
-                            'session_id' => $session->session_id,
-                            'cohort_id' => $session->cohort_id,
-                            'reminder_window' => $window,
-                            'scheduled_at' => $session->scheduled_at->toIso8601String(),
-                        ], JSON_UNESCAPED_UNICODE),
-                        'created_at' => $now,
-                        'updated_at' => $now,
-                    ];
-                    $studentsToInvalidate[(int) $studentId] = true;
-                }
-            }
-
-            $parentIds = ParentStudent::whereIn('student_id', $uniqueStudentIds)
-                ->where('status', 'active')
-                ->pluck('parent_id')
-                ->unique();
-
-            foreach ($parentIds as $parentId) {
-                $pKey = "{$parentId}:{$session->session_id}:{$window}:{$at}";
-                if ((! $onlyForUserId || $onlyForUserId === (int) $parentId) && ! isset($sentLookup[$pKey])) {
-                    $sentLookup[$pKey] = true;
-                    $rowsToInsert[] = [
-                        'user_id' => $parentId,
-                        'type' => AppNotification::TYPE_GUARDIAN_ALERT,
-                        'title' => "⏰ تذكير بحصة قادمة لابنكم: {$session->title}",
-                        'body' => "حصة {$cohortName} مع الأستاذ {$teacherName} تبدأ بتاريخ {$timeFormatted} ({$remainingLabel}).",
-                        'data' => json_encode([
-                            'session_id' => $session->session_id,
-                            'cohort_id' => $session->cohort_id,
-                            'reminder_window' => $window,
-                            'scheduled_at' => $session->scheduled_at->toIso8601String(),
-                        ], JSON_UNESCAPED_UNICODE),
-                        'created_at' => $now,
-                        'updated_at' => $now,
-                    ];
-                }
-            }
+        };
+        $forStudents = "حصة {$cohortName} مع الأستاذ {$teacherName} تبدأ بتاريخ {$time} ({$remaining}).";
+        $add((int) $session->user_id, 'session', "⏰ تذكير بحصة مجدولة: {$session->title}", "حصتك مع {$cohortName} تبدأ بتاريخ {$time} ({$remaining}).");
+        foreach ($audience['students'] as $studentId) {
+            $add($studentId, AppNotification::TYPE_LIVE_SESSION_STARTING, "⏰ اقترب موعد حصة: {$session->title}", $forStudents);
+        }
+        foreach ($audience['parents'] as $parentId) {
+            $add($parentId, AppNotification::TYPE_GUARDIAN_ALERT, "⏰ تذكير بحصة قادمة لابنكم: {$session->title}", $forStudents);
         }
 
-        if (! empty($rowsToInsert)) {
-            $this->insertMany($rowsToInsert);
-            foreach (array_keys($teachersToInvalidate) as $tId) {
-                $cache->invalidateTeacher((int) $tId);
-            }
-            foreach (array_keys($studentsToInvalidate) as $sId) {
-                $cache->invalidateStudent((int) $sId);
-            }
+        $this->insertMany(array_values($rows));
+        Cache::put($doneKey, $fingerprint, $session->scheduled_at->copy()->addHour());
+
+        $cache = app(CacheManagerService::class);
+        foreach (array_keys($rows) as $userId) {
+            $userId === (int) $session->user_id ? $cache->invalidateTeacher($userId) : $cache->invalidateStudent($userId);
         }
 
-        return count($rowsToInsert);
+        return count($rows);
     }
 
     /**
@@ -324,7 +259,10 @@ class NotificationService
             return;
         }
 
-        AppNotification::insert($rows);
+        // PostgreSQL accepts 65535 values in one statement.
+        foreach (array_chunk($rows, 1000) as $chunk) {
+            AppNotification::insert($chunk);
+        }
 
         $groups = [];
         foreach ($rows as $row) {

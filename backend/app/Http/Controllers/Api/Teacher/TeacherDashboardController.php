@@ -25,10 +25,6 @@ class TeacherDashboardController extends Controller
     {
         $teacher = $request->user();
 
-        if (\Illuminate\Support\Facades\Cache::add("pindo:rem_tick:{$teacher->id}", 1, 45)) {
-            app(\App\Services\NotificationService::class)->dispatchUpcomingSessionReminders($teacher->id);
-        }
-
         $cacheKey = "teacher:dashboard:{$teacher->id}";
         $buildPayload = function () use ($teacher) {
                 $now = Carbon::now();

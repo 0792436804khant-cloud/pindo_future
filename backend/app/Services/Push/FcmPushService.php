@@ -4,6 +4,8 @@ namespace App\Services\Push;
 
 use App\Models\AppNotification;
 use App\Models\DeviceToken;
+use Illuminate\Http\Client\Pool;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -15,6 +17,9 @@ use Illuminate\Support\Facades\Log;
  */
 class FcmPushService
 {
+    /** Phones written to at the same time. */
+    private const AT_ONCE = 40;
+
     private const SCOPE = 'https://www.googleapis.com/auth/firebase.messaging';
     private const TOKEN_CACHE_KEY = 'fcm:oauth_access_token';
 
@@ -53,11 +58,20 @@ class FcmPushService
             return 0;
         }
 
+        // Many phones at a time: one by one, the last student of a big class got "the class started"
+        // a minute late, or not at all.
+        $url = "https://fcm.googleapis.com/v1/projects/{$this->credentials()['project_id']}/messages:send";
         $sent = 0;
-        foreach ($tokens as $token) {
-            $message = $this->buildMessage($token, $title, $body, $type, $data);
-            if ($this->post($accessToken, $message, $token)) {
-                $sent++;
+        foreach (array_chunk($tokens, self::AT_ONCE) as $batch) {
+            $answers = Http::pool(fn (Pool $pool) => array_map(
+                fn (string $token) => $pool->withToken($accessToken)
+                    ->timeout((int) config('notifications.fcm.timeout', 10))
+                    ->acceptJson()
+                    ->post($url, $this->buildMessage($token, $title, $body, $type, $data)),
+                $batch,
+            ));
+            foreach ($batch as $i => $token) {
+                $sent += (int) $this->accepted($answers[$i] ?? null, $token);
             }
         }
 
@@ -111,17 +125,10 @@ class FcmPushService
         ];
     }
 
-    private function post(string $accessToken, array $message, string $token): bool
+    private function accepted(mixed $response, string $token): bool
     {
-        $projectId = $this->credentials()['project_id'];
-
-        try {
-            $response = Http::withToken($accessToken)
-                ->timeout((int) config('notifications.fcm.timeout', 10))
-                ->acceptJson()
-                ->post("https://fcm.googleapis.com/v1/projects/{$projectId}/messages:send", $message);
-        } catch (\Throwable $e) {
-            Log::warning('FCM send failed: '.$e->getMessage());
+        if (! $response instanceof Response) {
+            Log::warning('FCM send failed: ' . ($response instanceof \Throwable ? $response->getMessage() : 'no answer'));
 
             return false;
         }
