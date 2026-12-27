@@ -941,7 +941,8 @@ class LiveKitRoomService extends ChangeNotifier {
         notifyListeners();
       })
       ..on<ParticipantConnectionQualityUpdatedEvent>((event) {
-        notifyListeners();
+        // Only this device's own quality is shown; in a big class the others' change all the time.
+        if (event.participant is LocalParticipant) notifyListeners();
       })
       ..on<DataReceivedEvent>((event) {
         if (event.topic == adminMessageTopic) {
