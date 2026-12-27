@@ -5,9 +5,10 @@ namespace Tests\Feature\Control;
 use App\Filament\Pages\BroadcastNotifications;
 use App\Filament\Pages\PlatformSettingsPage;
 use App\Filament\Resources\ContentReports\Pages\ListContentReports;
+use App\Filament\Resources\ContentReports\Pages\ViewContentReport;
 use App\Filament\Resources\ExamPapers\Pages\CreateExamPaper;
 use App\Filament\Resources\Payouts\Pages\ListPayouts;
-use App\Filament\Resources\Receipts\Pages\ListReceipts;
+use App\Filament\Resources\Receipts\Pages\ViewReceipt;
 use App\Filament\Resources\Roles\Pages\CreateRole;
 use App\Filament\Resources\Staff\Pages\CreateStaff;
 use App\Filament\Resources\Teachers\Pages\ListTeachers;
@@ -82,14 +83,14 @@ class ControlPanelActionsTest extends TestCase
         $this->assertSame($commune->id, $teacher->fresh()->commune_id);
     }
 
-    public function test_receipt_is_approved_from_the_table(): void
+    public function test_receipt_is_approved_from_its_page(): void
     {
         $teacher = $this->makeUser('teacher', ['is_verified' => true]);
         $student = $this->makeUser('student');
         $cohort = StudyCohort::create(['teacher_id' => $teacher->id, 'name' => 'فوج', 'subject' => 'الرياضيات', 'academic_level' => '3AS', 'included_sessions_count' => 4, 'is_active' => true, 'monthly_price' => 2000]);
         $order = Order::create(['order_number' => 'ORD-UI', 'user_id' => $student->id, 'cohort_id' => $cohort->id, 'package_type' => 'live', 'amount' => 2000, 'currency' => 'DZD', 'status' => 'pending', 'payment_method' => 'baridimob']);
 
-        Livewire::test(ListReceipts::class)->callAction(TestAction::make('approveReceipt')->table($order));
+        Livewire::test(ViewReceipt::class, ['record' => $order->id])->callAction('approveReceipt', ['received' => 2000, 'arrived' => true])->assertHasNoActionErrors();
 
         $this->assertSame(Order::STATUS_COMPLETED, $order->fresh()->status);
     }
@@ -125,12 +126,16 @@ class ControlPanelActionsTest extends TestCase
         $reported = $this->makeUser('student');
         $report = ContentReport::create(['reporter_id' => $this->makeUser('student')->id, 'reported_user_id' => $reported->id, 'reason' => 'abuse', 'status' => 'pending']);
 
-        Livewire::test(ListContentReports::class)
-            ->callAction(TestAction::make('resolve')->table($report), ['decision' => 'resolved', 'suspend_user' => true, 'note' => 'ألفاظ مسيئة في الدردشة'])
-            ->assertHasNoActionErrors();
-
-        $this->assertSame('resolved', $report->fresh()->status);
+        Livewire::test(ListContentReports::class)->assertSee('معالجة');
+        Livewire::test(ViewContentReport::class, ['record' => $report->id])
+            ->callAction('suspendPerson', ['reason' => 'ألفاظ مسيئة في الدردشة'])->assertHasNoActionErrors();
+        // Handling it does not close it
         $this->assertTrue($reported->fresh()->isSuspended());
+        $this->assertSame('in_progress', $report->fresh()->status);
+
+        Livewire::test(ViewContentReport::class, ['record' => $report->id])
+            ->callAction('finish', ['founded' => 'yes', 'message' => 'راجعنا بلاغك واتخذنا الإجراء.', 'note' => 'جُمّد الحساب'])->assertHasNoActionErrors();
+        $this->assertSame('resolved', $report->fresh()->status);
     }
 
     public function test_staff_account_and_role_are_created_from_the_forms(): void

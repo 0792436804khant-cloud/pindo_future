@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Str;
 
@@ -60,6 +61,10 @@ class Order extends Model
         'destination_account',
         'review_due_at',
         'review_alerted_at',
+        'decided_at',
+        'verified_amount',
+        'credited_days',
+        'refunded_amount',
         'rejection_reason',
         'payment_metadata',
         'paid_at',
@@ -79,6 +84,10 @@ class Order extends Model
             'transfer_date' => 'date',
             'review_due_at' => 'datetime',
             'review_alerted_at' => 'datetime',
+            'decided_at' => 'datetime',
+            'verified_amount' => 'decimal:2',
+            'credited_days' => 'integer',
+            'refunded_amount' => 'decimal:2',
             'paid_at' => 'datetime',
             'subscription_ends_at' => 'datetime',
         ];
@@ -149,6 +158,22 @@ class Order extends Model
         return $query->where('status', self::STATUS_PENDING)->whereNotNull('receipt_image_path');
     }
 
+    /** What was really paid, as far as we know: read by the reviewer, else typed by the student. */
+    public function receivedAmount(): ?float
+    {
+        $amount = $this->verified_amount ?? $this->paid_amount;
+
+        return $amount === null ? null : (float) $amount;
+    }
+
+    /** How much is missing from a payment; under one dinar is rounding. */
+    public function missingFrom(?float $received): float
+    {
+        $missing = $received === null ? 0.0 : round((float) $this->amount - $received, 2);
+
+        return $missing >= 1 ? $missing : 0.0;
+    }
+
     public function isLate(): bool
     {
         return $this->status === self::STATUS_PENDING && $this->review_due_at?->isPast() === true;
@@ -157,6 +182,17 @@ class Order extends Model
     public function scopeForTeacher(Builder $query, int $teacherId): Builder
     {
         return $query->whereRaw(self::TEACHER_ID_SQL . ' = ?', [$teacherId]);
+    }
+
+    /** Complaints of the student about this receipt. */
+    public function supportCases(): HasMany
+    {
+        return $this->hasMany(SupportCase::class);
+    }
+
+    public function openCase(): HasOne
+    {
+        return $this->hasOne(SupportCase::class)->where('status', SupportCase::STATUS_OPEN)->latestOfMany();
     }
 
     public function earning(): HasOne

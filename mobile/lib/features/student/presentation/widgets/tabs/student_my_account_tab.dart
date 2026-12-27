@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:pindo_future_mobile/features/support/presentation/support_screens.dart';
 import 'package:flutter/services.dart';
 import 'package:pindo_future_mobile/features/student/data/models/student_dashboard_model.dart';
-import 'package:pindo_future_mobile/features/student/presentation/widgets/modals/support_ticket_modal.dart';
 import '../guardians_card.dart';
 
 class StudentMyAccountTab extends StatefulWidget {
@@ -277,7 +277,7 @@ class _StudentMyAccountTabState extends State<StudentMyAccountTab> {
             children: [
               Expanded(
                 child: ElevatedButton.icon(
-                  onPressed: () => SupportTicketModal.show(context),
+                  onPressed: () => SupportInboxScreen.open(context, teacher: false),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFF1E293B),
                     foregroundColor: Colors.white,
@@ -288,7 +288,7 @@ class _StudentMyAccountTabState extends State<StudentMyAccountTab> {
                     ),
                   ),
                   icon: const Icon(Icons.help_outline_rounded, color: _brightCyan, size: 18),
-                  label: const Text('طلب مساعدة ودعم', style: TextStyle(fontSize: 12)),
+                  label: const Text('رسائلي مع الإدارة', style: TextStyle(fontSize: 12)),
                 ),
               ),
               const SizedBox(width: 10),

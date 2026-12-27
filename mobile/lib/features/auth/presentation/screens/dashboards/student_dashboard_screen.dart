@@ -18,10 +18,6 @@ import '../../../../cohorts/data/datasources/cohort_remote_datasource.dart';
 import '../../../../cohorts/data/repositories/cohort_repository_impl.dart';
 import '../../../../cohorts/presentation/controllers/cohort_controller.dart';
 import '../../../../cohorts/presentation/screens/student_cohort_explorer_screen.dart';
-import '../../../../courses/data/datasources/course_remote_datasource.dart';
-import '../../../../courses/data/repositories/course_repository_impl.dart';
-import '../../../../courses/presentation/controllers/course_controller.dart';
-import '../../../../courses/presentation/screens/teacher_showcase_screen.dart';
 import '../../../../exams/data/datasources/exam_remote_datasource.dart';
 import '../../../../exams/data/repositories/exam_bank_repository_impl.dart';
 import '../../../../exams/presentation/controllers/exam_bank_controller.dart';
@@ -30,6 +26,7 @@ import '../../../../library/presentation/screens/protected_recording_player_scre
 import '../../../domain/entities/user.dart';
 import '../../controllers/auth_controller.dart';
 import '../../widgets/user_account_settings_modal.dart';
+import 'package:pindo_future_mobile/features/search/presentation/open_search.dart';
 import 'package:pindo_future_mobile/features/student/data/models/student_dashboard_model.dart';
 import 'package:pindo_future_mobile/features/student/presentation/widgets/student_bottom_nav_bar.dart';
 import 'package:pindo_future_mobile/features/student/presentation/widgets/tabs/student_home_tab.dart';
@@ -207,27 +204,7 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
     );
   }
 
-  void _navigateToTeacherShowcase(String teacherId) {
-    final cleanId = teacherId.trim();
-    if (cleanId.isEmpty) return;
-
-    final authLocalDataSource = AuthLocalDataSourceImpl();
-    final remoteDataSource = CourseRemoteDataSourceImpl(apiClient: _apiClient);
-    final courseRepository = CourseRepositoryImpl(
-      remoteDataSource: remoteDataSource,
-      authLocalDataSource: authLocalDataSource,
-    );
-    final courseController = CourseController(courseRepository: courseRepository);
-
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => TeacherShowcaseScreen(
-          teacherId: cleanId,
-          controller: courseController,
-        ),
-      ),
-    );
-  }
+  void _openSearch(String? type) => openSearch(context, user: widget.user, type: type, onJoinLive: _joinClassroom);
 
   void _navigateToExamBank() async {
     final authLocalDataSource = AuthLocalDataSourceImpl();
@@ -340,6 +317,12 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
         ),
         actions: [
           IconButton(
+            key: const Key('dashboard_search'),
+            tooltip: 'بحث',
+            icon: const Icon(Icons.search_rounded, color: Colors.white70, size: 22),
+            onPressed: () => _openSearch(null),
+          ),
+          IconButton(
             tooltip: 'محادثات الأفواج والرسائل',
             icon: Stack(
               clipBehavior: Clip.none,
@@ -418,7 +401,7 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
                       user: widget.user,
                       authController: widget.authController,
                     ),
-                    onOpenTeacherShowcase: _navigateToTeacherShowcase,
+                    onSearch: _openSearch,
                   ),
 
                   // Tab 1: حصصي والدروس المباشرة (My Classes & Live - Pillar 2)

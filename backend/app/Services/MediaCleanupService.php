@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\CaseMessage;
 use App\Models\ClassroomSession;
 use App\Models\CohortChatMessage;
 use App\Models\CohortMaterial;
@@ -50,6 +51,7 @@ class MediaCleanupService
         $sets = [
             ['public' => $this->chatFiles(CohortChatMessage::where('sender_id', $user->id))],
             ['public' => Order::where('user_id', $user->id)->whereNotNull('receipt_image_path')->pluck('receipt_image_path')->all()],
+            ['public' => CaseMessage::imagesOf($user)],
             $this->recordingFiles(SessionRecording::where('teacher_id', $user->id)),
         ];
         foreach (StudyCohort::where('teacher_id', $user->id)->get() as $cohort) {
@@ -159,6 +161,7 @@ class MediaCleanupService
     {
         $paths = array_merge(
             Order::whereNotNull('receipt_image_path')->pluck('receipt_image_path')->all(),
+            CaseMessage::whereNotNull('image_path')->pluck('image_path')->all(),
             CohortMaterial::whereNotNull('file_path')->pluck('file_path')->all(),
             SessionRecording::whereNotNull('video_storage_path')
                 ->where(fn ($q) => $q->whereNull('storage_disk')->orWhere('storage_disk', 'public'))
@@ -178,6 +181,12 @@ class MediaCleanupService
         }
 
         return $files;
+    }
+
+    /** @return array<string, list<string>> */
+    public function filesOfChatMessage(CohortChatMessage $message): array
+    {
+        return ['public' => $this->chatFiles(CohortChatMessage::whereKey($message->id))];
     }
 
     /** Uploaded chat images/files are stored as "/storage/chat_media/x.png"; links to other sites are not files. */

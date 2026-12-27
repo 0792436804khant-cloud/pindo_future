@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../../../../core/widgets/pindo_brand_logo.dart';
 
@@ -16,8 +15,8 @@ class PrivacyPolicyModal extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return BackdropFilter(
-      filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+    return Directionality(
+      textDirection: TextDirection.rtl,
       child: Container(
         height: MediaQuery.of(context).size.height * 0.88,
         decoration: BoxDecoration(
@@ -58,16 +57,15 @@ class PrivacyPolicyModal extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Privacy Policy & Terms',
+                          'الخصوصية وشروط الاستعمال',
                           style: TextStyle(
                             color: Colors.white,
                             fontSize: 17,
                             fontWeight: FontWeight.bold,
-                            letterSpacing: 0.2,
                           ),
                         ),
                         Text(
-                          'Pindo Future Education Platform • Compliance & Standards',
+                          'منصة Pindo Future التعليمية',
                           style: TextStyle(
                             color: Color(0xFF2DD4BF),
                             fontSize: 11,
@@ -96,63 +94,55 @@ class PrivacyPolicyModal extends StatelessWidget {
                   children: [
                     _buildSectionCard(
                       icon: Icons.shield_rounded,
-                      title: '1. Personal Data & Privacy Protection',
+                      title: '1. حماية بياناتك الشخصية',
                       accentColor: const Color(0xFF2DD4BF),
                       content:
-                          'Pindo Future respects your privacy and adheres to international privacy standards and Algerian Law 18-07 on personal data protection. '
-                          'We collect only information required to provide distance learning services: user name, email, chosen academic level, attendance history, and course enrollments. '
-                          'We never sell, rent, or trade student or teacher personal data to third parties for advertising or commercial marketing.',
+                          'تحترم Pindo Future خصوصيتك وتلتزم بالمعايير الدولية وبالقانون الجزائري 18-07 لحماية المعطيات الشخصية. نجمع فقط ما يلزم للتعليم عن بعد: الاسم، البريد، المستوى الدراسي، سجل الحضور والاشتراكات. لا نبيع بيانات التلاميذ أو الأساتذة ولا نؤجرها ولا نتبادلها مع أي طرف للإشهار أو التسويق.',
                     ),
                     const SizedBox(height: 16),
 
                     _buildSectionCard(
                       icon: Icons.family_restroom_rounded,
-                      title: '2. Child Safety & Parental Oversight',
+                      title: '2. سلامة الأطفال ومتابعة الأولياء',
                       accentColor: const Color(0xFF38BDF8),
                       content:
-                          'For minor students, Pindo Future includes a dedicated Parent Portal allowing guardians to link with their children’s accounts, monitor attendance in real time, review teacher notes, and inspect academic progress. '
-                          'Communication inside classrooms is restricted to authorized group educational sessions.',
+                          'للتلاميذ القاصرين فضاء خاص بالولي: يرتبط بحساب ابنه، ويتابع حضوره مباشرة، ويقرأ ملاحظات الأساتذة، ويرى تقدمه الدراسي. التواصل داخل الحصص محصور في المجموعات التعليمية المصرّح لها.',
                     ),
                     const SizedBox(height: 16),
 
                     _buildSectionCard(
                       icon: Icons.videocam_rounded,
-                      title: '3. Video & Audio SFU Streaming Security',
+                      title: '3. أمان الصوت والصورة في الحصص',
                       accentColor: const Color(0xFF818CF8),
                       content:
-                          'All real-time audio, video, interactive whiteboard strokes, and in-class chat streams are transmitted securely through LiveKit SFU WebRTC infrastructure with transport encryption (DTLS/SRTP). '
-                          'Access to dynamic classroom rooms requires an authenticated, cryptographically signed session token issued strictly to registered participants.',
+                          'الصوت والصورة والسبورة ومحادثة الحصة تنتقل مشفّرة (DTLS/SRTP) عبر خوادم LiveKit. ولا يدخل الحصة إلا مشارك مسجّل يحمل تصريح دخول موقّعاً باسمه.',
                     ),
                     const SizedBox(height: 16),
 
                     _buildSectionCard(
                       icon: Icons.policy_rounded,
-                      title: '4. Zero Tolerance for Objectionable Content (Apple Guideline 1.2)',
+                      title: '4. لا تسامح مع المحتوى المسيء',
                       accentColor: const Color(0xFFF59E0B),
                       content:
-                          'Pindo Future enforces a strict zero-tolerance policy against objectionable content, cyberbullying, harassment, hate speech, or offensive material. '
-                          'Users can instantly report any message or participant using the in-app "Report" mechanism. '
-                          'Our moderation and safety team investigates all reported incidents within 24 hours. Offending users face immediate suspension or permanent expulsion.',
+                          'لا تتسامح Pindo Future مع المحتوى غير اللائق أو التنمر أو المضايقة أو خطاب الكراهية. يمكنك الإبلاغ عن أي رسالة أو شخص من داخل التطبيق. يراجع فريقنا كل بلاغ خلال 24 ساعة، ويُوقف حساب المخالف فوراً أو يُطرد نهائياً.',
                     ),
                     const SizedBox(height: 16),
 
                     _buildSectionCard(
                       icon: Icons.delete_forever_rounded,
-                      title: '5. Account Deletion & Right to be Forgotten (Apple Guideline 5.1.1(v))',
+                      title: '5. حذف الحساب',
                       accentColor: const Color(0xFFF43F5E),
                       content:
-                          'You have the full right to delete your Pindo Future account and erase all associated data at any time directly from the app (Settings → Delete Account) or by emailing support@pindofuture.com. '
-                          'Upon deletion, all authentication tokens, personal details, enrollments, and communication logs are permanently deleted from our servers.',
+                          'من حقك حذف حسابك وكل بياناته في أي وقت من داخل التطبيق (إعدادات الحساب ← حذف الحساب) أو بمراسلة support@pindofuture.com. عند الحذف تُمحى نهائياً من خوادمنا تصاريح الدخول والبيانات الشخصية والاشتراكات وسجلات المحادثة.',
                     ),
                     const SizedBox(height: 16),
 
                     _buildSectionCard(
                       icon: Icons.payments_rounded,
-                      title: '6. Monetization & Currency',
+                      title: '6. الأسعار والدفع',
                       accentColor: const Color(0xFF10B981),
                       content:
-                          'Course prices and teacher subscriptions are displayed in Algerian Dinars (DZD). '
-                          'Transactions are protected with end-to-end receipt validation. Teachers receive transparent revenue splits and can request disbursements according to platform guidelines.',
+                          'أسعار الدروس والاشتراكات معروضة بالدينار الجزائري. تُراجع كل عملية دفع بوصلها. يرى الأستاذ نصيبه بوضوح ويطلب تحويله حسب قواعد المنصة.',
                     ),
                     const SizedBox(height: 24),
 
@@ -168,12 +158,12 @@ class PrivacyPolicyModal extends StatelessWidget {
                         child: const Column(
                           children: [
                             Text(
-                              'Questions or Safety Inquiries?',
+                              'سؤال أو مشكلة؟',
                               style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
                             ),
                             SizedBox(height: 4),
                             Text(
-                              'Email: support@pindofuture.com • Algiers, Algeria',
+                              'support@pindofuture.com • الجزائر',
                               style: TextStyle(color: Colors.white60, fontSize: 12),
                             ),
                           ],

@@ -262,7 +262,8 @@ class AdminPanelController extends Controller
 
     public function approveSubscription(int $id, Request $request): JsonResponse
     {
-        $result = app(ReceiptReviewService::class)->approve(Order::findOrFail($id), $request->user());
+        $received = $request->validate(...ReceiptReviewService::RECEIVED_RULE)['received_amount'];
+        $result = app(ReceiptReviewService::class)->approve(Order::findOrFail($id), $request->user(), received: (float) $received);
 
         return response()->json([
             'status' => $result['status'] === 'already' ? 'notice' : 'success',

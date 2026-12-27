@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\CaseMessage;
 use App\Models\Order;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\Response;
@@ -15,8 +16,18 @@ class ReceiptMediaController extends Controller
 {
     public function show(int $orderId): Response
     {
-        $order = Order::findOrFail($orderId);
-        $path = ltrim((string) $order->receipt_image_path, '/');
+        return $this->file((string) Order::findOrFail($orderId)->receipt_image_path);
+    }
+
+    /** A picture sent in a conversation with the administration (see CaseMessage::imageUrl). */
+    public function caseImage(int $messageId): Response
+    {
+        return $this->file((string) CaseMessage::findOrFail($messageId)->image_path);
+    }
+
+    private function file(string $path): Response
+    {
+        $path = ltrim($path, '/');
 
         if ($path === '' || str_contains($path, '..') || ! str_starts_with($path, 'receipts/')) {
             abort(404);
@@ -24,7 +35,7 @@ class ReceiptMediaController extends Controller
 
         $disk = Storage::disk('public');
         if (! $disk->exists($path)) {
-            abort(404, 'ملف الوصل غير موجود.');
+            abort(404, 'الملف غير موجود.');
         }
 
         $mime = $disk->mimeType($path) ?: 'application/octet-stream';

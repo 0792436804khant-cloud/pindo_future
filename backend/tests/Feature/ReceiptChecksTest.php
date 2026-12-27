@@ -248,9 +248,40 @@ class ReceiptChecksTest extends TestCase
         [$a, $b] = [$this->sent(), $this->sent()];
         $this->actingAs($this->root, 'web');
 
-        Livewire::test(ViewReceipt::class, ['record' => $a->id])->callAction('approveReceipt')->assertRedirect(ReceiptResource::getUrl('view', ['record' => $b]));
+        Livewire::test(ViewReceipt::class, ['record' => $a->id])->callAction('approveReceipt', ['received' => 2500, 'arrived' => true])->assertRedirect(ReceiptResource::getUrl('view', ['record' => $b]));
         Livewire::test(ViewReceipt::class, ['record' => $b->id])->callAction('rejectReceipt', ['reason' => 'الوصل غير واضح.'])->assertRedirect(ReceiptResource::getUrl('index'));
         $this->assertSame(['completed', 'failed'], [$a->fresh()->status, $b->fresh()->status]);
+    }
+
+    public function test_a_receipt_is_accepted_only_after_comparing_it_and_never_with_a_smaller_amount(): void
+    {
+        $order = $this->sent($this->details());
+        $this->actingAs($this->root, 'web');
+        $page = fn () => Livewire::test(ViewReceipt::class, ['record' => $order->id]);
+        $all = ['received' => 2500, 'account_ok' => true, 'arrived' => true];
+
+        $page()->callAction('approveReceipt')->assertHasActionErrors(['received', 'account_ok', 'arrived']);
+        // The student wrote 2500, the picture shows 2000
+        $page()->callAction('approveReceipt', ['received' => 2000] + $all)->assertHasActionErrors(['received']);
+        $page()->callAction('approveReceipt', ['account_ok' => false] + $all)->assertHasActionErrors(['account_ok']);
+        $this->assertSame('pending', $order->fresh()->status);
+
+        $page()->callAction('approveReceipt', $all)->assertHasNoActionErrors();
+        $this->assertSame(['completed', '2500.00'], [$order->fresh()->status, $order->fresh()->verified_amount]);
+    }
+
+    public function test_a_stated_shortage_is_refused_unless_the_picture_shows_the_whole_price(): void
+    {
+        $order = $this->sent($this->details(['paid_amount' => 250]));
+        try {
+            app(ReceiptReviewService::class)->approve($order, $this->root);
+            $this->fail('A short payment was accepted.');
+        } catch (AdminActionException $e) {
+            $this->assertStringContainsString('ينقص 2250 دج', $e->getMessage());
+        }
+        // It was only a typing mistake
+        app(ReceiptReviewService::class)->approve($order, $this->root, received: 2500.0);
+        $this->assertSame('completed', $order->fresh()->status);
     }
 
     public function test_the_review_page_shows_what_to_compare(): void
@@ -259,7 +290,7 @@ class ReceiptChecksTest extends TestCase
         $this->actingAs($this->root, 'web');
         Livewire::test(ViewReceipt::class, ['record' => $order->id])
             ->assertSee('كمال بن علي')->assertSee(PostalAccount::format(PostalAccount::ripOf('12345678')))
-            ->assertSee('أقل من السعر')->assertSee('بقي 23 سا');
+            ->assertSee('ناقص')->assertSee('الفوج 1 من 1: فوج')->assertSee('أقل من السعر')->assertSee('بقي 23 سا');
         $this->get('/control/receipts/' . $order->id)->assertOk();
         $this->travel(30)->hours();
         Livewire::test(ListReceipts::class)->assertSee('متأخر 6 سا')->assertSee('تجاوزت مهلتها: 1');

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../domain/entities/exam_paper_entity.dart';
@@ -19,6 +21,19 @@ class ExamBankExplorerScreen extends StatefulWidget {
 
 class _ExamBankExplorerScreenState extends State<ExamBankExplorerScreen> {
   final TextEditingController _searchController = TextEditingController();
+  Timer? _typing;
+
+  /// Results follow the typing, one request per pause.
+  void _onTyped(String query) {
+    setState(() {}); // the clear button
+    _typing?.cancel();
+    _typing = Timer(const Duration(milliseconds: 250), () => _search(query));
+  }
+
+  void _search(String query) {
+    _typing?.cancel();
+    if (query.trim() != widget.controller.searchQuery) widget.controller.setSearchQuery(query.trim());
+  }
 
   final List<({String id, String label})> _streams = [
     (id: 'all', label: 'جميع الشعب'),
@@ -38,6 +53,7 @@ class _ExamBankExplorerScreenState extends State<ExamBankExplorerScreen> {
 
   @override
   void dispose() {
+    _typing?.cancel();
     _searchController.dispose();
     super.dispose();
   }
@@ -311,7 +327,7 @@ class _ExamBankExplorerScreenState extends State<ExamBankExplorerScreen> {
                                 icon: const Icon(Icons.clear),
                                 onPressed: () {
                                   _searchController.clear();
-                                  widget.controller.setSearchQuery('');
+                                  _search('');
                                 },
                               )
                             : null,
@@ -323,7 +339,8 @@ class _ExamBankExplorerScreenState extends State<ExamBankExplorerScreen> {
                         filled: true,
                         fillColor: Colors.grey.shade50,
                       ),
-                      onSubmitted: (query) => widget.controller.setSearchQuery(query),
+                      onChanged: _onTyped,
+                      onSubmitted: _search,
                     ),
                     const SizedBox(height: 12),
 

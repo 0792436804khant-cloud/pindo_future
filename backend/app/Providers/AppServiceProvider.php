@@ -3,6 +3,11 @@
 namespace App\Providers;
 
 use App\Mail\ResendTransport;
+use App\Models\Institution;
+use App\Models\StudyCohort;
+use App\Models\TeacherPlatform;
+use App\Models\User;
+use App\Services\Search\SearchIndex;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Mail;
@@ -48,6 +53,18 @@ class AppServiceProvider extends ServiceProvider
                 'status' => 'error',
                 'message' => 'طلبات كثيرة. انتظر 10 دقائق ثم حاول مرة أخرى.',
             ], 429)));
+
+        // What the search shows changed: rebuild its index on the next search.
+        $searched = [
+            User::class => ['name', 'role', 'suspended_at', 'is_verified', 'teaching_subjects', 'teaching_levels', 'teacher_id'],
+            TeacherPlatform::class => ['headline', 'settings'],
+            Institution::class => ['name', 'status', 'headline', 'city', 'specialties', 'logo_path', 'type', 'slug'],
+            StudyCohort::class => ['name', 'subject', 'stream', 'academic_level', 'description', 'is_active', 'teacher_id', 'institution_id'],
+        ];
+        foreach ($searched as $model => $columns) {
+            $model::saved(fn ($record) => $record->wasRecentlyCreated || $record->wasChanged($columns) ? SearchIndex::forget() : null);
+            $model::deleted(fn () => SearchIndex::forget());
+        }
 
         Mail::extend('resend', fn () => new ResendTransport((string) config('services.resend.key')));
 

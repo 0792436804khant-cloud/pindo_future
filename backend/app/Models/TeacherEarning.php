@@ -14,6 +14,9 @@ class TeacherEarning extends Model
     public const STATUS_PENDING = 'pending';
     public const STATUS_PAID_OUT = 'paid_out';
 
+    /** The student complained about this receipt: not withdrawable until the answer. */
+    public const STATUS_HELD = 'held';
+
     protected $fillable = [
         'teacher_id',
         'institution_id',

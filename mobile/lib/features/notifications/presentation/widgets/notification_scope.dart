@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:pindo_future_mobile/features/support/presentation/support_screens.dart';
 import 'package:pindo_future_mobile/core/network/api_client.dart';
 import 'package:pindo_future_mobile/core/notifications/local_notifier.dart';
 import 'package:pindo_future_mobile/core/notifications/notification_center.dart';
@@ -140,6 +141,13 @@ class _NotificationScopeState extends State<NotificationScope> {
     if (isLive && sessionId != null && sessionId.isNotEmpty && join != null) {
       _hideBanner();
       join(sessionId);
+      return;
+    }
+    final caseId = int.tryParse('${data['case_id']}');
+    if (data['type'] == 'support_case' && caseId != null) {
+      Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => SupportConversationScreen(type: data['case_type'] == 'report' ? 'reports' : 'cases', id: caseId),
+      ));
       return;
     }
     NotificationCenterSheet.show(context, _center);

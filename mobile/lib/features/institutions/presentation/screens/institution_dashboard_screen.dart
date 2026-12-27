@@ -1,5 +1,6 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:pindo_future_mobile/features/support/presentation/support_screens.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 
 import '../../../../core/network/api_client.dart';
@@ -226,6 +227,12 @@ class _InstitutionDashboardScreenState extends State<InstitutionDashboardScreen>
           ),
         ]),
         actions: [
+          IconButton(
+            key: const Key('institution_support'),
+            tooltip: 'رسائلي مع الإدارة',
+            icon: const Icon(Icons.support_agent_rounded),
+            onPressed: () => SupportInboxScreen.open(context, teacher: true),
+          ),
           IconButton(tooltip: 'تحديث', onPressed: _load, icon: const Icon(Icons.refresh_rounded)),
           IconButton(
               tooltip: 'خروج', onPressed: () => widget.authController.logout(), icon: const Icon(Icons.logout_rounded)),

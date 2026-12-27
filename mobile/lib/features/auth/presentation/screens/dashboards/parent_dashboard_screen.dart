@@ -1,5 +1,7 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:pindo_future_mobile/features/search/presentation/open_search.dart';
+import 'package:pindo_future_mobile/features/search/presentation/search_screen.dart';
 import 'package:pindo_future_mobile/features/monetization/web_handoff/web_handoff_service.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import '../../../../../core/network/api_client.dart';
@@ -172,6 +174,12 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
                 icon: const Icon(Icons.refresh, color: _brightCyan),
                 tooltip: 'تحديث البيانات',
                 onPressed: () => ctrl.loadChildren(),
+              ),
+              IconButton(
+                key: const Key('dashboard_search'),
+                tooltip: 'بحث',
+                icon: const Icon(Icons.search_rounded, color: Colors.white),
+                onPressed: () => openSearch(context, user: widget.user),
               ),
               const NotificationBell(iconSize: 24),
               IconButton(
@@ -710,9 +718,11 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
       case 3:
         return _buildNotesTab(ctrl, child);
       case 4:
-        return AcademicExplorerWidget(
-          onOpenTeacherShowcase: _navigateToTeacherShowcase,
-        );
+        return Column(children: [
+          SearchEntry(onSearch: (type) => openSearch(context, user: widget.user, type: type)),
+          const SizedBox(height: 16),
+          AcademicExplorerWidget(onOpenTeacherShowcase: _navigateToTeacherShowcase),
+        ]);
       default:
         return _buildAcademicsTab(ctrl, child);
     }

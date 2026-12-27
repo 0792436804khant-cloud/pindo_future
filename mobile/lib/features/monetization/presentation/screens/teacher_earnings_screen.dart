@@ -543,16 +543,20 @@ class _TeacherEarningsScreenState extends State<TeacherEarningsScreen> {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Text(
-                    '+${t.netAmount.toStringAsFixed(0)} DZD',
-                    style: const TextStyle(
+                    '${t.netAmount < 0 ? '' : '+'}${t.netAmount.toStringAsFixed(0)} دج',
+                    style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.bold,
-                      color: _neonGreen,
+                      color: t.netAmount < 0 || t.status == 'held' ? Colors.orangeAccent : _neonGreen,
                     ),
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    'Gross ${t.grossAmount.toStringAsFixed(0)} DZD',
+                    t.netAmount < 0
+                        ? 'أُرجع إلى التلميذ'
+                        : t.status == 'held'
+                            ? 'معلّق بسبب شكوى'
+                            : 'المدفوع ${t.grossAmount.toStringAsFixed(0)} دج',
                     style: TextStyle(fontSize: 10.5, color: Colors.white.withValues(alpha: 0.5)),
                   ),
                 ],

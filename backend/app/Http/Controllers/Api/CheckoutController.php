@@ -8,6 +8,8 @@ use App\Models\Enrollment;
 use App\Models\Order;
 use App\Services\PaymentGatewayService;
 use Exception;
+use App\Services\Support\SupportCaseService;
+use App\Support\SupportCasePresenter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -182,12 +184,15 @@ class CheckoutController extends Controller
     public function getStudentOrders(Request $request): JsonResponse
     {
         $user = $request->user();
+        $cases = app(SupportCaseService::class);
 
         $orders = Order::where('user_id', $user->id)
-            ->with(['course.teacher:id,name', 'cohort.teacher:id,name', 'classroomSession:id,title'])
+            ->with(['course.teacher:id,name', 'cohort.teacher:id,name', 'classroomSession:id,title', 'supportCases'])
             ->orderBy('created_at', 'desc')
             ->get()
-            ->map(function (Order $order) {
+            ->map(function (Order $order) use ($cases) {
+                $case = $order->supportCases->sortByDesc('id')->first();
+
                 return [
                     'id' => $order->id,
                     'order_number' => $order->order_number,
@@ -204,6 +209,12 @@ class CheckoutController extends Controller
                     'product_name' => $order->productLabel(),
                     'rejection_reason' => $order->rejection_reason,
                     'submitted_at' => $order->created_at->toIso8601String(),
+                    'review_due_at' => $order->status === Order::STATUS_PENDING ? $order->review_due_at?->toIso8601String() : null,
+                    'credited_days' => $order->credited_days,
+                    'refunded_amount' => (float) $order->refunded_amount,
+                    'case' => $case ? SupportCasePresenter::summary($case) : null,
+                    // Empty when there is nothing to complain about (or a complaint is already open).
+                    'complaint_reasons' => $case?->isOpen() ? [] : SupportCasePresenter::options($cases->reasonsFor($order)),
                     'subscription_ends_at' => $order->subscription_ends_at?->toIso8601String(),
                     // What was bought: a course or a cohort. Both can be deleted since.
                     'course' => [

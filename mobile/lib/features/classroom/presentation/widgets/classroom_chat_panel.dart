@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:pindo_future_mobile/features/support/presentation/support_widgets.dart';
 import '../../domain/entities/classroom_chat_message.dart';
 import '../controllers/classroom_controller.dart';
 
@@ -88,7 +89,7 @@ class _ClassroomChatPanelState extends State<ClassroomChatPanel> {
                 const Icon(Icons.forum_outlined, color: Color(0xFF38BDF8), size: 20),
                 const SizedBox(width: 8),
                 const Text(
-                  'Classroom Chat',
+                  'محادثة الحصة',
                   style: TextStyle(
                     color: Colors.white,
                     fontWeight: FontWeight.bold,
@@ -111,7 +112,7 @@ class _ClassroomChatPanelState extends State<ClassroomChatPanel> {
                 IconButton(
                   icon: const Icon(Icons.close, color: Colors.white70, size: 20),
                   onPressed: widget.onClose,
-                  tooltip: 'Close Chat',
+                  tooltip: 'إغلاق المحادثة',
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(),
                 ),
@@ -129,12 +130,12 @@ class _ClassroomChatPanelState extends State<ClassroomChatPanel> {
                         Icon(Icons.chat_bubble_outline, size: 40, color: Colors.grey.shade600),
                         const SizedBox(height: 10),
                         const Text(
-                          'No messages yet',
+                          'لا توجد رسائل بعد',
                           style: TextStyle(color: Colors.white54, fontSize: 13),
                         ),
                         const SizedBox(height: 4),
                         const Text(
-                          'Be the first to say hello!',
+                          'اكتب أول رسالة',
                           style: TextStyle(color: Colors.white30, fontSize: 11),
                         ),
                       ],
@@ -166,7 +167,7 @@ class _ClassroomChatPanelState extends State<ClassroomChatPanel> {
                     onSubmitted: (_) => _sendMessage(),
                     style: const TextStyle(color: Colors.white, fontSize: 13),
                     decoration: InputDecoration(
-                      hintText: 'Ask a question or comment...',
+                      hintText: 'اكتب سؤالك أو تعليقك...',
                       hintStyle: const TextStyle(color: Colors.white38, fontSize: 12),
                       filled: true,
                       fillColor: const Color(0xFF0F172A),
@@ -191,7 +192,7 @@ class _ClassroomChatPanelState extends State<ClassroomChatPanel> {
                   onPressed: _sendMessage,
                   icon: const Icon(Icons.send_rounded),
                   color: const Color(0xFF38BDF8),
-                  tooltip: 'Send Message',
+                  tooltip: 'إرسال',
                 ),
               ],
             ),
@@ -207,7 +208,16 @@ class _ClassroomChatPanelState extends State<ClassroomChatPanel> {
 
     return Align(
       alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
-      child: Container(
+      child: GestureDetector(
+        onLongPress: isMe
+            ? null
+            : () => showReportSheet(
+                  context,
+                  about: '${msg.senderName}: ${msg.message}',
+                  // Messages of a live class have no number on the server: they are quoted.
+                  contextNote: 'رسالة في محادثة الحصة ${msg.sessionId}، كتبها ${msg.senderName}: «${msg.message}»',
+                ),
+        child: Container(
         margin: const EdgeInsets.only(bottom: 10),
         constraints: const BoxConstraints(maxWidth: 270),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -272,6 +282,7 @@ class _ClassroomChatPanelState extends State<ClassroomChatPanel> {
             ),
           ],
         ),
+      ),
       ),
     );
   }

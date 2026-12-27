@@ -169,6 +169,10 @@ class _InstitutionMoneyTabState extends State<InstitutionMoneyTab> {
               const SizedBox(width: 8),
               _figure('حُوّل إليك', e.paidOut, Colors.lightBlueAccent),
             ]),
+            if (e.held > 0) ...[
+              const SizedBox(height: 8),
+              Row(children: [_figure('معلّق حتى تُحل شكوى تلميذ', e.held, const Color(0xFFFCA5A5))]),
+            ],
             const SizedBox(height: 8),
             const Text(
               'كل مال أفواج المؤسسة يدخل هنا بعد عمولة المنصة. المؤسسة تتولى الدفع لأساتذتها بنفسها.',

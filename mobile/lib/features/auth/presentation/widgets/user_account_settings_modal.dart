@@ -1,6 +1,6 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
-import '../../../../core/network/api_client.dart';
+import 'package:pindo_future_mobile/features/support/presentation/support_screens.dart';
+import 'package:pindo_future_mobile/features/support/presentation/support_widgets.dart';
 import '../../domain/entities/user.dart';
 import '../controllers/auth_controller.dart';
 import 'privacy_policy_modal.dart';
@@ -32,12 +32,23 @@ class UserAccountSettingsModal extends StatefulWidget {
 }
 
 class _UserAccountSettingsModalState extends State<UserAccountSettingsModal> {
+  static String _roleLabel(String role) => switch (role) {
+        'student' => 'تلميذ',
+        'teacher' => 'أستاذ',
+        'parent' => 'وليّ',
+        'institution' => 'مؤسسة',
+        'admin' => 'إدارة',
+        _ => role,
+      };
+
   bool _isDeleting = false;
 
   void _showDeleteAccountConfirmation() {
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
         backgroundColor: const Color(0xFF0F172A),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(20),
@@ -49,7 +60,7 @@ class _UserAccountSettingsModalState extends State<UserAccountSettingsModal> {
             SizedBox(width: 10),
             Expanded(
               child: Text(
-                'Delete Account?',
+                'حذف الحساب؟',
                 style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18),
               ),
             ),
@@ -60,16 +71,11 @@ class _UserAccountSettingsModalState extends State<UserAccountSettingsModal> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Apple Guideline 5.1.1(v) & Privacy Compliance',
-              style: TextStyle(color: Color(0xFFF87171), fontWeight: FontWeight.w600, fontSize: 12),
-            ),
-            SizedBox(height: 10),
-            Text(
-              'Are you sure you want to permanently delete your Pindo Future account?\n\n'
-              '• All active course enrollments and credits will be forfeited.\n'
-              '• Attendance history, classroom chat logs, and guardian links will be wiped.\n'
-              '• All session tokens will be permanently revoked.\n\n'
-              'This action is irreversible.',
+              'هل تريد حذف حسابك في Pindo Future نهائياً؟\n\n'
+              '• تفقد كل اشتراكاتك ورصيد حصصك.\n'
+              '• يُمحى سجل حضورك ورسائلك وارتباط وليّك بك.\n'
+              '• تخرج من كل أجهزتك.\n\n'
+              'لا يمكن التراجع بعد الحذف.',
               style: TextStyle(color: Color(0xFFCBD5E1), fontSize: 13, height: 1.5),
             ),
           ],
@@ -77,7 +83,7 @@ class _UserAccountSettingsModalState extends State<UserAccountSettingsModal> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel', style: TextStyle(color: Colors.white70)),
+            child: const Text('إلغاء', style: TextStyle(color: Colors.white70)),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
@@ -96,162 +102,23 @@ class _UserAccountSettingsModalState extends State<UserAccountSettingsModal> {
               if (success) {
                 messenger.showSnackBar(
                   const SnackBar(
-                    content: Text('Account permanently deleted. Thank you for using Pindo Future.'),
+                    content: Text('حُذف حسابك نهائياً. شكراً لاستعمالك Pindo Future.'),
                     backgroundColor: Color(0xFF10B981),
                   ),
                 );
               } else {
                 messenger.showSnackBar(
                   SnackBar(
-                    content: Text(widget.authController.errorMessage ?? 'Account deletion failed'),
+                    content: Text(widget.authController.errorMessage ?? 'تعذّر حذف الحساب. أعد المحاولة.'),
                     backgroundColor: const Color(0xFFEF4444),
                   ),
                 );
               }
             },
-            child: const Text('Delete Permanently', style: TextStyle(fontWeight: FontWeight.bold)),
+            child: const Text('حذف نهائي', style: TextStyle(fontWeight: FontWeight.bold)),
           ),
         ],
       ),
-    );
-  }
-
-  void _showReportContentDialog() {
-    String selectedReason = 'harassment';
-    final detailsController = TextEditingController();
-
-    showDialog(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (dialogCtx, setDialogState) => AlertDialog(
-          backgroundColor: const Color(0xFF0F172A),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-            side: BorderSide(color: Colors.white.withValues(alpha: 0.18)),
-          ),
-          title: const Row(
-            children: [
-              Icon(Icons.flag_rounded, color: Color(0xFFF59E0B), size: 24),
-              SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'Report Content / User',
-                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
-                ),
-              ),
-            ],
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Apple Guideline 1.2 UGC Safety & Moderation',
-                  style: TextStyle(color: Color(0xFF2DD4BF), fontSize: 11, fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 12),
-                const Text(
-                  'Select the reason for this report:',
-                  style: TextStyle(color: Colors.white70, fontSize: 13),
-                ),
-                const SizedBox(height: 8),
-                DropdownButtonFormField<String>(
-                  initialValue: selectedReason,
-                  dropdownColor: const Color(0xFF1E293B),
-                  style: const TextStyle(color: Colors.white, fontSize: 13),
-                  decoration: InputDecoration(
-                    filled: true,
-                    fillColor: Colors.white.withValues(alpha: 0.06),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: const BorderSide(color: Colors.white24),
-                    ),
-                  ),
-                  items: const [
-                    DropdownMenuItem(value: 'harassment', child: Text('Harassment or Bullying')),
-                    DropdownMenuItem(value: 'inappropriate_content', child: Text('Inappropriate / Adult Content')),
-                    DropdownMenuItem(value: 'hate_speech', child: Text('Hate Speech or Discrimination')),
-                    DropdownMenuItem(value: 'spam', child: Text('Spam or Scam Activity')),
-                    DropdownMenuItem(value: 'other', child: Text('Other Concern')),
-                  ],
-                  onChanged: (val) {
-                    if (val != null) {
-                      setDialogState(() => selectedReason = val);
-                    }
-                  },
-                ),
-                const SizedBox(height: 14),
-                const Text(
-                  'Additional details (optional):',
-                  style: TextStyle(color: Colors.white70, fontSize: 13),
-                ),
-                const SizedBox(height: 6),
-                TextField(
-                  controller: detailsController,
-                  maxLines: 3,
-                  style: const TextStyle(color: Colors.white, fontSize: 13),
-                  decoration: InputDecoration(
-                    hintText: 'Describe what occurred...',
-                    hintStyle: const TextStyle(color: Colors.white30, fontSize: 12),
-                    filled: true,
-                    fillColor: Colors.white.withValues(alpha: 0.06),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: const BorderSide(color: Colors.white24),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cancel', style: TextStyle(color: Colors.white60)),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFF59E0B),
-                foregroundColor: Colors.black,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-              ),
-              onPressed: () async {
-                final messenger = ScaffoldMessenger.of(context);
-                Navigator.of(ctx).pop();
-                try {
-                  final token = widget.user.token;
-                  if (token != null && token.isNotEmpty) {
-                    final client = ApiClient();
-                    await client.post(
-                      '/compliance/report',
-                      token: token,
-                      body: {
-                        'reason': selectedReason,
-                        'details': detailsController.text.trim(),
-                      },
-                    );
-                  }
-                  messenger.showSnackBar(
-                    const SnackBar(
-                      content: Text('Report submitted. Our moderation team will investigate within 24 hours.'),
-                      backgroundColor: Color(0xFF10B981),
-                    ),
-                  );
-                } catch (_) {
-                  messenger.showSnackBar(
-                    const SnackBar(
-                      content: Text('Report submitted. Thank you for keeping Pindo Future safe.'),
-                      backgroundColor: Color(0xFF10B981),
-                    ),
-                  );
-                }
-              },
-              child: const Text('Submit Report', style: TextStyle(fontWeight: FontWeight.bold)),
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -260,8 +127,8 @@ class _UserAccountSettingsModalState extends State<UserAccountSettingsModal> {
   Widget build(BuildContext context) {
     final user = widget.user;
 
-    return BackdropFilter(
-      filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+    return Directionality(
+      textDirection: TextDirection.rtl,
       child: Container(
         padding: const EdgeInsets.only(bottom: 24),
         decoration: BoxDecoration(
@@ -331,7 +198,7 @@ class _UserAccountSettingsModalState extends State<UserAccountSettingsModal> {
                                 border: Border.all(color: const Color(0xFF2DD4BF).withValues(alpha: 0.4)),
                               ),
                               child: Text(
-                                user.role.name.toUpperCase(),
+                                _roleLabel(user.role.name),
                                 style: const TextStyle(color: Color(0xFF2DD4BF), fontSize: 10, fontWeight: FontWeight.bold),
                               ),
                             ),
@@ -367,8 +234,8 @@ class _UserAccountSettingsModalState extends State<UserAccountSettingsModal> {
                   _buildOptionTile(
                     icon: Icons.shield_outlined,
                     iconColor: const Color(0xFF2DD4BF),
-                    title: 'Privacy Policy & Terms of Service',
-                    subtitle: 'Data handling, safety standards & compliance',
+                    title: 'الخصوصية وشروط الاستعمال',
+                    subtitle: 'كيف نحمي بياناتك وما القواعد',
                     onTap: () {
                       Navigator.of(context).pop();
                       PrivacyPolicyModal.show(context);
@@ -377,13 +244,24 @@ class _UserAccountSettingsModalState extends State<UserAccountSettingsModal> {
 
                   const SizedBox(height: 8),
 
+                  if (user.role.name != 'admin') ...[
+                    _buildOptionTile(
+                      icon: Icons.support_agent_rounded,
+                      iconColor: const Color(0xFF00E5FF),
+                      title: 'رسائلي مع الإدارة',
+                      subtitle: 'الدعم والشكاوى والبلاغات وردودها',
+                      onTap: () => SupportInboxScreen.open(context, teacher: user.role.name == 'teacher'),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+
                   // 2. Report Content (Apple Guideline 1.2 UGC Safety)
                   _buildOptionTile(
                     icon: Icons.flag_outlined,
                     iconColor: const Color(0xFFF59E0B),
-                    title: 'Report Content or User',
-                    subtitle: 'Report harassment, offensive material, or spam',
-                    onTap: _showReportContentDialog,
+                    title: 'إبلاغ عن شخص أو محتوى',
+                    subtitle: 'إهانة، محتوى غير لائق، إزعاج أو احتيال',
+                    onTap: () => showReportSheet(context),
                   ),
 
                   const SizedBox(height: 8),
@@ -392,8 +270,8 @@ class _UserAccountSettingsModalState extends State<UserAccountSettingsModal> {
                   _buildOptionTile(
                     icon: Icons.logout_rounded,
                     iconColor: const Color(0xFF94A3B8),
-                    title: 'Sign Out',
-                    subtitle: 'End current secure session',
+                    title: 'تسجيل الخروج',
+                    subtitle: 'الخروج من هذا الجهاز',
                     onTap: () {
                       Navigator.of(context).pop();
                       widget.authController.logout();
@@ -406,8 +284,8 @@ class _UserAccountSettingsModalState extends State<UserAccountSettingsModal> {
                   _buildOptionTile(
                     icon: Icons.delete_forever_rounded,
                     iconColor: const Color(0xFFEF4444),
-                    title: 'Delete Account',
-                    subtitle: 'Permanently erase all personal data & records',
+                    title: 'حذف الحساب',
+                    subtitle: 'محو بياناتك وسجلك نهائياً',
                     isDestructive: true,
                     onTap: _showDeleteAccountConfirmation,
                   ),

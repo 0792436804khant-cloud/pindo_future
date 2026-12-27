@@ -169,6 +169,8 @@ class TeacherFinanceTab extends StatelessWidget {
 
   Widget _buildEarningsHeroCard(BuildContext context, TeacherStats stats) {
     final bool hasPayoutActivity = stats.paidOutEarnings > 0 ||
+        stats.heldEarnings > 0 ||
+        dashboard.recentTransactions.any((t) => t.isRefund) ||
         dashboard.payoutRequests.any((r) => r.status == 'requested' || r.status == 'processing' || r.status == 'completed');
     final double availableForPayout = stats.availableBalance > 0
         ? stats.availableBalance
@@ -247,6 +249,22 @@ class TeacherFinanceTab extends StatelessWidget {
               ),
             ],
           ),
+          if (stats.heldEarnings > 0) ...[
+            const SizedBox(height: 4),
+            Row(
+              key: const Key('teacher_held_earnings'),
+              children: [
+                const Icon(Icons.lock_clock_outlined, color: Color(0xFFFCA5A5), size: 14),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(
+                    'معلّق حتى تُحل شكوى تلميذ: ${stats.heldEarnings.toStringAsFixed(0)} دج',
+                    style: const TextStyle(color: Color(0xFFFCA5A5), fontSize: 12),
+                  ),
+                ),
+              ],
+            ),
+          ],
           const SizedBox(height: 10),
           Wrap(
             spacing: 8,
@@ -428,7 +446,7 @@ class TeacherFinanceTab extends StatelessWidget {
             separatorBuilder: (_, __) => const SizedBox(height: 10),
             itemBuilder: (context, idx) {
               final tx = list[idx];
-              final isConfirmed = tx.status == 'مؤكد' || tx.status == 'available' || tx.status == 'paid_out';
+              final isConfirmed = tx.isConfirmed && !tx.isRefund;
 
               return InkWell(
                 onTap: () => _showReadOnlyTransactionSheet(context, tx, isConfirmed),
@@ -469,12 +487,12 @@ class TeacherFinanceTab extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
                           Text(
-                            '+${tx.amount.toStringAsFixed(0)} دج',
-                            style: const TextStyle(color: Color(0xFF10B981), fontWeight: FontWeight.bold, fontSize: 13.5),
+                            tx.signedAmount,
+                            style: TextStyle(color: isConfirmed ? const Color(0xFF10B981) : Colors.orangeAccent, fontWeight: FontWeight.bold, fontSize: 13.5),
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            isConfirmed ? 'معتمد من الإدارة' : tx.status,
+                            tx.statusLabel,
                             style: const TextStyle(color: Colors.white54, fontSize: 10.5),
                           ),
                         ],
@@ -514,9 +532,9 @@ class TeacherFinanceTab extends StatelessWidget {
             const Divider(color: Colors.white12, height: 16),
             _txDetailRow('البيان / الفوج', tx.title),
             const Divider(color: Colors.white12, height: 16),
-            _txDetailRow('صافي مستحقاتك', '+${tx.amount.toStringAsFixed(0)} دج', color: const Color(0xFF10B981)),
+            _txDetailRow('صافي مستحقاتك', tx.signedAmount, color: isConfirmed ? const Color(0xFF10B981) : Colors.orangeAccent),
             const Divider(color: Colors.white12, height: 16),
-            _txDetailRow('الحالة', isConfirmed ? 'مؤكد ومعتمد من الإدارة ✓' : 'قيد مراجعة الإدارة ⏳',
+            _txDetailRow('الحالة', tx.statusLabel,
                 color: isConfirmed ? const Color(0xFF10B981) : Colors.orangeAccent),
             const Divider(color: Colors.white12, height: 16),
             _txDetailRow('التاريخ', tx.date),

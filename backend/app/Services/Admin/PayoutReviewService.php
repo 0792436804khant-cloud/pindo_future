@@ -4,6 +4,7 @@ namespace App\Services\Admin;
 
 use App\Models\TeacherPayout;
 use App\Models\User;
+use App\Services\Payments\EarningLedger;
 use App\Services\TeacherPayoutService;
 use Illuminate\Support\Facades\DB;
 
@@ -17,6 +18,7 @@ class PayoutReviewService
         private readonly TeacherPayoutService $payouts,
         private readonly AuditLogger $audit,
         private readonly PlatformSettings $settings,
+        private readonly EarningLedger $earnings,
     ) {}
 
     public function needsSecondApproval(TeacherPayout $payout): bool
@@ -31,6 +33,10 @@ class PayoutReviewService
             $payout = TeacherPayout::whereKey($payout->id)->lockForUpdate()->firstOrFail();
             if (! in_array($payout->status, [TeacherPayout::STATUS_REQUESTED, TeacherPayout::STATUS_PROCESSING], true)) {
                 throw new AdminActionException('تمت معالجة طلب السحب هذا مسبقاً.');
+            }
+
+            if ($disputed = $this->earnings->disputedOrderIn($payout)) {
+                throw new AdminActionException("في هذا الطلب ربح الوصل {$disputed->order_number}، وعليه شكوى مفتوحة. أجب على الشكوى أولاً، أو ارفض الطلب ليطلب الأستاذ الباقي.");
             }
 
             if ($this->needsSecondApproval($payout)) {
@@ -70,6 +76,7 @@ class PayoutReviewService
             }
             $before = ['status' => $payout->status];
             $done = $this->payouts->reject($payout, $reason);
+            $this->earnings->holdDisputedOf($payout->teacher_id);
             $this->audit->log('payout.rejected', $done, $before, ['status' => $done->status], $reason, 'payouts.approve', $actor);
 
             return $done;

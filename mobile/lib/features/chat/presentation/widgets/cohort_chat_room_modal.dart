@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:pindo_future_mobile/features/support/presentation/support_widgets.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:pindo_future_mobile/core/network/api_client.dart';
@@ -842,6 +843,12 @@ class _CohortChatRoomModalState extends State<CohortChatRoomModal> {
     );
   }
 
+  void _report(CohortChatMessage msg) => showReportSheet(
+        context,
+        cohortChatMessageId: int.parse(msg.id),
+        about: '${msg.senderName}: ${msg.text.isEmpty ? 'مرفق' : msg.text}',
+      );
+
   Widget _buildMessageItem(CohortChatMessage msg) {
     final isMe = msg.isMine || msg.senderName == _resolvedUserName;
     final isTeacher = msg.isTeacher;
@@ -868,6 +875,9 @@ class _CohortChatRoomModalState extends State<CohortChatRoomModal> {
             const SizedBox(width: 8),
           ],
           Flexible(
+            child: GestureDetector(
+            key: Key('chat_message_${msg.id}'),
+            onLongPress: isMe || int.tryParse(msg.id) == null ? null : () => _report(msg),
             child: Container(
               constraints: const BoxConstraints(maxWidth: 420),
               padding: const EdgeInsets.all(12),
@@ -1060,6 +1070,7 @@ class _CohortChatRoomModalState extends State<CohortChatRoomModal> {
                   _buildDeliveryReceiptBadge(msg, isMe),
                 ],
               ),
+            ),
             ),
           ),
           if (isMe) ...[

@@ -1,5 +1,6 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:pindo_future_mobile/core/errors/exceptions.dart';
 import 'package:pindo_future_mobile/core/constants/api_constants.dart';
 import 'package:pindo_future_mobile/core/network/api_client.dart';
 import 'package:pindo_future_mobile/core/widgets/bento_card.dart';
@@ -265,11 +266,56 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     );
   }
 
+  /// The reviewer writes the amount seen in the picture; the server refuses less than the price.
+  Future<double?> _askReceivedAmount(AdminPendingReceipt r) {
+    final amount = TextEditingController();
+    return showDialog<double>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          backgroundColor: const Color(0xFF0F172A),
+          title: const Text('كم المبلغ في صورة الوصل؟', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(
+              '${r.studentName}\n${r.teacherName} • ${r.cohortName}\n${r.packageName}: ${r.priceDzd.toStringAsFixed(0)} دج',
+              style: const TextStyle(color: Colors.white70, fontSize: 13, height: 1.6),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              key: const Key('received_amount'),
+              controller: amount,
+              keyboardType: TextInputType.number,
+              style: const TextStyle(color: Colors.white, fontSize: 18),
+              decoration: const InputDecoration(
+                labelText: 'المبلغ المكتوب في الوصل (دج)',
+                labelStyle: TextStyle(color: Colors.white60),
+              ),
+            ),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+            TextButton(
+              key: const Key('received_confirm'),
+              onPressed: () {
+                final value = double.tryParse(amount.text.trim().replaceAll(' ', '').replaceAll(',', '.'));
+                if (value != null) Navigator.pop(ctx, value);
+              },
+              child: const Text('قبول الوصل'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<void> _approveReceipt(AdminPendingReceipt r) async {
+    final received = await _askReceivedAmount(r);
+    if (received == null || !mounted) return;
     try {
       final apiClient = ApiClient();
       final token = widget.user.token ?? await AuthLocalDataSourceImpl().getToken();
-      await apiClient.post('/admin/receipts/${r.id}/approve', body: {}, token: token);
+      await apiClient.post('/admin/receipts/${r.id}/approve', body: {'received_amount': received}, token: token);
       if (!mounted) return;
       setState(() {
         _dashboard = AdminDashboardModel(
@@ -289,7 +335,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('تعذر تأكيد الوصل: $e'), backgroundColor: Colors.redAccent),
+          SnackBar(content: Text(e is ServerException ? e.message : 'تعذر تأكيد الوصل. أعد المحاولة.'), backgroundColor: Colors.redAccent),
         );
       }
     }
