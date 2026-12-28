@@ -52,6 +52,8 @@
             </div>
         @else
             <div class="glass-card rounded-3xl p-8 space-y-6">
+                {{-- The app opens on this teacher's page after signing in. --}}
+                @php($openInApp = '/app/?teacher=' . rawurlencode((string) $teacher->teacher_id))
                 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/10 pb-6">
                     <div>
                         <div class="flex items-center gap-2">
@@ -63,7 +65,7 @@
                         <p class="text-sm text-cyan-300 font-bold mt-1">{{ $teacher->teacherPlatform?->headline ?? 'أستاذ تعليم إلكتروني عبر منصة Pindo Future' }}</p>
                         <div class="text-xs font-mono text-slate-400 mt-1">ID: {{ $teacher->teacher_id }}</div>
                     </div>
-                    <a href="/app/" class="px-6 py-3 rounded-xl bg-gradient-to-r from-cyan-400 to-emerald-400 text-slate-950 font-black text-xs text-center">
+                    <a href="{{ $openInApp }}" class="px-6 py-3 rounded-xl bg-gradient-to-r from-cyan-400 to-emerald-400 text-slate-950 font-black text-xs text-center">
                         الانضمام عبر التطبيق ←
                     </a>
                 </div>
@@ -76,7 +78,7 @@
                     <h2 class="text-lg font-black text-white mb-4">الأفواج التعليمية النشطة ({{ $cohorts->count() }})</h2>
                     @if ($cohorts->isEmpty())
                         <div class="rounded-2xl bg-slate-900/70 border border-white/5 p-6 text-center text-xs text-slate-400">
-                            لم يقم الأستاذ بنشر أفواج نشطة بعد.
+                            لا توجد أفواج مفتوحة الآن. تابع صفحة الأستاذ في التطبيق ليصلك إشعار عند فتح فوج جديد.
                         </div>
                     @else
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -95,6 +97,7 @@
                                         </ul>
                                     @endunless
                                     <div class="text-[11px] text-slate-400 font-mono">{{ $cohort->cohort_code }}</div>
+                                    <a href="{{ $openInApp . '&cohort=' . $cohort->id }}" class="block text-center px-4 py-2.5 rounded-xl bg-cyan-400 text-slate-950 font-black text-xs">انضم إلى هذا الفوج</a>
                                 </div>
                             @endforeach
                         </div>

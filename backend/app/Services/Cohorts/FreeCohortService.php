@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Services\Admin\AdminActionException;
 use App\Services\Admin\AuditLogger;
 use App\Services\CacheManagerService;
+use App\Services\Teachers\TeacherFollowService;
 use App\Services\Search\SearchIndex;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
@@ -233,6 +234,7 @@ class FreeCohortService
         $this->freeMembers($cohort, 'suspended')->whereBetween('ends_at', [now()->subDays(60), now()])->update(['status' => 'active', 'ends_at' => $until]);
         $cohort->recalculateEnrolledCount();
         $this->changed($cohort);
+        TeacherFollowService::announceWhenSaved($cohort);
     }
 
     /** The cohort now has a price: open requests are answered, and free students get a last month. */

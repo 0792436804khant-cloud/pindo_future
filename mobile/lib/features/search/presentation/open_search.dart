@@ -3,13 +3,11 @@ import 'package:flutter/material.dart';
 import '../../../core/network/api_client.dart';
 import '../../auth/data/datasources/auth_local_datasource.dart';
 import '../../auth/domain/entities/user.dart';
-import '../../courses/data/datasources/course_remote_datasource.dart';
-import '../../courses/data/repositories/course_repository_impl.dart';
-import '../../courses/presentation/controllers/course_controller.dart';
-import '../../courses/presentation/screens/teacher_showcase_screen.dart';
 import '../../institutions/data/institution_remote_datasource.dart';
 import '../../institutions/presentation/screens/institution_public_screen.dart';
 import '../../institutions/presentation/screens/languages_academies_screen.dart';
+import '../../teachers/data/teacher_page_api.dart';
+import '../../teachers/presentation/open_teacher_page.dart';
 import '../data/search_api.dart';
 import 'search_screen.dart';
 
@@ -19,18 +17,6 @@ Future<void> openSearch(BuildContext context, {required User user, String? type,
   final navigator = Navigator.of(context);
   Future<String?> token() => AuthLocalDataSourceImpl().getToken();
   final apiClient = ApiClient();
-
-  void openTeacher(String teacherId) => navigator.push(MaterialPageRoute<void>(
-        builder: (_) => TeacherShowcaseScreen(
-          teacherId: teacherId,
-          controller: CourseController(
-            courseRepository: CourseRepositoryImpl(
-              remoteDataSource: CourseRemoteDataSourceImpl(apiClient: apiClient),
-              authLocalDataSource: AuthLocalDataSourceImpl(),
-            ),
-          ),
-        ),
-      ));
 
   Future<void> openInstitution(SearchResult r) async {
     final showCohorts = await navigator.push<bool>(MaterialPageRoute(
@@ -55,11 +41,16 @@ Future<void> openSearch(BuildContext context, {required User user, String? type,
     } else if (r.slug != null) {
       openInstitution(r);
     } else if (r.teacherId != null) {
-      openTeacher(r.teacherId!);
+      openTeacherPage(navigator, teacherId: r.teacherId!, viewer: user, cohortId: r.kind == SearchKind.cohort ? r.id : null);
     }
   }
 
   return navigator.push(MaterialPageRoute<void>(
-    builder: (_) => SearchScreen(api: SearchApi(apiClient: apiClient, tokenProvider: token), initialType: type, onOpen: open),
+    builder: (_) => SearchScreen(
+      api: SearchApi(apiClient: apiClient, tokenProvider: token),
+      initialType: type,
+      onOpen: open,
+      followed: user.isStudent ? TeacherPageApi(apiClient: apiClient, tokenProvider: token).followed : null,
+    ),
   ));
 }

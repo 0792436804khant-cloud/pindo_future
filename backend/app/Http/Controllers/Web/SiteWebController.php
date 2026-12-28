@@ -88,7 +88,7 @@ class SiteWebController extends Controller
 
         $cohorts = $teacher
             ? StudyCohort::where('teacher_id', $teacher->id)
-                ->openToStudents()
+                ->listed()
                 ->orderByDesc('created_at')
                 ->get()
                 ->map(fn (StudyCohort $c) => $c->asSeenByStudents())

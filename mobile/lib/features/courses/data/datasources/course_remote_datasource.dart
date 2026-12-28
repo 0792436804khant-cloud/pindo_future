@@ -8,7 +8,7 @@ abstract class CourseRemoteDataSource {
   Future<Map<String, dynamic>> addModule(String token, int courseId, String title, int? order);
   Future<Map<String, dynamic>> addLesson(String token, int moduleId, Map<String, dynamic> body);
 
-  Future<Map<String, dynamic>> fetchTeacherPublicShowcase(String teacherId);
+  Future<Map<String, dynamic>> fetchTeacherPublicShowcase(String teacherId, {String? token});
   Future<List<dynamic>> fetchPublicCourses({String? category, String? search});
 
   Future<List<dynamic>> fetchStudentEnrolledCourses(String token);
@@ -63,8 +63,8 @@ class CourseRemoteDataSourceImpl implements CourseRemoteDataSource {
   }
 
   @override
-  Future<Map<String, dynamic>> fetchTeacherPublicShowcase(String teacherId) async {
-    final response = await apiClient.get('/teachers/$teacherId/public');
+  Future<Map<String, dynamic>> fetchTeacherPublicShowcase(String teacherId, {String? token}) async {
+    final response = await apiClient.get('/teachers/${Uri.encodeComponent(teacherId)}/public', token: token);
     return (response['data'] as Map<String, dynamic>?) ?? {};
   }
 

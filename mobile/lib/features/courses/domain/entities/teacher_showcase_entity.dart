@@ -22,7 +22,7 @@ class StudentAchievementEntity {
   factory StudentAchievementEntity.fromJson(Map<String, dynamic> json) {
     return StudentAchievementEntity(
       id: json['id']?.toString() ?? '',
-      title: json['title']?.toString() ?? 'Academic Honor',
+      title: json['title']?.toString() ?? 'تكريم دراسي',
       studentName: json['student_name']?.toString() ?? '',
       gradeOrScore: json['grade_or_score']?.toString() ?? '',
       year: json['year']?.toString() ?? '',
@@ -62,6 +62,12 @@ class TeacherShowcaseEntity {
   final int totalCourses;
   final int totalSessions;
   final int totalStudents;
+  final int followers;
+  final bool isFollowing;
+
+  /// Null when the server did not say.
+  final int? openCohorts;
+  final bool isVerified;
   final String? activeSessionId;
   final String? activeSessionTitle;
   final bool hasActiveLiveSession;
@@ -85,6 +91,10 @@ class TeacherShowcaseEntity {
     this.totalCourses = 0,
     this.totalSessions = 0,
     this.totalStudents = 0,
+    this.followers = 0,
+    this.isFollowing = false,
+    this.openCohorts,
+    this.isVerified = false,
     this.activeSessionId,
     this.activeSessionTitle,
     this.hasActiveLiveSession = false,
@@ -121,11 +131,11 @@ class TeacherShowcaseEntity {
 
     return TeacherShowcaseEntity(
       id: teacher['id'] as int? ?? 0,
-      name: teacher['name'] as String? ?? 'Instructor',
+      name: teacher['name'] as String? ?? 'أستاذ',
       email: teacher['email'] as String? ?? '',
       teacherId: teacher['teacher_id'] as String? ?? '',
       deepLinkUrl: teacher['deep_link_url'] as String? ?? '',
-      headline: platform['headline'] as String? ?? 'Verified Instructor',
+      headline: platform['headline'] as String? ?? 'أستاذ في منصة Pindo Future',
       bio: platform['bio'] as String? ?? '',
       websiteUrl: platform['website_url'] as String?,
       avatarUrl: (avatar != null && avatar.trim().isNotEmpty) ? avatar : null,
@@ -137,6 +147,10 @@ class TeacherShowcaseEntity {
       totalCourses: metrics['total_courses'] as int? ?? parsedCourses.length,
       totalSessions: metrics['total_sessions_hosted'] as int? ?? 0,
       totalStudents: metrics['total_enrolled_students'] as int? ?? 0,
+      followers: metrics['followers'] as int? ?? 0,
+      isFollowing: json['is_following'] == true,
+      openCohorts: metrics['open_cohorts'] as int?,
+      isVerified: teacher['is_verified'] == true,
       activeSessionId: activeSession?['session_id'] as String?,
       activeSessionTitle: activeSession?['title'] as String?,
       hasActiveLiveSession: activeSession != null && activeSession['is_live'] == true,

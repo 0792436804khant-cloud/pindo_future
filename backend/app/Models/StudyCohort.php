@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Services\Admin\AdminActionException;
 use App\Services\Cohorts\FreeCohortService;
+use App\Services\Teachers\TeacherFollowService;
 use App\Support\CohortOffers;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -65,7 +66,7 @@ class StudyCohort extends Model
     ];
 
     // The state of the free offers is for the owner only (FreeCohortService::state).
-    protected $hidden = ['previous_offers', 'free_status', 'free_max_students', 'free_until'];
+    protected $hidden = ['previous_offers', 'free_status', 'free_max_students', 'free_until', 'followers_told_at'];
 
     protected $casts = [
         'max_students' => 'integer',
@@ -87,6 +88,7 @@ class StudyCohort extends Model
         'is_active' => 'boolean',
         'free_max_students' => 'integer',
         'free_until' => 'date',
+        'followers_told_at' => 'datetime',
     ];
 
     protected static function boot()
@@ -103,7 +105,10 @@ class StudyCohort extends Model
             CohortOffers::sync($cohort);
             FreeCohortService::mark($cohort);
         });
-        static::saved(fn (StudyCohort $cohort) => app(FreeCohortService::class)->follow($cohort));
+        static::saved(function (StudyCohort $cohort) {
+            app(FreeCohortService::class)->follow($cohort);
+            TeacherFollowService::announceWhenSaved($cohort);
+        });
 
         static::creating(function (StudyCohort $cohort) {
             if (empty($cohort->cohort_code)) {
@@ -305,6 +310,13 @@ class StudyCohort extends Model
             ->orWhereRaw('(live_sessions_price + library_price + bundle_price) > 0')
             ->orWhere(fn (Builder $q) => $q->where('free_status', CohortFreeAgreement::APPROVED)
                 ->where(fn (Builder $q) => $q->whereNull('free_until')->orWhereDate('free_until', '>=', today()))));
+    }
+
+    /** Open to students, and its school or academy (if any) is approved: what lists and pages show. */
+    public function scopeListed(Builder $query): Builder
+    {
+        return $query->openToStudents()->where(fn (Builder $q) => $q->whereNull('institution_id')
+            ->orWhereHas('institution', fn (Builder $i) => $i->where('status', Institution::STATUS_APPROVED)));
     }
 
     /**

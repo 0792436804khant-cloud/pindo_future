@@ -126,7 +126,7 @@ class TeacherDirectoryItem {
       teachingLevels: (json['teaching_levels'] as List? ?? []).map((e) => e.toString()).toList(),
       teachingYears: (json['teaching_years'] as List? ?? []).map((e) => e.toString()).toList(),
       teachingSubjects: (json['teaching_subjects'] as List? ?? []).map((e) => e.toString()).toList(),
-      headline: json['headline'] as String? ?? 'Verified Instructor at Pindo Future',
+      headline: json['headline'] as String? ?? 'أستاذ في منصة Pindo Future',
       bio: json['bio'] as String? ?? '',
       isLive: activeSession != null && (activeSession['is_live'] == true),
       liveSessionId: activeSession != null ? activeSession['session_id'] as String? : null,

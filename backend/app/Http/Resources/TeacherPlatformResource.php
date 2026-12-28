@@ -35,7 +35,7 @@ class TeacherPlatformResource extends JsonResource
                 'student_achievements' => $settings['student_achievements'] ?? [],
             ],
             'platform' => [
-                'headline' => $platform?->headline ?? 'Verified Instructor at Pindo Future',
+                'headline' => $platform?->headline ?? 'أستاذ في منصة Pindo Future',
                 'bio' => $platform?->bio,
                 'website_url' => $platform?->website_url,
                 'settings' => $settings,

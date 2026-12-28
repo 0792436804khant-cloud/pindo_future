@@ -3,13 +3,16 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\CohortMember;
 use App\Models\Course;
 use App\Models\Enrollment;
+use App\Models\StudyCohort;
 use App\Models\User;
 use App\Support\TeachingTracks;
 use App\Services\BilingualTaxonomyService;
 use App\Services\Search\SearchIndex;
 use App\Services\Search\SearchService;
+use App\Services\Teachers\TeacherFollowService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -121,7 +124,7 @@ class TeacherPublicController extends Controller
                 'avatar_url' => $settings['avatar_url'] ?? null,
                 'years_of_experience' => $settings['years_of_experience'] ?? null,
                 'student_achievements' => $settings['student_achievements'] ?? [],
-                'headline' => $platform?->headline ?? 'Verified Instructor at Pindo Future',
+                'headline' => $platform?->headline ?? 'أستاذ في منصة Pindo Future',
                 'bio' => $platform?->bio ?? '',
                 'active_session' => $activeSession ? [
                     'id' => $activeSession->id,
@@ -146,7 +149,7 @@ class TeacherPublicController extends Controller
      * Retrieve public teacher showcase and landing details by teacher_id.
      * Serves deep links: pindofuture.com/teacher/{teacher_id}
      */
-    public function show(string $teacherId): JsonResponse
+    public function show(string $teacherId, TeacherFollowService $follows): JsonResponse
     {
         $teacher = User::where('teacher_id', $teacherId)
             ->with(['teacherPlatform'])
@@ -212,10 +215,14 @@ class TeacherPublicController extends Controller
         $platform = $teacher->teacherPlatform;
         $settings = $platform?->settings ?? [];
 
-        // 4. Aggregate Metrics
-        $totalStudents = Enrollment::whereIn('course_id', Course::where('teacher_id', $teacher->id)->pluck('id'))
-            ->distinct('user_id')
-            ->count('user_id');
+        // 4. Aggregate Metrics. Students are those of the cohorts and of the courses, each once.
+        $totalStudents = CohortMember::where('status', 'active')
+            ->whereIn('cohort_id', StudyCohort::where('teacher_id', $teacher->id)->select('id'))
+            ->select('student_id')
+            ->union(Enrollment::whereIn('course_id', Course::where('teacher_id', $teacher->id)->select('id'))->select('user_id'))
+            ->get()->count();
+        // The page is public; a signed-in student also sees whether they follow it.
+        $follow = $follows->state($teacher, auth('sanctum')->user());
 
         return response()->json([
             'status' => 'success',
@@ -231,10 +238,12 @@ class TeacherPublicController extends Controller
                     'avatar_url' => $settings['avatar_url'] ?? null,
                     'years_of_experience' => $settings['years_of_experience'] ?? null,
                     'student_achievements' => $settings['student_achievements'] ?? [],
+                    'is_verified' => (bool) $teacher->is_verified,
                 ],
+                'is_following' => $follow['is_following'],
                 'platform' => [
-                    'headline' => $platform?->headline ?? 'Verified Instructor at Pindo Future',
-                    'bio' => $platform?->bio ?? 'Welcome to my educational studio! Explore my published courses and join dynamic live classroom streams.',
+                    'headline' => $platform?->headline ?? 'أستاذ في منصة Pindo Future',
+                    'bio' => $platform?->bio ?? '',
                     'website_url' => $platform?->website_url,
                     'settings' => \App\Models\TeacherPlatform::publicSettings($settings),
                     'avatar_url' => $settings['avatar_url'] ?? null,
@@ -247,6 +256,8 @@ class TeacherPublicController extends Controller
                     'total_courses' => $courses->count(),
                     'total_sessions_hosted' => $teacher->classroomSessions()->count(),
                     'total_enrolled_students' => $totalStudents,
+                    'followers' => $follow['followers'],
+                    'open_cohorts' => StudyCohort::listed()->where('teacher_id', $teacher->id)->count(),
                 ],
                 'active_session' => $activeSession,
                 'upcoming_sessions' => $sessions->values(),

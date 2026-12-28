@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:pindo_future_mobile/features/cohorts/presentation/widgets/free/join_requests_sheet.dart';
 import 'package:pindo_future_mobile/features/support/presentation/support_screens.dart';
+import 'package:pindo_future_mobile/features/teachers/presentation/open_teacher_page.dart';
 import 'package:pindo_future_mobile/core/network/api_client.dart';
 import 'package:pindo_future_mobile/core/notifications/local_notifier.dart';
 import 'package:pindo_future_mobile/core/notifications/notification_center.dart';
@@ -149,6 +150,12 @@ class _NotificationScopeState extends State<NotificationScope> {
       Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) => SupportConversationScreen(type: data['case_type'] == 'report' ? 'reports' : 'cases', id: caseId),
       ));
+      return;
+    }
+    final teacherId = data['teacher_id']?.toString() ?? '';
+    if (data['type'] == 'teacher_new_cohort' && teacherId.isNotEmpty) {
+      openTeacherPage(Navigator.of(context),
+          teacherId: teacherId, viewer: widget.user, cohortId: int.tryParse('${data['cohort_id']}'));
       return;
     }
     if (data['type'] == 'cohort_join_requested') {

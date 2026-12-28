@@ -1,6 +1,7 @@
 import 'dart:async';
 import '../../../../institutions/presentation/screens/teacher_institutions_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:pindo_future_mobile/features/teachers/presentation/open_teacher_page.dart';
 import 'package:pindo_future_mobile/core/network/api_client.dart';
 import 'package:pindo_future_mobile/core/utils/session_window_helper.dart';
 import 'package:pindo_future_mobile/core/widgets/glassmorphism.dart';
@@ -20,10 +21,6 @@ import 'package:pindo_future_mobile/features/classroom/domain/usecases/save_whit
 import 'package:pindo_future_mobile/features/classroom/presentation/controllers/classroom_controller.dart';
 import 'package:pindo_future_mobile/features/classroom/presentation/screens/live_classroom_screen.dart';
 import 'package:pindo_future_mobile/features/classroom/services/livekit_room_service.dart';
-import 'package:pindo_future_mobile/features/courses/data/datasources/course_remote_datasource.dart';
-import 'package:pindo_future_mobile/features/courses/data/repositories/course_repository_impl.dart';
-import 'package:pindo_future_mobile/features/courses/presentation/controllers/course_controller.dart';
-import 'package:pindo_future_mobile/features/courses/presentation/screens/teacher_showcase_screen.dart';
 import 'package:pindo_future_mobile/features/monetization/data/datasources/monetization_remote_datasource.dart';
 import 'package:pindo_future_mobile/features/monetization/data/repositories/monetization_repository_impl.dart';
 import 'package:pindo_future_mobile/features/monetization/presentation/controllers/monetization_controller.dart';
@@ -303,24 +300,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
   }
 
   void _navigateToPublicShowcase(String teacherId) {
-    final apiClient = ApiClient();
-    final authLocalDataSource = AuthLocalDataSourceImpl();
-    final remoteDataSource = CourseRemoteDataSourceImpl(apiClient: apiClient);
-    final courseRepository = CourseRepositoryImpl(
-      remoteDataSource: remoteDataSource,
-      authLocalDataSource: authLocalDataSource,
-    );
-    final courseController = CourseController(courseRepository: courseRepository);
-
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => TeacherShowcaseScreen(
-          teacherId: teacherId,
-          controller: courseController,
-          isOwner: true,
-        ),
-      ),
-    );
+    openTeacherPage(Navigator.of(context), teacherId: teacherId, viewer: _currentUser, isOwner: true);
   }
 
   Future<void> _navigateToEarnings() async {

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../../core/widgets/dark_filter_chip.dart';
+import '../../teachers/data/teacher_page_api.dart';
 import '../data/search_api.dart';
 
 /// What one result says about itself.
@@ -21,7 +22,10 @@ class SearchScreen extends StatefulWidget {
   /// Starts on one kind: teacher, live, school, academy or cohort.
   final String? initialType;
 
-  const SearchScreen({super.key, required this.onOpen, this.api, this.initialType});
+  /// The teachers this student follows, offered before anything is typed.
+  final Future<List<FollowedTeacher>> Function()? followed;
+
+  const SearchScreen({super.key, required this.onOpen, this.api, this.initialType, this.followed});
 
   static const List<(String?, String)> types = [
     (null, 'الكل'),
@@ -55,6 +59,8 @@ class _SearchScreenState extends State<SearchScreen> {
   Timer? _timer;
   int _request = 0;
 
+  List<FollowedTeacher> _followed = const [];
+
   String get _query => _text.text.trim();
   String get _key => '$_type|$_query';
 
@@ -65,10 +71,22 @@ class _SearchScreenState extends State<SearchScreen> {
   void initState() {
     super.initState();
     if (!_idle) _load();
+    _loadFollowed();
+    TeacherPageApi.followChanges.addListener(_loadFollowed);
+  }
+
+  Future<void> _loadFollowed() async {
+    try {
+      final followed = await widget.followed?.call();
+      if (mounted && followed != null) setState(() => _followed = followed);
+    } catch (_) {
+      // The search works without this list.
+    }
   }
 
   @override
   void dispose() {
+    TeacherPageApi.followChanges.removeListener(_loadFollowed);
     _timer?.cancel();
     _text.dispose();
     super.dispose();
@@ -286,6 +304,21 @@ class _SearchScreenState extends State<SearchScreen> {
   Widget _suggestions() => ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          if (_followed.isNotEmpty) ...[
+            const Text('أساتذة تتابعهم', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 10),
+            for (final t in _followed)
+              _row(SearchResult(
+                kind: SearchKind.teacher,
+                id: t.id,
+                name: t.name,
+                subtitle: t.openCohorts > 0 ? 'أفواج مفتوحة: ${t.openCohorts}' : t.subjects.join('، '),
+                imageUrl: t.avatarUrl,
+                verified: t.verified,
+                teacherId: t.teacherId,
+              )),
+            const SizedBox(height: 16),
+          ],
           const Text('ابدأ بأول حرف من الاسم', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
           const SizedBox(height: 4),
           const Text('أو اختر مادة:', style: TextStyle(color: Colors.white60, fontSize: 13)),
