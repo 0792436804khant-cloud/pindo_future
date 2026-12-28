@@ -150,14 +150,15 @@ class CourseRepositoryImpl implements CourseRepository {
   @override
   Future<TeacherShowcaseEntity> getTeacherPublicShowcase(String teacherId) async {
     try {
-      final data = await remoteDataSource.fetchTeacherPublicShowcase(teacherId);
+      // The page is public; the token only tells whether this student follows the teacher.
+      final data = await remoteDataSource.fetchTeacherPublicShowcase(teacherId, token: await authLocalDataSource.getToken());
       return TeacherShowcaseEntity.fromJson(data);
     } on NetworkException catch (e) {
       throw NetworkFailure(e.message);
     } on ServerException catch (e) {
       throw ServerFailure(e.message);
     } catch (e) {
-      throw ServerFailure('Failed to load teacher showcase: $e');
+      throw const ServerFailure('تعذّر فتح صفحة الأستاذ. أعد المحاولة.');
     }
   }
 

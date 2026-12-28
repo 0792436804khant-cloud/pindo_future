@@ -29,6 +29,7 @@ import 'features/monetization/web_handoff/pending_subscription_launcher.dart';
 import 'features/monetization/web_handoff/web_handoff_service.dart';
 import 'features/notifications/presentation/widgets/notification_scope.dart';
 import 'features/splash/presentation/screens/splash_screen.dart';
+import 'features/teachers/presentation/open_teacher_page.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -65,6 +66,9 @@ void main() {
   // Support staff open `/app/?impersonate=CODE` from the control center (read-only, in memory);
   // the Google Play app opens `/app/?handoff=CODE` to finish a subscription on the website;
   // everyone else resumes their saved session.
+  TeacherLink.read(Uri.base);
+  removeQueryParameterFromAddressBar(TeacherLink.queryParameter);
+  removeQueryParameterFromAddressBar(TeacherLink.cohortParameter);
   final impersonationCode = Uri.base.queryParameters['impersonate'];
   final handoffCode = Uri.base.queryParameters[WebHandoffService.queryParameter];
   if (impersonationCode != null && impersonationCode.length == 48) {
@@ -185,7 +189,7 @@ class _PindoFutureAppState extends State<PindoFutureApp> {
         return PendingSubscriptionLauncher(
           key: ValueKey('pending_subscription_${user.id}'),
           authController: controller,
-          child: scoped,
+          child: TeacherLinkLauncher(user: user, child: scoped),
         );
       }
 

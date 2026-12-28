@@ -21,6 +21,11 @@ import '../../../monetization/data/datasources/monetization_remote_datasource.da
 import '../../../monetization/data/repositories/monetization_repository_impl.dart';
 import '../../../monetization/presentation/controllers/monetization_controller.dart';
 import '../../../monetization/presentation/widgets/course_checkout_modal.dart';
+import '../../../auth/domain/entities/user.dart';
+import '../../../cohorts/data/free_cohort_api.dart';
+import '../../../teachers/data/teacher_page_api.dart';
+import '../../../teachers/presentation/widgets/teacher_cohorts_section.dart';
+import '../../../teachers/presentation/widgets/teacher_follow_button.dart';
 import '../controllers/course_controller.dart';
 import 'course_details_screen.dart';
 import 'teacher_course_builder_screen.dart';
@@ -30,11 +35,25 @@ class TeacherShowcaseScreen extends StatefulWidget {
   final CourseController controller;
   final bool isOwner;
 
+  /// Who is looking: a student follows the page and joins its cohorts.
+  final User? viewer;
+
+  /// The cohort that led here, shown first.
+  final int? firstCohortId;
+
+  /// Injected in tests.
+  final TeacherPageApi? pageApi;
+  final FreeCohortApi? freeApi;
+
   const TeacherShowcaseScreen({
     super.key,
     required this.teacherId,
     required this.controller,
     this.isOwner = false,
+    this.viewer,
+    this.firstCohortId,
+    this.pageApi,
+    this.freeApi,
   });
 
   @override
@@ -42,6 +61,14 @@ class TeacherShowcaseScreen extends StatefulWidget {
 }
 
 class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
+  late final TeacherPageApi _pageApi = widget.pageApi ?? TeacherPageApi();
+  late final FreeCohortApi _freeApi = widget.freeApi ?? FreeCohortApi();
+
+  /// Set once the student presses the button; until then the page's own answer counts.
+  bool? _following;
+  int? _followers;
+  int _refreshes = 0;
+
   String _searchQuery = '';
   String _selectedCategory = 'all';
 
@@ -55,6 +82,15 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       widget.controller.loadTeacherShowcase(widget.teacherId);
     });
+  }
+
+  void _refresh() {
+    setState(() {
+      _refreshes++;
+      _following = null;
+      _followers = null;
+    });
+    widget.controller.loadTeacherShowcase(widget.teacherId);
   }
 
   void _navigateToCourseDetails(CourseEntity course) {
@@ -82,7 +118,7 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
           children: [
             Icon(Icons.check_circle, color: _brightCyan, size: 20),
             SizedBox(width: 8),
-            Text('Public showcase link copied to clipboard!'),
+            Text('نُسخ رابط الصفحة'),
           ],
         ),
         backgroundColor: _deepIndigo,
@@ -148,7 +184,7 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
     if (success) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('🎉 Successfully enrolled in "${course.title}"!'),
+          content: Text('🎉 سُجّلت في «${course.title}»'),
           backgroundColor: const Color(0xFF10B981),
           behavior: SnackBarBehavior.floating,
         ),
@@ -157,7 +193,7 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(widget.controller.errorMessage ?? 'Enrollment failed.'),
+          content: Text(widget.controller.errorMessage ?? 'تعذّر التسجيل. أعد المحاولة.'),
           backgroundColor: const Color(0xFFEF4444),
           behavior: SnackBarBehavior.floating,
         ),
@@ -170,7 +206,9 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (ctx) => DraggableScrollableSheet(
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: DraggableScrollableSheet(
         initialChildSize: 0.75,
         maxChildSize: 0.95,
         minChildSize: 0.5,
@@ -242,7 +280,7 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
                           border: Border.all(color: _brightCyan.withValues(alpha: 0.50)),
                         ),
                         child: Text(
-                          course.isFree ? 'FREE' : '${course.price.toStringAsFixed(0)} DZD',
+                          course.isFree ? 'مجاني' : '${course.price.toStringAsFixed(0)} دج',
                           style: const TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.bold,
@@ -265,7 +303,7 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
                       const Icon(Icons.menu_book, color: _brightCyan, size: 20),
                       const SizedBox(width: 8),
                       Text(
-                        'Curriculum & Lessons (${course.modulesCount} modules • ${course.lessonsCount} lessons)',
+                        'المحتوى: ${course.modulesCount} محاور • ${course.lessonsCount} دروس',
                         style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white),
                       ),
                     ],
@@ -276,7 +314,7 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
                       padding: const EdgeInsets.symmetric(vertical: 24),
                       child: Center(
                         child: Text(
-                          'Syllabus being finalized by instructor.',
+                          'لم يضف الأستاذ محتوى الدورة بعد.',
                           style: TextStyle(color: Colors.white.withValues(alpha: 0.5), fontStyle: FontStyle.italic),
                         ),
                       ),
@@ -297,8 +335,8 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
                     icon: Icon(widget.isOwner ? Icons.edit_note : Icons.school),
                     label: Text(
                       widget.isOwner
-                          ? 'Edit in Course Studio'
-                          : (course.isFree ? 'Enroll For Free' : 'Enroll Now — ${course.price.toStringAsFixed(0)} DZD'),
+                          ? 'تعديل الدورة'
+                          : (course.isFree ? 'سجّل مجاناً' : 'سجّل الآن — ${course.price.toStringAsFixed(0)} دج'),
                       style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                     ),
                     onPressed: () {
@@ -319,6 +357,7 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
             ),
           ),
         ),
+      ),
       ),
     );
   }
@@ -369,7 +408,7 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
       leading: Icon(icon, color: iconColor, size: 20),
       title: Text(lesson.title, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.white)),
       subtitle: Text(
-        '${lesson.durationMinutes} min • ${lesson.type.toUpperCase()}',
+        '${lesson.durationMinutes} دقيقة • ${lesson.isLiveSession ? 'حصة مباشرة' : lesson.isVideo ? 'فيديو' : 'درس'}',
         style: const TextStyle(fontSize: 11, color: Colors.white60),
       ),
       trailing: lesson.isLiveSession && lesson.sessionId != null
@@ -380,7 +419,7 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
                 borderRadius: BorderRadius.circular(6),
                 border: Border.all(color: Colors.redAccent.withValues(alpha: 0.40)),
               ),
-              child: const Text('Live Stream Bound', style: TextStyle(color: Colors.redAccent, fontSize: 10, fontWeight: FontWeight.bold)),
+              child: const Text('حصة مباشرة', style: TextStyle(color: Colors.redAccent, fontSize: 10, fontWeight: FontWeight.bold)),
             )
           : null,
     );
@@ -388,7 +427,9 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
       backgroundColor: const Color(0xFF070B14), // Deep Cosmic Midnight
       appBar: AppBar(
         title: const Text(
@@ -417,10 +458,10 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
             },
           ),
           Padding(
-            padding: const EdgeInsets.only(right: 8.0),
+            padding: const EdgeInsetsDirectional.only(end: 8.0),
             child: GlassmorphicScaleButton(
               tooltip: 'تحديث',
-              onPressed: () => widget.controller.loadTeacherShowcase(widget.teacherId),
+              onPressed: _refresh,
               child: Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
@@ -462,8 +503,8 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
                         foregroundColor: Colors.white,
                       ),
                       icon: const Icon(Icons.refresh),
-                      label: const Text('Retry'),
-                      onPressed: () => widget.controller.loadTeacherShowcase(widget.teacherId),
+                      label: const Text('إعادة المحاولة'),
+                      onPressed: _refresh,
                     ),
                   ],
                 ),
@@ -496,7 +537,7 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 1000),
               child: ListView(
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
                 children: [
                   // 1. Profile Hero Glass Card
                   _buildProfileHeroCard(showcase)
@@ -505,7 +546,19 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
                       .slideY(begin: -0.06, end: 0, curve: Curves.easeOutCubic),
                   const SizedBox(height: 20),
 
-                  // 2. Student Honors & Best Degrees Wall of Fame
+                  // 2. The cohorts and the way into each: what a student comes here for.
+                  TeacherCohortsSection(
+                    teacherUserId: showcase.id,
+                    api: _pageApi,
+                    freeApi: _freeApi,
+                    viewer: widget.viewer,
+                    isOwner: widget.isOwner,
+                    firstCohortId: widget.firstCohortId,
+                    refreshKey: _refreshes,
+                  ),
+                  const SizedBox(height: 16),
+
+                  // Student Honors & Best Degrees Wall of Fame
                   if (showcase.studentAchievements.isNotEmpty || widget.isOwner) ...[
                     _buildStudentHonorsSection(showcase)
                         .animate()
@@ -523,7 +576,8 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
                     const SizedBox(height: 20),
                   ],
 
-                  // 3. Search and Category Glass Ribbon
+                  // 4. Courses, only when the teacher has some
+                  if (showcase.courses.isNotEmpty) ...[
                   _buildSearchAndFilters(categories)
                       .animate()
                       .fadeIn(duration: 400.ms, delay: 100.ms)
@@ -535,13 +589,14 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
                     children: [
                       const Icon(Icons.school, color: _brightCyan, size: 22),
                       const SizedBox(width: 8),
-                      const Text(
-                        'Masterclasses & Curriculums',
-                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white),
+                      const Expanded(
+                        child: Text(
+                          'دورات الأستاذ',
+                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white),
+                        ),
                       ),
-                      const Spacer(),
                       Text(
-                        'Showing ${filteredCourses.length} of ${showcase.courses.length}',
+                        '${filteredCourses.length} من ${showcase.courses.length}',
                         style: const TextStyle(color: Colors.white60, fontSize: 13),
                       ),
                     ],
@@ -558,14 +613,12 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
                           Icon(Icons.search_off, size: 48, color: Colors.white.withValues(alpha: 0.4)),
                           const SizedBox(height: 12),
                           const Text(
-                            'No Courses Found',
+                            'لا توجد دورات',
                             style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.white),
                           ),
                           const SizedBox(height: 6),
                           Text(
-                            _searchQuery.isNotEmpty
-                                ? 'No courses match your search criteria.'
-                                : 'This instructor has not published courses in this category yet.',
+                            _searchQuery.isNotEmpty ? 'لا توجد دورة بهذا الاسم.' : 'لا توجد دورات في هذا الصنف بعد.',
                             style: const TextStyle(color: Colors.white60),
                           ),
                         ],
@@ -575,6 +628,7 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
                     ...filteredCourses.asMap().entries.map(
                           (entry) => _buildEnhancedCourseCard(entry.value, entry.key),
                         ),
+                  ],
 
                   const SizedBox(height: 40),
                 ],
@@ -582,6 +636,7 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
             ),
           );
         },
+      ),
       ),
     );
   }
@@ -638,7 +693,7 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
                   child: (showcase.avatarUrl != null && showcase.avatarUrl!.isNotEmpty)
                       ? null
                       : Text(
-                          showcase.name.isNotEmpty ? showcase.name[0].toUpperCase() : 'T',
+                          showcase.name.isNotEmpty ? showcase.name[0].toUpperCase() : 'أ',
                           style: const TextStyle(
                             fontSize: 32,
                             fontWeight: FontWeight.bold,
@@ -676,8 +731,10 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              const Icon(Icons.verified, size: 14, color: _brightCyan),
-                              const SizedBox(width: 4),
+                              if (showcase.isVerified) ...[
+                                const Icon(Icons.verified, size: 14, color: _brightCyan),
+                                const SizedBox(width: 4),
+                              ],
                               Text(
                                 showcase.teacherId,
                                 style: const TextStyle(
@@ -708,7 +765,7 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
                                 const Icon(Icons.workspace_premium_rounded, size: 14, color: Colors.amber),
                                 const SizedBox(width: 4),
                                 Text(
-                                  '${showcase.yearsOfExperience} Yrs Exp',
+                                  'خبرة ${showcase.yearsOfExperience} سنوات',
                                   style: const TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.bold,
@@ -799,26 +856,39 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: [
-              _buildStatMetric(
-                Icons.menu_book,
-                '${showcase.totalCourses}',
-                'Courses',
-              ),
+              if (showcase.openCohorts != null) ...[
+                _buildStatMetric(Icons.groups_rounded, '${showcase.openCohorts}', 'أفواج'),
+                Container(height: 36, width: 1, color: Colors.white12),
+              ],
               Container(height: 36, width: 1, color: Colors.white12),
               _buildStatMetric(
                 Icons.sensors,
                 '${showcase.totalSessions}',
-                'Live Sessions',
+                'حصص',
               ),
               Container(height: 36, width: 1, color: Colors.white12),
               _buildStatMetric(
-                Icons.groups,
+                Icons.school_rounded,
                 '${showcase.totalStudents}',
-                'Enrolled Students',
+                'تلاميذ',
               ),
+              Container(height: 36, width: 1, color: Colors.white12),
+              _buildStatMetric(Icons.favorite_rounded, '${_followers ?? showcase.followers}', 'متابعون'),
             ],
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 18),
+          if (!widget.isOwner && widget.viewer?.isStudent == true) ...[
+            TeacherFollowButton(
+              teacherId: showcase.teacherId,
+              following: _following ?? showcase.isFollowing,
+              api: _pageApi,
+              onChanged: (following, followers) => setState(() {
+                _following = following;
+                _followers = followers;
+              }),
+            ),
+            const SizedBox(height: 12),
+          ],
 
           // Deep Link Ribbon
           Container(
@@ -835,6 +905,7 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
                 Expanded(
                   child: Text(
                     showcase.deepLinkUrl,
+                    textDirection: TextDirection.ltr,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       fontFamily: 'monospace',
@@ -846,7 +917,7 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
                 ),
                 IconButton(
                   icon: const Icon(Icons.copy, size: 18, color: Colors.white),
-                  tooltip: 'Copy Deep Link',
+                  tooltip: 'نسخ رابط الصفحة',
                   onPressed: () => _copyDeepLink(showcase.deepLinkUrl),
                 ),
               ],
@@ -858,7 +929,8 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
   }
 
   Widget _buildStatMetric(IconData icon, String value, String label) {
-    return Column(
+    return Expanded(
+      child: Column(
       children: [
         Icon(icon, size: 22, color: _brightCyan),
         const SizedBox(height: 4),
@@ -866,11 +938,15 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
           value,
           style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.white),
         ),
-        Text(
-          label,
-          style: const TextStyle(fontSize: 12, color: Colors.white60, fontWeight: FontWeight.w500),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            label,
+            style: const TextStyle(fontSize: 12, color: Colors.white60, fontWeight: FontWeight.w500),
+          ),
         ),
       ],
+      ),
     );
   }
 
@@ -911,7 +987,7 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
                     children: [
                       const Flexible(
                         child: Text(
-                          'Hall of Fame: Top Student Degrees & Honors',
+                          'نتائج وشهادات تلاميذ الأستاذ',
                           style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: Colors.white),
                         ),
                       ),
@@ -924,7 +1000,7 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
                           border: Border.all(color: Colors.amber.withValues(alpha: 0.50)),
                         ),
                         child: Text(
-                          '${achievements.length} Verified',
+                          '${achievements.length}',
                           style: const TextStyle(
                             color: Colors.amber,
                             fontSize: 11,
@@ -936,7 +1012,7 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    'Best degrees, BAC distinctions & competitive exam honors achieved by students of ${showcase.name}',
+                    'أفضل نتائج تلاميذ ${showcase.name}',
                     style: TextStyle(color: Colors.white.withValues(alpha: 0.65), fontSize: 12),
                   ),
                 ],
@@ -958,12 +1034,12 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text(
-                        'No Student Degrees Added Yet',
+                        'لم تضف نتائج تلاميذك بعد',
                         style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15),
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Add previous students\' BAC & BEM certificates, degree photos, and honors from your Teacher Studio to build trust with new students.',
+                        'أضف شهادات تلاميذك السابقين ونتائجهم من لوحة الأستاذ ليثق بك التلاميذ الجدد.',
                         style: TextStyle(color: Colors.white.withValues(alpha: 0.70), fontSize: 12.5),
                       ),
                     ],
@@ -1129,7 +1205,7 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
                           const SizedBox(width: 4),
                           Expanded(
                             child: Text(
-                              ach.studentName.isNotEmpty ? ach.studentName : 'Student Honors',
+                              ach.studentName.isNotEmpty ? ach.studentName : 'تلميذ متفوق',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
@@ -1191,7 +1267,7 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
                           Icon(Icons.image_outlined, size: 13, color: _brightCyan),
                           SizedBox(width: 4),
                           Text(
-                            'Click to view degree photo',
+                            'اضغط لعرض الشهادة',
                             style: TextStyle(color: _brightCyan, fontSize: 11, fontWeight: FontWeight.w600),
                           ),
                           Spacer(),
@@ -1291,7 +1367,7 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
                               children: [
                                 Icon(Icons.broken_image_rounded, size: 48, color: Colors.white38),
                                 SizedBox(height: 8),
-                                Text('Photo could not be loaded.', style: TextStyle(color: Colors.white60)),
+                                Text('تعذّر تحميل الصورة.', style: TextStyle(color: Colors.white60)),
                               ],
                             ),
                           ),
@@ -1424,7 +1500,7 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
                         borderRadius: BorderRadius.circular(4),
                       ),
                       child: const Text(
-                        'LIVE NOW',
+                        'مباشر الآن',
                         style: TextStyle(
                           color: Colors.white,
                           fontSize: 10,
@@ -1434,14 +1510,14 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
                     ),
                     const SizedBox(width: 8),
                     const Text(
-                      'Interactive WebRTC Classroom',
+                      'حصة مباشرة',
                       style: TextStyle(color: Colors.white70, fontSize: 12),
                     ),
                   ],
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  showcase.activeSessionTitle ?? 'Live Masterclass Streaming',
+                  showcase.activeSessionTitle ?? 'حصة مباشرة',
                   style: const TextStyle(
                     color: Colors.white,
                     fontSize: 17,
@@ -1459,7 +1535,7 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
             ),
             icon: const Icon(Icons.videocam, size: 18),
-            label: const Text('Join Live Stage', style: TextStyle(fontWeight: FontWeight.bold)),
+            label: const Text('ادخل الآن', style: TextStyle(fontWeight: FontWeight.bold)),
             onPressed: () => _enterLiveSession(showcase.activeSessionId!),
           ),
         ],
@@ -1517,7 +1593,7 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
                   return Padding(
                     padding: const EdgeInsets.only(right: 8.0),
                     child: ChoiceChip(
-                      label: Text(cat == 'all' ? 'All Categories' : cat),
+                      label: Text(cat == 'all' ? 'الكل' : cat),
                       selected: isSelected,
                       selectedColor: _electricPurple,
                       backgroundColor: Colors.white.withValues(alpha: 0.08),
@@ -1652,7 +1728,7 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
                         ],
                       ),
                       child: Text(
-                        course.isFree ? 'FREE' : '${course.price.toStringAsFixed(0)} DZD',
+                        course.isFree ? 'مجاني' : '${course.price.toStringAsFixed(0)} دج',
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.bold,
@@ -1685,17 +1761,19 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
                       spacing: 12,
                       runSpacing: 8,
                       children: [
-                        _pill(Icons.folder_outlined, '${course.modulesCount} Modules'),
-                        _pill(Icons.play_circle_outline, '${course.lessonsCount} Lessons'),
-                        _pill(Icons.people_outline, '${course.enrolledStudentsCount} Enrolled'),
+                        _pill(Icons.folder_outlined, '${course.modulesCount} محاور'),
+                        _pill(Icons.play_circle_outline, '${course.lessonsCount} دروس'),
+                        _pill(Icons.people_outline, '${course.enrolledStudentsCount} تلميذ'),
                       ],
                     ),
 
                     const Divider(height: 28, color: Colors.white12),
 
                     // Action Buttons
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      alignment: WrapAlignment.end,
                       children: [
                         OutlinedButton.icon(
                           style: OutlinedButton.styleFrom(
@@ -1705,10 +1783,9 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                           ),
                           icon: const Icon(Icons.list_alt, size: 16),
-                          label: const Text('Syllabus', style: TextStyle(fontWeight: FontWeight.w600)),
+                          label: const Text('المحتوى', style: TextStyle(fontWeight: FontWeight.w600)),
                           onPressed: () => _showCurriculumDetailsModal(course),
                         ),
-                        const SizedBox(width: 8),
                         OutlinedButton.icon(
                           style: OutlinedButton.styleFrom(
                             foregroundColor: Colors.white,
@@ -1717,10 +1794,9 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                           ),
                           icon: const Icon(Icons.arrow_forward, size: 16),
-                          label: const Text('Details', style: TextStyle(fontWeight: FontWeight.w600)),
+                          label: const Text('التفاصيل', style: TextStyle(fontWeight: FontWeight.w600)),
                           onPressed: () => _navigateToCourseDetails(course),
                         ),
-                        const SizedBox(width: 8),
                         widget.isOwner
                             ? ElevatedButton.icon(
                                 style: ElevatedButton.styleFrom(
@@ -1730,7 +1806,7 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
                                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                                 ),
                                 icon: const Icon(Icons.edit_note, size: 18),
-                                label: const Text('Edit in Studio', style: TextStyle(fontWeight: FontWeight.bold)),
+                                label: const Text('تعديل', style: TextStyle(fontWeight: FontWeight.bold)),
                                 onPressed: () {
                                   Navigator.of(context).push(
                                     MaterialPageRoute(
@@ -1751,7 +1827,7 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
                                 ),
                                 icon: const Icon(Icons.school, size: 18),
                                 label: Text(
-                                  course.isFree ? 'Enroll Free' : 'Enroll Now',
+                                  course.isFree ? 'سجّل مجاناً' : 'سجّل الآن',
                                   style: const TextStyle(fontWeight: FontWeight.bold),
                                 ),
                                 onPressed: () => _enrollInCourse(course),

@@ -4,9 +4,8 @@ import '../../../../core/network/api_client.dart';
 import '../../../auth/data/datasources/auth_local_datasource.dart';
 import '../../../auth/domain/entities/user.dart';
 import '../../../cohorts/data/free_cohort_api.dart';
-import '../../../cohorts/presentation/widgets/free/free_join_sheet.dart';
+import '../../../cohorts/presentation/widgets/join_cohort.dart';
 import '../../../search/presentation/open_search.dart';
-import '../../../student/presentation/widgets/modals/subscription_package_modal.dart';
 import '../../data/institution_remote_datasource.dart';
 import '../../domain/institution_entities.dart';
 import '../widgets/institution_ui.dart';
@@ -121,34 +120,13 @@ class _LanguagesAcademiesScreenState extends State<LanguagesAcademiesScreen> {
   }
 
   Future<void> _subscribe(TrackCohort item) async {
-    final c = item.cohort;
-    if (c.isFree) {
-      await FreeJoinSheet.show(
-        context,
-        api: _free,
-        cohortId: c.id,
-        cohortName: c.name,
-        ownerName: item.institutionName ?? c.teacherName ?? 'الأستاذ',
-        packages: FreeJoinSheet.packagesOf(c.offers),
-      );
-      await _loadRequests();
-      return;
-    }
-    await SubscriptionPackageModal.show(
+    await joinCohort(
       context,
-      cohortId: c.id,
-      cohortName: c.name,
-      teacherName: item.institutionName ?? c.teacherName ?? 'الأستاذ',
-      subject: c.subject,
-      offers: c.offers,
-      includedSessionsCount: c.includedSessionsCount,
-      extraSessionsCount: c.extraSessionsCount,
-      extraSessionsIsPaid: c.extraSessionsIsPaid,
-      extraSessionPriceDzd: c.extraSessionPriceDzd.toInt(),
-      studentToken: widget.student.token,
-      studentName: widget.student.name,
-      studentEmail: widget.student.email,
-      onReceiptSubmitted: _load,
+      cohort: item.cohort,
+      student: widget.student,
+      freeApi: _free,
+      ownerName: item.institutionName,
+      onChanged: item.cohort.isFree ? _loadRequests : _load,
     );
   }
 

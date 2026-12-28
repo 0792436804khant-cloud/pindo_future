@@ -280,7 +280,7 @@ class CourseController extends ChangeNotifier {
     } on Failure catch (e) {
       _errorMessage = e.message;
     } catch (e) {
-      _errorMessage = 'Failed to load teacher showcase: $e';
+      _errorMessage = 'تعذّر فتح صفحة الأستاذ. أعد المحاولة.';
     } finally {
       _isLoadingShowcase = false;
       notifyListeners();

@@ -1,5 +1,6 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:pindo_future_mobile/features/teachers/presentation/open_teacher_page.dart';
 import 'package:pindo_future_mobile/features/search/presentation/open_search.dart';
 import 'package:pindo_future_mobile/features/search/presentation/search_screen.dart';
 import 'package:pindo_future_mobile/features/monetization/web_handoff/web_handoff_service.dart';
@@ -14,10 +15,6 @@ import '../../../../auth/domain/entities/user.dart';
 import '../../../../auth/presentation/controllers/auth_controller.dart';
 import '../../widgets/user_account_settings_modal.dart';
 import '../../../../notifications/presentation/widgets/notification_bell.dart';
-import '../../../../courses/data/datasources/course_remote_datasource.dart';
-import '../../../../courses/data/repositories/course_repository_impl.dart';
-import '../../../../courses/presentation/controllers/course_controller.dart';
-import '../../../../courses/presentation/screens/teacher_showcase_screen.dart';
 import '../../../../courses/presentation/widgets/academic_explorer_widget.dart';
 import '../../../../parent/data/datasources/parent_remote_datasource.dart';
 import '../../../../parent/data/repositories/parent_repository_impl.dart';
@@ -94,23 +91,7 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
     final cleanId = teacherId.trim();
     if (cleanId.isEmpty) return;
 
-    final apiClient = ApiClient();
-    final authLocalDataSource = AuthLocalDataSourceImpl();
-    final remoteDataSource = CourseRemoteDataSourceImpl(apiClient: apiClient);
-    final courseRepository = CourseRepositoryImpl(
-      remoteDataSource: remoteDataSource,
-      authLocalDataSource: authLocalDataSource,
-    );
-    final courseController = CourseController(courseRepository: courseRepository);
-
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => TeacherShowcaseScreen(
-          teacherId: cleanId,
-          controller: courseController,
-        ),
-      ),
-    );
+    openTeacherPage(Navigator.of(context), teacherId: cleanId, viewer: widget.user);
   }
 
   @override
