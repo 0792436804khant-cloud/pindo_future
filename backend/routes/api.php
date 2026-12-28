@@ -320,6 +320,13 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/student/courses', [\App\Http\Controllers\Api\StudentEnrollmentController::class, 'index'])->name('api.v1.student.courses.index');
     Route::post('/courses/{courseId}/progress', [\App\Http\Controllers\Api\StudentEnrollmentController::class, 'updateProgress'])->name('api.v1.courses.progress');
 
+    // Teachers the student follows
+    Route::middleware('student')->group(function () {
+        Route::get('/student/followed-teachers', [\App\Http\Controllers\Api\Student\FollowedTeachersController::class, 'index'])->name('api.v1.student.followed_teachers.index');
+        Route::post('/student/followed-teachers/{teacherId}', [\App\Http\Controllers\Api\Student\FollowedTeachersController::class, 'store'])->middleware('throttle:30,1,follow')->name('api.v1.student.followed_teachers.store');
+        Route::delete('/student/followed-teachers/{teacherId}', [\App\Http\Controllers\Api\Student\FollowedTeachersController::class, 'destroy'])->middleware('throttle:30,1,follow')->name('api.v1.student.followed_teachers.destroy');
+    });
+
     // Phase 1: Student Study Cohorts
     Route::get('/student/cohorts', [CohortEnrollmentController::class, 'myCohorts'])->name('api.v1.student.cohorts.index');
     Route::post('/student/cohorts/{id}/join', [CohortEnrollmentController::class, 'join'])->middleware('throttle:20,1,cohort-join')->name('api.v1.student.cohorts.join');

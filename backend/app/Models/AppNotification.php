@@ -20,6 +20,7 @@ class AppNotification extends Model
     public const TYPE_RECORDING_READY = 'recording_ready';
     public const TYPE_GUARDIAN_ALERT = 'guardian_alert';
     public const TYPE_TEACHER_VERIFIED = 'teacher_verified';
+    public const TYPE_TEACHER_NEW_COHORT = 'teacher_new_cohort';
     public const TYPE_SESSION = 'session';
     public const TYPE_SESSION_CANCELLED = 'session_cancelled';
     public const TYPE_SESSION_RESCHEDULED = 'session_rescheduled';

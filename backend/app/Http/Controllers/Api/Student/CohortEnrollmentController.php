@@ -36,7 +36,7 @@ class CohortEnrollmentController extends Controller
             'institution_id' => ['nullable', 'integer', 'min:1'],
         ]);
 
-        $query = StudyCohort::openToStudents()
+        $query = StudyCohort::listed()
             ->with([
                 'teacher:id,name,teacher_id,is_verified,verification_status,wilaya,teaching_levels,teaching_years,teaching_subjects',
                 'teacher.teacherPlatform:id,user_id,headline,bio,settings',
@@ -52,9 +52,6 @@ class CohortEnrollmentController extends Controller
         if ($track !== null && $track !== 'all') {
             $query->where('track', $track);
         }
-        // An institution's cohorts are listed only while the institution is approved.
-        $query->where(fn ($q) => $q->whereNull('institution_id')
-            ->orWhereHas('institution', fn ($i) => $i->where('status', \App\Models\Institution::STATUS_APPROVED)));
 
         if ($request->filled('language')) {
             $query->where('language', $request->query('language'));
