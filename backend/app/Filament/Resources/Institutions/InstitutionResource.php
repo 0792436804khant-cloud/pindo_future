@@ -187,6 +187,7 @@ class InstitutionResource extends Resource
                     fn () => $review()->suspend($record, $data['reason'], static::staff()),
                     'تم تعليق المؤسسة.'
                 )),
+            UserActions::sendMessage(fn (Institution $record) => $record->owner),
             Action::make('reinstateInstitution')
                 ->label('رفع التعليق')
                 ->icon(Heroicon::OutlinedPlayCircle)

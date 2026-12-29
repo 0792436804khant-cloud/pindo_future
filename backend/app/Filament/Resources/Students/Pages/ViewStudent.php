@@ -16,7 +16,8 @@ class ViewStudent extends ViewRecord
         return [
             StudentResource::extendAction(),
             StudentResource::linkParentAction(),
-            ActionGroup::make(UserActions::all())->label('الحساب')->button(),
+            UserActions::sendMessage(),
+            ActionGroup::make(UserActions::all(withMessage: false))->label('الحساب')->button(),
         ];
     }
 }

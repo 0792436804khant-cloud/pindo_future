@@ -64,7 +64,7 @@ class SupportCasePresenter
                 'status' => $order->status,
                 'rejection_reason' => $order->rejection_reason,
             ] : null,
-            'can_withdraw' => ! $isReport && $case->isOpen(),
+            'can_withdraw' => ! $isReport && $case->isOpen() && $case->category !== SupportCase::FROM_ADMIN,
             'messages' => $case->messages->map(fn (CaseMessage $m) => self::message($m))->values()->all(),
         ];
     }
@@ -90,6 +90,8 @@ class SupportCasePresenter
     private static function status(SupportCase|ContentReport $case, bool $waitingForUser): string
     {
         return match (true) {
+            // News from the administration does not always need an answer.
+            $waitingForUser && $case instanceof SupportCase && $case->category === SupportCase::FROM_ADMIN => 'يمكنك الرد',
             $waitingForUser => 'الإدارة تنتظر ردك',
             $case->isOpen() => 'قيد المراجعة',
             $case instanceof ContentReport => 'انتهت المراجعة',

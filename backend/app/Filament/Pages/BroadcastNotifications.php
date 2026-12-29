@@ -4,6 +4,7 @@ namespace App\Filament\Pages;
 
 use App\Filament\Concerns\AdminFormat;
 use App\Filament\Concerns\AdminGate;
+use App\Filament\Concerns\UserActions;
 use App\Models\StudyCohort;
 use App\Services\Admin\AdminActionException;
 use App\Services\Admin\BroadcastService;
@@ -84,6 +85,7 @@ class BroadcastNotifications extends Page
     protected function getHeaderActions(): array
     {
         return [
+            UserActions::newMessage()->label('رسالة لأشخاص بالاسم')->color('gray'),
             Action::make('send')->label('إرسال')->icon(Heroicon::OutlinedPaperAirplane)
                 ->requiresConfirmation()
                 ->modalHeading('تأكيد الإرسال')

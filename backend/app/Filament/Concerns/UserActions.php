@@ -3,12 +3,19 @@
 namespace App\Filament\Concerns;
 
 use App\Models\User;
+use App\Services\Admin\AdminActionException;
 use App\Services\Admin\ImpersonationService;
+use App\Services\Admin\StaffScopeService;
 use App\Services\Admin\UserAdminService;
+use App\Services\Support\SupportCaseService;
 use Filament\Actions\Action;
+use Filament\Forms\Components\FileUpload;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Notifications\Notification;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 
 /** Account actions shared by the users, teachers and students sections. */
 final class UserActions
@@ -149,10 +156,102 @@ final class UserActions
             });
     }
 
-    /** @return list<Action> */
-    public static function all(string $suspendPermission = 'users.suspend'): array
+    /**
+     * Writes to one person. They get it in the app, with a notification, and can answer.
+     *
+     * @param  \Closure(Model): ?User|null  $to  whom the message goes to, when the row is not a user
+     */
+    public static function sendMessage(?\Closure $to = null): Action
+    {
+        $to ??= fn (Model $record) => $record;
+
+        return Action::make('sendMessage')
+            ->label('إرسال رسالة')
+            ->icon(Heroicon::OutlinedChatBubbleLeftRight)
+            ->color('primary')
+            ->visible(fn (Model $record) => self::me()->hasAdminPermission('notifications.send') && ($user = $to($record)) && ! $user->isSuspended())
+            ->modalHeading(fn (Model $record) => "رسالة إلى {$to($record)?->name}")
+            ->modalDescription('تصله في التطبيق مع إشعار، ويستطيع الرد عليك. تجد ردّه في «الشكاوى والدعم».')
+            ->modalSubmitActionLabel('إرسال')
+            ->schema(self::messageFields())
+            ->action(fn (Model $record, array $data) => RunsAdminActions::run(
+                fn () => app(SupportCaseService::class)->message($to($record), self::me(), $data['message'] ?? null, $data['image'] ?? null),
+                'أُرسلت الرسالة.'
+            ));
+    }
+
+    /** The same message to people chosen by name, e-mail, phone or number. */
+    public static function newMessage(): Action
+    {
+        return Action::make('newMessage')
+            ->label('رسالة جديدة')
+            ->icon(Heroicon::OutlinedPencilSquare)
+            ->visible(fn () => self::me()->hasAdminPermission('notifications.send'))
+            ->modalDescription('تصل كل شخص وحده في التطبيق مع إشعار، ويستطيع الرد عليك هنا.')
+            ->modalSubmitActionLabel('إرسال')
+            ->schema([
+                Select::make('people')->label('إلى')->required()->multiple()->maxItems(50)->searchable()
+                    ->placeholder('ابحث بالاسم أو البريد أو الهاتف')
+                    ->getSearchResultsUsing(fn (string $search) => self::findPeople($search))
+                    ->getOptionLabelsUsing(fn (array $values) => User::whereKey($values)->get()->mapWithKeys(fn (User $u) => [$u->id => self::personLabel($u)])->all()),
+                ...self::messageFields(),
+            ])
+            ->action(function (array $data) {
+                $missed = [];
+                $people = User::whereNotIn('role', ['admin', 'staff'])->whereKey($data['people'])->get();
+                foreach ($people as $user) {
+                    try {
+                        app(SupportCaseService::class)->message($user, self::me(), $data['message'] ?? null, $data['image'] ?? null);
+                    } catch (AdminActionException $e) {
+                        $missed[] = "{$user->name}: {$e->getMessage()}";
+                    }
+                }
+                $sent = $people->count() - count($missed);
+                $missed === []
+                    ? Notification::make()->title("أُرسلت الرسالة. عدد المستلمين: {$sent}")->success()->send()
+                    : Notification::make()->title("أُرسلت إلى {$sent}، ولم تصل إلى " . count($missed))->body(implode("\n", $missed))->warning()->persistent()->send();
+            });
+    }
+
+    /** @return list<Textarea|FileUpload> */
+    private static function messageFields(): array
     {
         return [
+            Textarea::make('message')->label('الرسالة')->rows(5)->maxLength(2000)->requiredWithout('image')
+                ->validationMessages(['required_without' => 'اكتب رسالة أو أرفق صورة.']),
+            FileUpload::make('image')->label('صورة (اختياري)')->image()->acceptedFileTypes(['image/jpeg', 'image/png', 'image/webp'])->maxSize(8192)->storeFiles(false),
+        ];
+    }
+
+    /** @return array<int, string> */
+    private static function findPeople(string $search): array
+    {
+        $like = '%' . mb_strtolower(trim($search)) . '%';
+
+        return User::whereNotIn('role', ['admin', 'staff'])->whereNull('suspended_at')
+            ->where(function (Builder $q) use ($like) {
+                foreach (['name', 'email', 'phone', 'student_id', 'teacher_id'] as $column) {
+                    $q->orWhereRaw("lower({$column}) like ?", [$like]);
+                }
+            })
+            ->orderBy('name')->limit(50)->get()
+            ->filter(fn (User $user) => app(StaffScopeService::class)->allowsUser(self::me(), $user))
+            ->mapWithKeys(fn (User $user) => [$user->id => self::personLabel($user)])->all();
+    }
+
+    private static function personLabel(User $user): string
+    {
+        return $user->name . ' · ' . (AdminFormat::ROLES[$user->role] ?? $user->role) . " · {$user->email}";
+    }
+
+    /**
+     * @param  bool  $withMessage  false where the page shows «إرسال رسالة» as its own button
+     * @return list<Action>
+     */
+    public static function all(string $suspendPermission = 'users.suspend', bool $withMessage = true): array
+    {
+        return [
+            ...($withMessage ? [self::sendMessage()] : []),
             self::suspend($suspendPermission),
             self::reactivate($suspendPermission),
             self::addNote(),

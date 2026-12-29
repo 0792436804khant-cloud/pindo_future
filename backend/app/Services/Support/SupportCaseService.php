@@ -84,7 +84,7 @@ class SupportCaseService
     {
         return DB::transaction(function () use ($user, $category, $message, $image) {
             User::whereKey($user->id)->lockForUpdate()->first();
-            if (SupportCase::open()->where('user_id', $user->id)->whereNull('order_id')->count() >= self::MAX_OPEN_QUESTIONS) {
+            if (SupportCase::open()->where('user_id', $user->id)->whereNull('order_id')->where('category', '!=', SupportCase::FROM_ADMIN)->count() >= self::MAX_OPEN_QUESTIONS) {
                 throw new AdminActionException('لديك عدة طلبات مفتوحة. تابعها في «رسائلي مع الإدارة» قبل فتح طلب جديد.');
             }
 
@@ -116,6 +116,30 @@ class SupportCaseService
             $this->conversation->tellUser($case, 'ردّت عليك الإدارة 💬', $sent->body ?? 'أرسلت لك الإدارة صورة.');
 
             return $sent;
+        });
+    }
+
+    /** The administration writes to a user first. They read it in the app and can answer there. */
+    public function message(User $to, User $actor, ?string $message, ?UploadedFile $image = null): SupportCase
+    {
+        if (! $actor->hasAdminPermission('notifications.send')) {
+            throw new AdminActionException('ليست لك صلاحية إرسال الرسائل.', 403);
+        }
+        app(TeacherReviewService::class)->guardScope($actor, $to);
+        if ($to->isSuspended()) {
+            throw new AdminActionException("حساب {$to->name} مجمّد، ولن تصله الرسالة.");
+        }
+
+        return DB::transaction(function () use ($to, $actor, $message, $image) {
+            User::whereKey($to->id)->lockForUpdate()->first();
+            $case = SupportCase::open()->where('user_id', $to->id)->where('category', SupportCase::FROM_ADMIN)->first()
+                ?? SupportCase::create(['user_id' => $to->id, 'category' => SupportCase::FROM_ADMIN]);
+            $sent = $this->conversation->add($case, $actor, true, $message, $image);
+            $case->update(['waiting_on' => SupportCase::WAITING_USER, 'waiting_since' => now()]);
+            $this->conversation->tellUser($case, 'رسالة من الإدارة 💬', $sent->body ?? 'أرسلت لك الإدارة صورة.');
+            $this->audit->log('user.messaged', $to, after: ['case_id' => $case->id, 'message' => Str::limit((string) $message, 300)], permission: 'notifications.send', actor: $actor);
+
+            return $case;
         });
     }
 

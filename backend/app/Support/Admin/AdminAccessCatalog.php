@@ -55,7 +55,7 @@ final class AdminAccessCatalog
         'finance.export' => ['finance', 'تصدير التقارير المالية'],
 
         'content.moderate' => ['moderation', 'معالجة البلاغات والإشراف'],
-        'notifications.send' => ['notifications', 'إرسال إشعارات جماعية'],
+        'notifications.send' => ['notifications', 'إرسال رسائل وإشعارات للمستخدمين'],
 
         'map.view' => ['analytics', 'خريطة الأساتذة وإحصائيات الولايات'],
         'reports.view' => ['analytics', 'التحليلات والتقارير'],
