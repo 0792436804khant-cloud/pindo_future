@@ -40,6 +40,7 @@ final class AdminFormat
         'teacher' => 'أستاذ',
         'student' => 'تلميذ',
         'parent' => 'ولي أمر',
+        'institution' => 'مدرسة أو أكاديمية',
     ];
 
     public const VERIFICATION = [

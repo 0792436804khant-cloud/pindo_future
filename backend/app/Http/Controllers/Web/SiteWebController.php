@@ -110,6 +110,14 @@ class SiteWebController extends Controller
     }
 
     /**
+     * How to download and install the Android app, with help for each way it can fail on a phone.
+     */
+    public function download(AndroidReleaseService $releases): View
+    {
+        return view('site.download', ['release' => $releases->current()]);
+    }
+
+    /**
      * Direct Signed Android APK Download Endpoint.
      */
     public function downloadAndroid(Request $request, AndroidReleaseService $releases): Response

@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\Route;
 Route::get('/', [SiteWebController::class, 'home'])->name('site.home');
 Route::get('/privacy', [SiteWebController::class, 'privacy'])->name('site.privacy');
 Route::get('/teacher/{teacherId}', [SiteWebController::class, 'teacherShowcase'])->name('site.teacher');
+Route::get('/download', [SiteWebController::class, 'download'])->name('site.download');
 Route::get('/download/android', [SiteWebController::class, 'downloadAndroid'])->name('site.download.android');
 
 // Search engines

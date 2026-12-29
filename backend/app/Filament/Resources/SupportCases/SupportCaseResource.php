@@ -113,7 +113,7 @@ class SupportCaseResource extends Resource
                     ->description(fn (SupportCase $r) => AdminFormat::ROLES[$r->user?->role] ?? null),
                 TextColumn::make('category')->label('المشكلة')->badge()->color(fn (SupportCase $r) => $r->order_id ? 'warning' : 'gray')
                     ->formatStateUsing(fn (SupportCase $r) => $r->reasonLabel()),
-                TextColumn::make('order.order_number')->label('الوصل')->placeholder('سؤال عام')->searchable()
+                TextColumn::make('order.order_number')->label('الوصل')->placeholder('بلا وصل')->searchable()
                     ->description(fn (SupportCase $r) => $r->order ? AdminFormat::dzd($r->order->amount) . '، ' . (ReceiptResource::STATUSES[$r->order->status] ?? $r->order->status) : null),
                 TextColumn::make('place')->label('الأستاذ والفوج')->placeholder('—')->wrap()
                     ->getStateUsing(fn (SupportCase $r) => $r->order ? ReceiptResource::teacherLabel($r->order->taughtBy()) : null)
@@ -125,10 +125,11 @@ class SupportCaseResource extends Resource
             ->filters([
                 SelectFilter::make('status')->label('الحالة')->default(SupportCase::STATUS_OPEN)
                     ->options([SupportCase::STATUS_OPEN => 'مفتوحة', SupportCase::STATUS_CLOSED => 'مغلقة']),
-                SelectFilter::make('kind')->label('النوع')->options(['receipt' => 'شكوى على وصل', 'question' => 'طلب دعم'])
+                SelectFilter::make('kind')->label('النوع')->options(['receipt' => 'شكوى على وصل', 'question' => 'طلب دعم', 'admin' => 'رسالة من الإدارة'])
                     ->query(fn (Builder $query, array $data) => match ($data['value'] ?? null) {
                         'receipt' => $query->whereNotNull('order_id'),
-                        'question' => $query->whereNull('order_id'),
+                        'question' => $query->whereNull('order_id')->where('category', '!=', SupportCase::FROM_ADMIN),
+                        'admin' => $query->where('category', SupportCase::FROM_ADMIN),
                         default => $query,
                     }),
             ])

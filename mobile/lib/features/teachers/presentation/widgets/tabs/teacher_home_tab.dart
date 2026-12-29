@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:pindo_future_mobile/core/utils/session_window_helper.dart';
 import 'package:pindo_future_mobile/features/teachers/data/models/teacher_dashboard_model.dart';
+import '../../controllers/teacher_verification_controller.dart';
 import '../modals/create_cohort_modal.dart';
 import '../modals/create_session_modal.dart';
 import '../modals/teacher_cohort_library_modal.dart';
+import '../verification/teacher_verification_card.dart';
 import 'package:pindo_future_mobile/features/chat/presentation/widgets/cohort_chat_room_modal.dart';
 
 class TeacherHomeTab extends StatelessWidget {
@@ -18,6 +20,7 @@ class TeacherHomeTab extends StatelessWidget {
   final void Function(TeacherScheduleItem item)? onStartScheduledSession;
   final List<String> allowedTeachingYears;
   final List<String> allowedTeachingSubjects;
+  final TeacherVerificationController? verification;
 
   const TeacherHomeTab({
     super.key,
@@ -32,6 +35,7 @@ class TeacherHomeTab extends StatelessWidget {
     this.onStartScheduledSession,
     this.allowedTeachingYears = const [],
     this.allowedTeachingSubjects = const [],
+    this.verification,
   });
 
   static const Color _brightCyan = Color(0xFF00E5FF);
@@ -76,6 +80,9 @@ class TeacherHomeTab extends StatelessWidget {
               children: [
                 // Teacher Header Profile & Greeting
                 _buildGreetingHeader(),
+
+                if (verification != null)
+                  TeacherVerificationReminder(controller: verification!, onOpen: () => onNavigateToTab(4)),
 
                 const SizedBox(height: 20),
 

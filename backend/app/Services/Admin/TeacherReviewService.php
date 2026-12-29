@@ -35,8 +35,8 @@ class TeacherReviewService
         AppNotification::create([
             'user_id' => $teacher->id,
             'type' => 'teacher_verified',
-            'title' => '🎉 تهانينا! تم توثيق حسابك كأستاذ رسمي معتمد',
-            'body' => 'قامت إدارة منصة بيندو فيوتشر بمراجعة شهاداتك واعتماد حسابك. شارة التوثيق الزرقاء مفعلة الآن ويمكنك إطلاق الأفواج والحصص المباشرة.',
+            'title' => '🎉 تهانينا! تم توثيق حسابك',
+            'body' => 'راجعت الإدارة معلوماتك. تظهر شارة التوثيق الآن بجانب اسمك عند التلاميذ.',
         ]);
 
         $this->audit->log('teacher.approved', $teacher, $before, $teacher->only(array_keys($before)), permission: 'teachers.approve', actor: $actor);
@@ -60,8 +60,8 @@ class TeacherReviewService
         AppNotification::create([
             'user_id' => $teacher->id,
             'type' => 'teacher_verification_rejected',
-            'title' => '⚠️ تنبيه من إدارة المنصة حول ملف التوثيق',
-            'body' => "طلب التوثيق يحتاج إلى تصحيح للأسباب التالية: {$reason}. يرجى تحديث الوثائق المطلوبة لإعادة التفعيل الفوري.",
+            'title' => 'ملف التوثيق يحتاج إلى تصحيح',
+            'body' => "{$reason} صحّحه من «حسابي» ← «توثيق حسابي». يبقى حسابك يعمل كالمعتاد.",
         ]);
 
         $this->audit->log('teacher.rejected', $teacher, $before, $teacher->only(array_keys($before)), $reason, 'teachers.approve', $actor);

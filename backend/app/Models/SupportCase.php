@@ -54,6 +54,9 @@ class SupportCase extends Model
         'other' => 'أخرى',
     ];
 
+    /** A conversation the administration started. One stays open per person, like a chat. */
+    public const FROM_ADMIN = 'admin_message';
+
     protected $fillable = [
         'user_id', 'order_id', 'category', 'status', 'waiting_on', 'waiting_since', 'decision', 'decision_note',
         'refund_amount', 'refund_reference', 'added_days', 'added_sessions', 'resolved_by', 'resolved_at',
@@ -109,6 +112,7 @@ class SupportCase extends Model
 
     public function reasonLabel(): string
     {
-        return self::RECEIPT_REASONS[$this->category] ?? self::SUPPORT_REASONS[$this->category] ?? $this->category;
+        return self::RECEIPT_REASONS[$this->category] ?? self::SUPPORT_REASONS[$this->category]
+            ?? ($this->category === self::FROM_ADMIN ? 'رسالة من الإدارة' : $this->category);
     }
 }

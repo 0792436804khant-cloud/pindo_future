@@ -16,9 +16,10 @@ class ViewTeacher extends ViewRecord
         return [
             TeacherResource::approveAction(),
             TeacherResource::rejectAction(),
+            UserActions::sendMessage(),
             TeacherResource::recordVisitAction(),
             TeacherResource::setCommuneAction(),
-            ActionGroup::make(UserActions::all('teachers.suspend'))->label('الحساب')->button(),
+            ActionGroup::make(UserActions::all('teachers.suspend', withMessage: false))->label('الحساب')->button(),
         ];
     }
 }

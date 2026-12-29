@@ -10,6 +10,8 @@ use App\Models\Order;
 use App\Models\SessionRecording;
 use App\Models\StudyCohort;
 use App\Models\User;
+use App\Models\Institution;
+use App\Models\TeacherVerification;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -52,6 +54,8 @@ class MediaCleanupService
             ['public' => $this->chatFiles(CohortChatMessage::where('sender_id', $user->id))],
             ['public' => Order::where('user_id', $user->id)->whereNotNull('receipt_image_path')->pluck('receipt_image_path')->all()],
             ['public' => CaseMessage::imagesOf($user)],
+            ['public' => TeacherVerification::where('teacher_id', $user->id)->get()->flatMap(fn (TeacherVerification $v) => [$v->id_document_path, $v->proof_path])->filter()->values()->all()],
+            ['public' => Institution::where('owner_id', $user->id)->whereNotNull('id_document_path')->pluck('id_document_path')->all()],
             $this->recordingFiles(SessionRecording::where('teacher_id', $user->id)),
         ];
         foreach (StudyCohort::where('teacher_id', $user->id)->get() as $cohort) {

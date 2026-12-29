@@ -63,6 +63,18 @@ android {
         }
     }
 
+    // The APK of the website: compressed libraries, and none for emulators (x86_64). It makes the
+    // download less than half as big, which matters on slow phones with little free space.
+    // The Google Play bundle is left alone: Play already sends each phone only its own part.
+    if (gradle.startParameter.taskNames.any { it.contains("assembleRelease") }) {
+        packaging {
+            jniLibs {
+                useLegacyPackaging = true
+                excludes += "lib/x86_64/**"
+            }
+        }
+    }
+
     buildTypes {
         release {
             signingConfig = if (hasReleaseKeystore) {

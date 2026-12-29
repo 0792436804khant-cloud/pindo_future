@@ -165,6 +165,12 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
         return $this->hasOne(TeacherPlatform::class, 'user_id');
     }
 
+    /** What this teacher sent to be verified. */
+    public function verificationFile(): \Illuminate\Database\Eloquent\Relations\HasOne
+    {
+        return $this->hasOne(TeacherVerification::class, 'teacher_id');
+    }
+
     /**
      * Courses created and taught by this user (teacher).
      */

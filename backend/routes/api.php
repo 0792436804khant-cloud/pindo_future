@@ -184,6 +184,12 @@ Route::middleware(['auth:sanctum', 'teacher'])->prefix('teacher')->group(functio
     // Teacher Accreditation & Verification Badge
     Route::get('/verification/status', [VerificationController::class, 'status'])->name('api.v1.teacher.verification.status');
     Route::post('/verification/request', [VerificationController::class, 'requestVerification'])->name('api.v1.teacher.verification.request');
+    Route::get('/verification/tasks', [\App\Http\Controllers\Api\Teacher\VerificationTasksController::class, 'show'])->name('api.v1.teacher.verification.tasks');
+    Route::patch('/verification/details', [\App\Http\Controllers\Api\Teacher\VerificationTasksController::class, 'update'])
+        ->middleware('throttle:30,60,verification')->name('api.v1.teacher.verification.details');
+    Route::post('/verification/documents/{slot}', [\App\Http\Controllers\Api\Teacher\VerificationTasksController::class, 'storeDocument'])
+        ->whereIn('slot', ['id', 'proof'])->middleware('throttle:20,60,verification-files')->name('api.v1.teacher.verification.documents.store');
+    Route::delete('/verification/documents/proof', [\App\Http\Controllers\Api\Teacher\VerificationTasksController::class, 'removeProof'])->name('api.v1.teacher.verification.documents.destroy');
 
     // Phase 5: Course & Curriculum Management
     Route::get('/courses', [TeacherCourseController::class, 'index'])->name('api.v1.teacher.courses.index');
@@ -261,6 +267,11 @@ Route::get('/media/institution-documents/{institutionId}', [\App\Http\Controller
     ->middleware('signed')
     ->whereNumber('institutionId')
     ->name('api.v1.media.institution_documents.view');
+Route::get('/media/teacher-documents/{teacherId}/{slot}', [\App\Http\Controllers\Api\TeacherDocumentController::class, 'show'])
+    ->middleware('signed')
+    ->whereNumber('teacherId')
+    ->whereIn('slot', ['id', 'proof'])
+    ->name('api.v1.media.teacher_documents.view');
 
 // Institution owner accounts (language schools and academies).
 Route::middleware(['auth:sanctum', 'institution'])->prefix('institution')->group(function () {

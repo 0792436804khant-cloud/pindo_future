@@ -60,7 +60,7 @@ class TeacherVerificationBadge extends StatelessWidget {
     );
 
     return Tooltip(
-      message: 'أستاذ معتمد وموثق من منصة بيندو فيوتشر ✅',
+      message: 'حساب موثّق: تأكدت الإدارة من هوية صاحبه',
       child: GestureDetector(
         onTap: () => _showVerificationInfo(context),
         child: badge,
@@ -98,7 +98,7 @@ class TeacherVerificationBadge extends StatelessWidget {
             ),
             const SizedBox(height: 16),
             const Text(
-              'أستاذ معتمد وموثق رسمياً',
+              'حساب موثّق',
               style: TextStyle(
                 color: Colors.white,
                 fontSize: 18,
@@ -107,7 +107,7 @@ class TeacherVerificationBadge extends StatelessWidget {
             ),
             const SizedBox(height: 10),
             Text(
-              'تم التحقق من الهوية الوطنية والمؤهلات الأكاديمية والشهادات التدريسية لهذا الأستاذ من قِبل إدارة منصة Pindo Future لضمان أعلى معايير الجودة والأمان لأبنائنا التلاميذ.',
+              'تأكدت إدارة Pindo Future من هوية هذا الأستاذ ورقم هاتفه.',
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: Colors.white.withValues(alpha: 0.8),
