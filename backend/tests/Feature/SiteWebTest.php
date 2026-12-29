@@ -69,6 +69,22 @@ class SiteWebTest extends TestCase
         }
     }
 
+    public function test_download_page_explains_the_installation_and_home_leads_to_it(): void
+    {
+        $this->get('/')->assertOk()->assertSee('href="/download"', false)->assertDontSee('href="/download/android"', false);
+
+        $this->mock(\App\Services\AndroidReleaseService::class)->shouldReceive('current')->andReturn(
+            ['available' => true, 'version_code' => 32, 'version_name' => '1.0.31', 'size_mb' => 48.5, 'download_url' => ''],
+            ['available' => false, 'version_code' => null, 'version_name' => null, 'size_mb' => null, 'download_url' => ''],
+        );
+        $this->get('/download')->assertOk()
+            ->assertSee('href="/download/android"', false)
+            ->assertSee('48.5 MB')
+            ->assertSee('السماح من هذا المصدر')
+            ->assertSee('package=com.android.chrome', false);
+        $this->get('/download')->assertOk()->assertDontSee('href="/download/android"', false)->assertSee('قيد التجهيز');
+    }
+
     public function test_privacy_policy_page_renders(): void
     {
         $this->get('/privacy')

@@ -28,6 +28,7 @@ class SitemapService
         $entries = [
             ['loc' => $origin . '/', 'lastmod' => null, 'changefreq' => 'weekly', 'priority' => '1.0'],
             ['loc' => $origin . '/app/', 'lastmod' => null, 'changefreq' => 'weekly', 'priority' => '0.8'],
+            ['loc' => $origin . '/download', 'lastmod' => null, 'changefreq' => 'monthly', 'priority' => '0.7'],
             ['loc' => $origin . '/privacy', 'lastmod' => null, 'changefreq' => 'yearly', 'priority' => '0.2'],
         ];
 
