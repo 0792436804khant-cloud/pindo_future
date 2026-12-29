@@ -1,6 +1,7 @@
 import 'dart:async';
 import '../../../../institutions/presentation/screens/teacher_institutions_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:pindo_future_mobile/features/teachers/presentation/controllers/teacher_verification_controller.dart';
 import 'package:pindo_future_mobile/features/teachers/presentation/open_teacher_page.dart';
 import 'package:pindo_future_mobile/core/network/api_client.dart';
 import 'package:pindo_future_mobile/core/utils/session_window_helper.dart';
@@ -26,6 +27,7 @@ import 'package:pindo_future_mobile/features/monetization/data/repositories/mone
 import 'package:pindo_future_mobile/features/monetization/presentation/controllers/monetization_controller.dart';
 import 'package:pindo_future_mobile/features/monetization/presentation/screens/teacher_earnings_screen.dart';
 import 'package:pindo_future_mobile/features/teachers/data/models/teacher_dashboard_model.dart';
+import 'package:pindo_future_mobile/features/teachers/data/teacher_verification_api.dart';
 import 'package:pindo_future_mobile/features/notifications/presentation/widgets/notification_bell.dart';
 import 'package:pindo_future_mobile/features/teachers/presentation/widgets/tabs/teacher_account_tab.dart';
 import 'package:pindo_future_mobile/features/teachers/presentation/widgets/tabs/teacher_finance_tab.dart';
@@ -59,6 +61,10 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
 
   static const Color _brightCyan = Color(0xFF00E5FF);
 
+  late final TeacherVerificationController _verification = TeacherVerificationController(
+    api: TeacherVerificationApi(tokenProvider: () async => _currentUser.token ?? await AuthLocalDataSourceImpl().getToken()),
+  );
+
   @override
   void initState() {
     super.initState();
@@ -75,6 +81,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
       ),
     );
     _fetchDashboardData();
+    _verification.load();
     _notificationSyncTimer = Timer.periodic(const Duration(seconds: 60), (_) {
       if (mounted) _fetchDashboardData();
     });
@@ -83,6 +90,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
   @override
   void dispose() {
     _notificationSyncTimer?.cancel();
+    _verification.dispose();
     super.dispose();
   }
 
@@ -268,6 +276,8 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
 
   void _onTabSelected(int index) {
     setState(() => _currentTabIndex = index);
+    // The administration may have answered meanwhile.
+    if (index == 4) _verification.load();
   }
 
   void _openProfileEditorModal() {
@@ -624,6 +634,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
             children: [
               // 0. الرئيسية (Home)
               TeacherHomeTab(
+                verification: _verification,
                 dashboard: _dashboard,
                 onStartLiveSession: () => _launchLiveSession(),
                 onNavigateToTab: _onTabSelected,
@@ -687,6 +698,8 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
 
               // 4. حسابي (My Account & External Platforms)
               TeacherAccountTab(
+                verification: _verification,
+                onOpenCohorts: () => _onTabSelected(1),
                 dashboard: _dashboard,
                 onEditProfile: _openProfileEditorModal,
                 onOpenAccountSettings: _openSettingsModal,

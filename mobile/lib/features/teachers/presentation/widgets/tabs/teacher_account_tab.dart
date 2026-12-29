@@ -13,6 +13,8 @@ import '../modals/add_cohort_schedule_modal.dart';
 import '../modals/edit_teacher_profile_modal.dart';
 import '../modals/live_camera_capture_modal.dart';
 import '../../../../profile_showcase/data/profile_showcase_api.dart';
+import '../../controllers/teacher_verification_controller.dart';
+import '../verification/teacher_verification_card.dart';
 
 class TeacherAccountTab extends StatefulWidget {
   final TeacherDashboardModel dashboard;
@@ -24,6 +26,10 @@ class TeacherAccountTab extends StatefulWidget {
   /// Saves the showcase on the server (injected in tests).
   final ProfileShowcaseApi? showcaseApi;
 
+  /// The verification steps; without it the card is not shown.
+  final TeacherVerificationController? verification;
+  final VoidCallback? onOpenCohorts;
+
   const TeacherAccountTab({
     super.key,
     required this.dashboard,
@@ -32,6 +38,8 @@ class TeacherAccountTab extends StatefulWidget {
     required this.onSignOut,
     required this.onPreviewShowcase,
     this.showcaseApi,
+    this.verification,
+    this.onOpenCohorts,
   });
 
   @override
@@ -83,6 +91,7 @@ class _TeacherAccountTabState extends State<TeacherAccountTab> {
         }
       });
       _toast(slot == 'avatar' ? 'حُفظت صورة الملف الشخصي.' : 'حُفظت صورة الغلاف.');
+      if (slot == 'avatar') widget.verification?.load();
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -249,6 +258,7 @@ class _TeacherAccountTabState extends State<TeacherAccountTab> {
         },
       }, token: await _api.tokenProvider());
       _toast('حُفظت معلومات ملفك.');
+      widget.verification?.load();
     } catch (e) {
       if (!mounted) return;
       setState(() => _currentProfile = previous);
@@ -939,6 +949,13 @@ class _TeacherAccountTabState extends State<TeacherAccountTab> {
           ),
 
           const SizedBox(height: 16),
+
+          if (widget.verification != null)
+            TeacherVerificationCard(
+              controller: widget.verification!,
+              onOpenProfile: _openEditProfileModal,
+              onOpenCohorts: widget.onOpenCohorts,
+            ),
 
           // 1. Facebook-style Teacher Showcase & Profile Card
           _buildTeacherShowcaseCard(context, profile),
