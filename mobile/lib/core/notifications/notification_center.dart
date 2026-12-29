@@ -25,10 +25,12 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
     this.fullSyncInterval = const Duration(minutes: 2),
     DateTime Function()? clock,
     bool? pollInBackground,
+    bool Function()? systemShowsAlerts,
   })  : _dataSource = dataSource,
         _notifier = notifier,
         _clock = clock ?? DateTime.now,
-        _pollInBackground = pollInBackground ?? kIsWeb;
+        _pollInBackground = pollInBackground ?? kIsWeb,
+        _systemShowsAlerts = systemShowsAlerts;
 
   static NotificationCenter? _instance;
 
@@ -42,9 +44,12 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
   final LocalNotifier? _notifier;
   final DateTime Function() _clock;
 
-  /// The web app has no push: a hidden browser tab must keep polling and showing browser
-  /// notifications, otherwise nothing would arrive until the student came back to the tab.
+  /// A browser without push must keep polling and showing notifications from a hidden tab,
+  /// otherwise nothing would arrive until the student came back to the tab.
   final bool _pollInBackground;
+
+  /// True while the browser itself shows every alert (web push): the app then only lists them.
+  final bool Function()? _systemShowsAlerts;
   final Duration pollInterval;
   final Duration fullSyncInterval;
 
@@ -202,6 +207,7 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
 
   void _ring(AppNotificationModel n) {
     if (!_ringedIds.add(n.id)) return;
+    if (_systemShowsAlerts?.call() ?? false) return;
     unawaited(_notifier?.show(
           id: trayIdFor(n),
           title: n.title,
