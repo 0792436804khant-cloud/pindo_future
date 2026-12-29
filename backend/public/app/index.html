@@ -49,11 +49,14 @@
   </style>
 </head>
 <body>
-  <!-- Cache buster to ensure instant hot refreshes during development -->
+  <!-- Removes old workers and caches so every visit starts the newest build. push-sw.js stays:
+       removing it would silence notifications while the app is closed. -->
   <script>
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.getRegistrations().then(function(registrations) {
         for (var r of registrations) {
+          var worker = r.active || r.waiting || r.installing;
+          if (worker && /\/push-sw\.js$/.test(worker.scriptURL)) continue;
           r.unregister();
         }
       });
