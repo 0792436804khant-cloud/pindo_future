@@ -7,12 +7,14 @@ use App\Filament\Concerns\GuardsWithPermissions;
 use App\Filament\Concerns\RunsAdminActions;
 use App\Filament\Concerns\UserActions;
 use App\Models\Commune;
+use App\Models\TeacherVerification;
 use App\Models\TeacherVisit;
 use App\Models\User;
 use App\Services\Admin\AuditLogger;
 use App\Services\Admin\StaffScopeService;
 use App\Services\Admin\TeacherPerformanceService;
 use App\Services\Admin\TeacherReviewService;
+use App\Services\Teachers\TeacherVerificationService;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
@@ -78,7 +80,7 @@ class TeacherResource extends Resource
     public static function getEloquentQuery(): Builder
     {
         return app(StaffScopeService::class)->users(
-            parent::getEloquentQuery()->where('role', 'teacher'),
+            parent::getEloquentQuery()->where('role', 'teacher')->with('verificationFile'),
             static::staff(),
             'teacher'
         );
@@ -98,6 +100,8 @@ class TeacherResource extends Resource
                 TextColumn::make('verification_status')->label('التوثيق')->badge()
                     ->formatStateUsing(fn ($state) => AdminFormat::VERIFICATION[$state] ?? ($state ?: 'غير موثّق'))
                     ->color(fn ($state) => match ($state) { 'verified' => 'success', 'pending' => 'warning', 'rejected' => 'danger', default => 'gray' }),
+                IconColumn::make('has_id')->label('البطاقة')->boolean()->tooltip('أرسل صورة بطاقة هويته')
+                    ->getStateUsing(fn (User $r) => filled($r->verificationFile?->id_document_path))->trueColor('success')->falseColor('gray'),
                 IconColumn::make('suspended')->label('معلّق')->boolean()->getStateUsing(fn (User $r) => $r->isSuspended())
                     ->trueColor('danger')->falseColor('gray'),
                 TextColumn::make('created_at')->label('التسجيل')->since()->sortable(),
@@ -134,12 +138,15 @@ class TeacherResource extends Resource
                     TextEntry::make('verification_status')->label('الحالة')->badge()
                         ->formatStateUsing(fn ($state) => AdminFormat::VERIFICATION[$state] ?? ($state ?: 'غير موثّق'))
                         ->color(fn ($state) => match ($state) { 'verified' => 'success', 'pending' => 'warning', 'rejected' => 'danger', default => 'gray' }),
-                    TextEntry::make('national_id_or_diploma')->label('رقم الهوية / الشهادة')->placeholder('—'),
-                    TextEntry::make('document')->label('الوثيقة')
-                        ->getStateUsing(fn (User $r) => $r->diploma_preview_url ? 'فتح الوثيقة' : null)
-                        ->url(fn (User $r) => $r->diploma_preview_url, shouldOpenInNewTab: true)
-                        ->placeholder('لا توجد وثيقة مرفوعة')
-                        ->color('primary'),
+                    TextEntry::make('verification_phone')->label('الهاتف (ضروري)')->placeholder('لم يكتبه')->copyable()->getStateUsing(fn (User $r) => $r->phone),
+                    self::documentEntry(TeacherVerificationService::SLOT_ID, 'بطاقة الهوية (ضرورية)', 'لم يرسلها',
+                        fn (User $r) => TeacherVerification::ID_TYPES[$r->verificationFile?->id_document_type] ?? null),
+                    TextEntry::make('kind')->label('يعرّف نفسه')->placeholder('لم يختر')->getStateUsing(fn (User $r) => $r->verificationFile?->kindLabel()),
+                    self::documentEntry(TeacherVerificationService::SLOT_PROOF, 'شهادة أو وثيقة (اختيارية)', 'لا توجد',
+                        fn (User $r) => TeacherVerification::PROOF_TYPES[$r->verificationFile?->proof_type] ?? null),
+                    TextEntry::make('verificationFile.submitted_at')->label('أرسل الملف')->since()->placeholder('—'),
+                    // Sent by older versions of the app.
+                    TextEntry::make('national_id_or_diploma')->label('رقم الهوية / الشهادة')->visible(fn (User $r) => filled($r->national_id_or_diploma)),
                     TextEntry::make('rejection_reason')->label('سبب الرفض')->placeholder('—'),
                     TextEntry::make('verified_at')->label('تاريخ التوثيق')->dateTime('Y-m-d')->placeholder('—'),
                 ]),
@@ -164,6 +171,17 @@ class TeacherResource extends Resource
                     ->placeholder('لا توجد زيارات مسجلة'),
             ]),
         ]);
+    }
+
+    /** The type of the document, as a link that works for half an hour. */
+    private static function documentEntry(string $slot, string $label, string $missing, callable $type): TextEntry
+    {
+        $url = fn (User $r) => app(TeacherVerificationService::class)->documentUrl($r, $slot);
+
+        return TextEntry::make("document_{$slot}")->label($label)->placeholder($missing)->color('primary')
+            ->icon(fn ($state) => $state ? Heroicon::OutlinedArrowTopRightOnSquare : null)
+            ->getStateUsing(fn (User $r) => $url($r) === null ? null : 'فتح: ' . ($type($r) ?? 'الوثيقة'))
+            ->url($url, shouldOpenInNewTab: true);
     }
 
     /** @return list<TextEntry> */
@@ -203,7 +221,13 @@ class TeacherResource extends Resource
             ->color('success')
             ->visible(fn (User $record) => $record->verification_status !== 'verified' && static::allows('teachers.approve'))
             ->requiresConfirmation()
-            ->modalDescription('سيحصل الأستاذ على شارة التوثيق ويستطيع فتح الأفواج والحصص.')
+            ->modalDescription(function (User $record) {
+                $missing = array_filter([blank($record->phone) ? 'رقم الهاتف' : null, blank($record->verificationFile?->id_document_path) ? 'صورة بطاقة الهوية' : null]);
+
+                return $missing === []
+                    ? 'تأكد أن البطاقة واضحة وأن الاسم يطابق الحساب. تظهر بعدها شارة التوثيق للتلاميذ.'
+                    : 'انتبه: لم يرسل ' . implode(' ولا ', $missing) . '. هل توثّقه رغم ذلك؟';
+            })
             ->action(fn (User $record) => RunsAdminActions::run(
                 fn () => app(TeacherReviewService::class)->approve($record, static::staff()),
                 'تم توثيق الأستاذ.'
@@ -219,9 +243,10 @@ class TeacherResource extends Resource
             ->visible(fn (User $record) => $record->verification_status !== 'rejected' && static::allows('teachers.approve'))
             ->schema([
                 Select::make('preset')->label('سبب جاهز')->options([
-                    'الوثيقة غير واضحة أو مقطوعة.' => 'الوثيقة غير واضحة',
-                    'الاسم في الوثيقة لا يطابق اسم الحساب.' => 'الاسم غير مطابق',
-                    'الشهادة لا تخص المادة أو المستوى المصرّح به.' => 'الشهادة لا تطابق المادة',
+                    'صورة البطاقة غير واضحة أو مقطوعة.' => 'الصورة غير واضحة',
+                    'الاسم في البطاقة لا يطابق اسم الحساب.' => 'الاسم غير مطابق',
+                    'رقم الهاتف خاطئ أو لا يرد.' => 'الهاتف خاطئ',
+                    'الصورة المرسلة ليست بطاقة هوية.' => 'ليست بطاقة هوية',
                     'الوثيقة منتهية الصلاحية.' => 'وثيقة منتهية',
                 ])->live()->afterStateUpdated(fn ($state, $set) => $set('reason', $state)),
                 UserActions::reasonField('السبب الذي سيصل للأستاذ'),

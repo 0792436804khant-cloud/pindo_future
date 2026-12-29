@@ -17,6 +17,8 @@ class ListTeachers extends ListRecords
             'pending' => Tab::make('بانتظار التوثيق')
                 ->modifyQueryUsing(fn (Builder $query) => $query->where('verification_status', 'pending'))
                 ->badge(fn () => TeacherResource::getEloquentQuery()->where('verification_status', 'pending')->count()),
+            'unverified' => Tab::make('لم يكملوا التوثيق')
+                ->modifyQueryUsing(fn (Builder $query) => $query->where(fn (Builder $q) => $q->where('verification_status', 'unverified')->orWhereNull('verification_status'))),
             'verified' => Tab::make('موثّقون')->modifyQueryUsing(fn (Builder $query) => $query->where('verification_status', 'verified')),
             'rejected' => Tab::make('مرفوضون')->modifyQueryUsing(fn (Builder $query) => $query->where('verification_status', 'rejected')),
             'all' => Tab::make('الكل'),

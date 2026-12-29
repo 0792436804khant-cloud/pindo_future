@@ -5,7 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Institution;
 use App\Services\Institutions\InstitutionService;
-use Illuminate\Support\Facades\Storage;
+use App\Support\PrivateDocument;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -17,27 +17,7 @@ class InstitutionDocumentController extends Controller
     public function show(int $institutionId): Response
     {
         $institution = Institution::findOrFail($institutionId);
-        $path = ltrim((string) $institution->id_document_path, '/');
 
-        if ($path === '' || str_contains($path, '..') || ! str_starts_with($path, InstitutionService::ID_DOCUMENT_DIR . '/')) {
-            abort(404);
-        }
-
-        $disk = Storage::disk('public');
-        if (! $disk->exists($path)) {
-            abort(404, 'الملف غير موجود.');
-        }
-
-        $mime = $disk->mimeType($path) ?: 'application/octet-stream';
-        if (! in_array($mime, ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'], true)) {
-            $mime = 'application/octet-stream';
-        }
-
-        return $disk->response($path, basename($path), [
-            'Content-Type' => $mime,
-            'Cache-Control' => 'private, no-store, max-age=0',
-            'X-Content-Type-Options' => 'nosniff',
-            'Content-Security-Policy' => "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'",
-        ], 'inline');
+        return PrivateDocument::show($institution->id_document_path, InstitutionService::ID_DOCUMENT_DIR);
     }
 }
