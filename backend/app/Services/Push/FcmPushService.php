@@ -88,13 +88,7 @@ class FcmPushService
         $channel = config("notifications.channels.{$channelKey}");
         $isLive = $channelKey === 'live';
 
-        $payload = ['type' => $type, 'channel' => $channel['id']];
-        foreach ($data as $key => $value) {
-            if ($value === null || is_array($value) || is_object($value)) {
-                continue;
-            }
-            $payload[(string) $key] = is_bool($value) ? ($value ? '1' : '0') : (string) $value;
-        }
+        $payload = PushPayload::data($type, $data);
 
         $androidNotification = [
             'channel_id' => $channel['id'],

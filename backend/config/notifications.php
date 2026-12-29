@@ -26,6 +26,17 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Web push (iPhone home-screen app and browsers)
+    |--------------------------------------------------------------------------
+    | Needs no account and no key to set: the server creates its own key once.
+    | The subject tells Apple/Google/Mozilla who is sending (an https address).
+    */
+    'web_push' => [
+        'subject' => env('WEB_PUSH_SUBJECT', 'https://pindofuture.com'),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Android notification channels
     |--------------------------------------------------------------------------
     | Must match the channels created by the mobile app

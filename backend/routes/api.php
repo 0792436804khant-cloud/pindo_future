@@ -465,6 +465,11 @@ Route::middleware(['auth:sanctum', 'throttle:30,1'])->prefix('devices')->group(f
     Route::post('/', [\App\Http\Controllers\Api\DeviceTokenController::class, 'store'])->name('api.v1.devices.store');
     Route::delete('/', [\App\Http\Controllers\Api\DeviceTokenController::class, 'destroy'])->name('api.v1.devices.destroy');
     Route::post('/unregister', [\App\Http\Controllers\Api\DeviceTokenController::class, 'destroy'])->name('api.v1.devices.unregister');
+
+    // iPhone home-screen app and browsers (standard web push)
+    Route::get('/web-key', [\App\Http\Controllers\Api\WebPushController::class, 'key'])->name('api.v1.devices.web_key');
+    Route::post('/web', [\App\Http\Controllers\Api\WebPushController::class, 'store'])->name('api.v1.devices.web.store');
+    Route::post('/web/unregister', [\App\Http\Controllers\Api\WebPushController::class, 'destroy'])->name('api.v1.devices.web.unregister');
 });
 
 Route::middleware('auth:sanctum')->post('/sessions/{sessionId}/notify-live', [\App\Http\Controllers\Api\NotificationController::class, 'broadcastSessionLive'])->name('api.v1.sessions.notify_live');

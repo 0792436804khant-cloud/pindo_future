@@ -131,7 +131,8 @@ class UserResource extends Resource
                     TextEntry::make('created_at')->label('تاريخ التسجيل')->dateTime('Y-m-d H:i'),
                     TextEntry::make('last_active_at')->label('آخر نشاط')->since()->placeholder('لم يُسجَّل بعد'),
                     TextEntry::make('devices')->label('الأجهزة المسجلة للإشعارات')
-                        ->getStateUsing(fn (User $r) => \App\Models\DeviceToken::where('user_id', $r->id)->count()),
+                        ->getStateUsing(fn (User $r) => \App\Models\DeviceToken::where('user_id', $r->id)->count()
+                            + \App\Models\WebPushSubscription::where('user_id', $r->id)->count()),
                 ]),
                 Section::make('الاشتراكات والمال')->columnSpan(1)->schema([
                     TextEntry::make('active_cohorts')->label('أفواج نشطة')
