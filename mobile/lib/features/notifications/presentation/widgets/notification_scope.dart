@@ -69,6 +69,7 @@ class _NotificationScopeState extends State<NotificationScope> {
     _center = NotificationCenter(
       dataSource: _dataSource,
       notifier: widget.enablePush ? LocalNotifier.instance : null,
+      systemShowsAlerts: () => PushService.instance.browserShowsAlerts,
     );
     _center.openHandler = _handleOpen;
     _incomingSub = _center.incoming.listen(_onIncoming);
@@ -115,6 +116,9 @@ class _NotificationScopeState extends State<NotificationScope> {
     final permission = _permission;
     if (permission == null || !permission.justEnabled || !mounted) return;
     permission.clearJustEnabled();
+    if (widget.enablePush) {
+      unawaited(PushService.instance.startInBrowser(dataSource: _dataSource, onMessage: _center.onPushReceived));
+    }
     if (NotificationPermissionDialog.isOpen) return; // the dialog says it itself
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(
       behavior: SnackBarBehavior.floating,

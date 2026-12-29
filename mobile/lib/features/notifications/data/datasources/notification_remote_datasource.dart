@@ -1,4 +1,5 @@
 import 'package:pindo_future_mobile/core/network/api_client.dart';
+import 'package:pindo_future_mobile/core/notifications/web_push/web_push_subscription.dart';
 import 'package:pindo_future_mobile/features/auth/data/datasources/auth_local_datasource.dart';
 import 'package:pindo_future_mobile/features/notifications/data/models/app_notification_model.dart';
 
@@ -20,6 +21,11 @@ abstract class NotificationRemoteDataSource {
   Future<void> clearRead();
   Future<bool> registerDevice(String fcmToken, String platform);
   Future<void> unregisterDevice(String fcmToken);
+
+  /// iPhone home-screen app and browsers: the server's key, then this browser's address.
+  Future<String?> webPushKey();
+  Future<void> registerBrowser(WebPushSubscription subscription);
+  Future<void> unregisterBrowser(String endpoint);
   Future<int> broadcastSessionLive(String sessionId);
 }
 
@@ -87,6 +93,26 @@ class NotificationRemoteDataSourceImpl implements NotificationRemoteDataSource {
   @override
   Future<void> unregisterDevice(String fcmToken) async {
     await apiClient.post('/devices/unregister', body: {'token': fcmToken}, token: await _token());
+  }
+
+  @override
+  Future<String?> webPushKey() async {
+    final response = await apiClient.get('/devices/web-key', token: await _token());
+    return response is Map ? response['public_key'] as String? : null;
+  }
+
+  @override
+  Future<void> registerBrowser(WebPushSubscription subscription) async {
+    await apiClient.post(
+      '/devices/web',
+      body: {'endpoint': subscription.endpoint, 'p256dh': subscription.p256dh, 'auth': subscription.auth},
+      token: await _token(),
+    );
+  }
+
+  @override
+  Future<void> unregisterBrowser(String endpoint) async {
+    await apiClient.post('/devices/web/unregister', body: {'endpoint': endpoint}, token: await _token());
   }
 
   @override

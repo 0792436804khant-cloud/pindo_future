@@ -83,14 +83,14 @@ class _NotificationPermissionDialogState extends State<NotificationPermissionDia
           Icons.notifications_active_rounded,
           const Color(0xFF34D399),
           'تم تفعيل الإشعارات ✓',
-          'سيصلك تنبيه لحظة بدء الحصة المباشرة، حتى وأنت في تبويب آخر.',
+          'سيصلك تنبيه لحظة بدء الحصة المباشرة، حتى والتطبيق مغلق.',
           const <String>[],
         ),
       NotificationPermissionStatus.askable => (
           Icons.notifications_none_rounded,
           _cyan,
           'فعّل الإشعارات',
-          'ليصلك تنبيه لحظة بدء الحصة المباشرة، وعند تغيير المواعيد وتأكيد الدفع، حتى وأنت في تبويب آخر. '
+          'ليصلك تنبيه لحظة بدء الحصة المباشرة، وعند تغيير المواعيد وتأكيد الدفع، حتى والتطبيق مغلق. '
               'اضغط الزر ثم اختر «سماح».',
           const <String>[],
         ),
@@ -112,7 +112,9 @@ class _NotificationPermissionDialogState extends State<NotificationPermissionDia
           Icons.notifications_off_outlined,
           Colors.white54,
           'الإشعارات غير مدعومة هنا',
-          'هذا المتصفح لا يدعم الإشعارات. استعمل Chrome أو Edge أو Firefox، أو تطبيق الأندرويد.',
+          c.isAppleMobile
+              ? 'حدّث الآيفون إلى iOS 16.4 أو أحدث من «الإعدادات» ثم «عام» ثم «تحديث البرامج»، لتصلك الإشعارات.'
+              : 'هذا المتصفح لا يدعم الإشعارات. استعمل Chrome أو Edge أو Firefox، أو تطبيق الأندرويد.',
           const <String>[],
         ),
     };

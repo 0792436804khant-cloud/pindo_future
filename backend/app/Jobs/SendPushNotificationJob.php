@@ -2,7 +2,9 @@
 
 namespace App\Jobs;
 
+use App\Models\WebPushSubscription;
 use App\Services\Push\FcmPushService;
+use App\Services\Push\WebPushService;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -34,19 +36,24 @@ class SendPushNotificationJob implements ShouldQueue
         $this->onQueue('high-priority');
     }
 
-    public function handle(FcmPushService $fcm): void
+    public function handle(FcmPushService $fcm, WebPushService $web): void
     {
+        // Android phones, then iPhones and browsers.
         $fcm->sendToUsers($this->userIds, $this->title, $this->body, $this->type, $this->data);
+        $web->sendToUsers($this->userIds, $this->title, $this->body, $this->type, $this->data);
     }
 
     /**
-     * Queue a push only when FCM is configured, so installs without Firebase pay nothing.
+     * Queue a push only when something can receive it, so installs without Firebase pay nothing.
      *
      * @param  array<int>  $userIds
      */
     public static function dispatchIfEnabled(array $userIds, string $title, string $body, string $type, array $data = []): void
     {
-        if (empty($userIds) || ! app(FcmPushService::class)->isConfigured()) {
+        if (empty($userIds)) {
+            return;
+        }
+        if (! app(FcmPushService::class)->isConfigured() && ! WebPushSubscription::whereIn('user_id', $userIds)->exists()) {
             return;
         }
 

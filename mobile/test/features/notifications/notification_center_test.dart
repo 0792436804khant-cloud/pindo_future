@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pindo_future_mobile/core/notifications/notification_center.dart';
+import 'package:pindo_future_mobile/core/notifications/web_push/web_push_subscription.dart';
 import 'package:pindo_future_mobile/features/notifications/data/datasources/notification_remote_datasource.dart';
 import 'package:pindo_future_mobile/features/notifications/data/models/app_notification_model.dart';
 import 'package:pindo_future_mobile/features/notifications/presentation/widgets/notification_bell.dart';
@@ -55,6 +56,16 @@ class FakeNotificationDataSource implements NotificationRemoteDataSource {
 
   @override
   Future<void> unregisterDevice(String fcmToken) async {}
+
+  @override
+  Future<String?> webPushKey() async => 'server-key';
+
+  @override
+  Future<void> registerBrowser(WebPushSubscription subscription) async =>
+      calls.add('browser:${subscription.endpoint}');
+
+  @override
+  Future<void> unregisterBrowser(String endpoint) async => calls.add('browser-off:$endpoint');
 
   @override
   Future<int> broadcastSessionLive(String sessionId) async => 0;
