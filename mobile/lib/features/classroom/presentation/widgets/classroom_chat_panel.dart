@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart' show Bidi;
 import 'package:pindo_future_mobile/features/support/presentation/support_widgets.dart';
 import '../../domain/entities/classroom_chat_message.dart';
 import '../controllers/classroom_controller.dart';
@@ -30,6 +31,26 @@ class _ClassroomChatPanelState extends State<ClassroomChatPanel> {
     _textController.dispose();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  /// Follows what is written: Arabic from the right, French and English from the left.
+  TextDirection get _inputDirection {
+    final text = _textController.text;
+    return text.trim().isEmpty || Bidi.startsWithRtl(text, false) || !Bidi.hasAnyLtr(text)
+        ? TextDirection.rtl
+        : TextDirection.ltr;
+  }
+
+  void _onInputChanged() {
+    if (_inputDirection != _shownDirection) setState(() => _shownDirection = _inputDirection);
+  }
+
+  TextDirection _shownDirection = TextDirection.rtl;
+
+  @override
+  void initState() {
+    super.initState();
+    _textController.addListener(_onInputChanged);
   }
 
   void _sendMessage() {
@@ -75,129 +96,142 @@ class _ClassroomChatPanelState extends State<ClassroomChatPanel> {
           left: BorderSide(color: Color(0xFF334155), width: 1),
         ),
       ),
-      child: Column(
-        children: [
-          // 1. Header
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-            decoration: const BoxDecoration(
-              color: Color(0xFF1E293B),
-              border: Border(bottom: BorderSide(color: Color(0xFF334155))),
-            ),
-            child: Row(
-              children: [
-                const Icon(Icons.forum_outlined, color: Color(0xFF38BDF8), size: 20),
-                const SizedBox(width: 8),
-                const Text(
-                  'محادثة الحصة',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 15,
-                  ),
-                ),
-                const Spacer(),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF334155),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(
-                    '${messages.length}',
-                    style: const TextStyle(color: Colors.white70, fontSize: 12),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                IconButton(
-                  icon: const Icon(Icons.close, color: Colors.white70, size: 20),
-                  onPressed: widget.onClose,
-                  tooltip: 'إغلاق المحادثة',
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(),
-                ),
-              ],
-            ),
-          ),
-
-          // 2. Message History
-          Expanded(
-            child: messages.isEmpty
-                ? Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.chat_bubble_outline, size: 40, color: Colors.grey.shade600),
-                        const SizedBox(height: 10),
-                        const Text(
-                          'لا توجد رسائل بعد',
-                          style: TextStyle(color: Colors.white54, fontSize: 13),
-                        ),
-                        const SizedBox(height: 4),
-                        const Text(
-                          'اكتب أول رسالة',
-                          style: TextStyle(color: Colors.white30, fontSize: 11),
-                        ),
-                      ],
-                    ),
-                  )
-                : ListView.builder(
-                    controller: _scrollController,
-                    padding: const EdgeInsets.all(12),
-                    itemCount: messages.length,
-                    itemBuilder: (context, index) {
-                      final msg = messages[index];
-                      return _buildMessageBubble(msg);
-                    },
-                  ),
-          ),
-
-          // 3. Message Input Field
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: const BoxDecoration(
-              color: Color(0xFF1E293B),
-              border: Border(top: BorderSide(color: Color(0xFF334155))),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _textController,
-                    onSubmitted: (_) => _sendMessage(),
-                    style: const TextStyle(color: Colors.white, fontSize: 13),
-                    decoration: InputDecoration(
-                      hintText: 'اكتب سؤالك أو تعليقك...',
-                      hintStyle: const TextStyle(color: Colors.white38, fontSize: 12),
-                      filled: true,
-                      fillColor: const Color(0xFF0F172A),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(20),
-                        borderSide: const BorderSide(color: Color(0xFF334155)),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(20),
-                        borderSide: const BorderSide(color: Color(0xFF334155)),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(20),
-                        borderSide: const BorderSide(color: Color(0xFF38BDF8)),
-                      ),
+      child: LayoutBuilder(
+        builder: (context, panel) => Column(
+          children: [
+            // 1. Header
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              decoration: const BoxDecoration(
+                color: Color(0xFF1E293B),
+                border: Border(bottom: BorderSide(color: Color(0xFF334155))),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.forum_outlined, color: Color(0xFF38BDF8), size: 20),
+                  const SizedBox(width: 8),
+                  const Text(
+                    'محادثة الحصة',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 15,
                     ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                IconButton(
-                  onPressed: _sendMessage,
-                  icon: const Icon(Icons.send_rounded),
-                  color: const Color(0xFF38BDF8),
-                  tooltip: 'إرسال',
-                ),
-              ],
+                  const Spacer(),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF334155),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      '${messages.length}',
+                      style: const TextStyle(color: Colors.white70, fontSize: 12),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton(
+                    icon: const Icon(Icons.close, color: Colors.white70, size: 20),
+                    onPressed: widget.onClose,
+                    tooltip: 'إغلاق المحادثة',
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(),
+                  ),
+                ],
+              ),
             ),
-          ),
-        ],
+
+            // 2. Message History
+            Expanded(
+              child: messages.isEmpty
+                  ? Center(
+                      child: SingleChildScrollView(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.chat_bubble_outline, size: 40, color: Colors.grey.shade600),
+                            const SizedBox(height: 10),
+                            const Text(
+                              'لا توجد رسائل بعد',
+                              style: TextStyle(color: Colors.white54, fontSize: 13),
+                            ),
+                            const SizedBox(height: 4),
+                            const Text(
+                              'اكتب أول رسالة',
+                              style: TextStyle(color: Colors.white30, fontSize: 11),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  : ListView.builder(
+                      controller: _scrollController,
+                      padding: const EdgeInsets.all(12),
+                      itemCount: messages.length,
+                      itemBuilder: (context, index) {
+                        final msg = messages[index];
+                        return _buildMessageBubble(msg);
+                      },
+                    ),
+            ),
+
+            // 3. Message Input Field
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: const BoxDecoration(
+                color: Color(0xFF1E293B),
+                border: Border(top: BorderSide(color: Color(0xFF334155))),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Expanded(
+                    child: TextField(
+                      key: const Key('class-chat-input'),
+                      controller: _textController,
+                      onSubmitted: (_) => _sendMessage(),
+                      // Grows with the text, so everything written stays in view. Enter still sends.
+                      minLines: 1,
+                      maxLines: panel.maxHeight < 320 ? 2 : 5,
+                      keyboardType: TextInputType.text,
+                      textInputAction: TextInputAction.send,
+                      textCapitalization: TextCapitalization.sentences,
+                      textDirection: _shownDirection,
+                      style: const TextStyle(color: Colors.white, fontSize: 13),
+                      decoration: InputDecoration(
+                        hintText: 'اكتب سؤالك أو تعليقك...',
+                        hintStyle: const TextStyle(color: Colors.white38, fontSize: 12),
+                        filled: true,
+                        fillColor: const Color(0xFF0F172A),
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(20),
+                          borderSide: const BorderSide(color: Color(0xFF334155)),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(20),
+                          borderSide: const BorderSide(color: Color(0xFF334155)),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(20),
+                          borderSide: const BorderSide(color: Color(0xFF38BDF8)),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton(
+                    onPressed: _sendMessage,
+                    icon: const Icon(Icons.send_rounded),
+                    color: const Color(0xFF38BDF8),
+                    tooltip: 'إرسال',
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
