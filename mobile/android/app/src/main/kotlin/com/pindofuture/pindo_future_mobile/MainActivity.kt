@@ -19,9 +19,11 @@ class MainActivity : FlutterActivity() {
     private val SCREEN_CAPTURE_CHANNEL = "pindo_future/screen_capture"
     private val APP_INFO_CHANNEL = "pindo_future/app_info"
     private val APP_LINKS_CHANNEL = "pindo_future/app_links"
+    private val CLASS_ALERT_CHANNEL = "pindo_future/class_alert"
     private var secureModeRequested = false
     private var appLinksChannel: MethodChannel? = null
     private var classRecorder: ClassRecorderChannel? = null
+    private var classAlert: ClassAlert? = null
 
     /** `pindofuture://` link that started the app, handed to Flutter once it asks for it. */
     private var initialLink: String? = null
@@ -31,6 +33,18 @@ class MainActivity : FlutterActivity() {
 
         // Saves the live class (camera, shared screen, whiteboard) as one video.
         classRecorder = ClassRecorderChannel(applicationContext, flutterEngine)
+
+        // A student raised a hand: ring and vibrate on the teacher's phone.
+        val alert = ClassAlert(applicationContext).also { classAlert = it }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CLASS_ALERT_CHANNEL).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "handRaised" -> {
+                    alert.ring()
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
 
         // Links back into the app, e.g. pindofuture://payment-submitted from the website.
         appLinksChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, APP_LINKS_CHANNEL).apply {
@@ -174,6 +188,8 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         classRecorder?.release()
         classRecorder = null
+        classAlert?.release()
+        classAlert = null
         ScreenCaptureService.stop(applicationContext)
         super.onDestroy()
     }

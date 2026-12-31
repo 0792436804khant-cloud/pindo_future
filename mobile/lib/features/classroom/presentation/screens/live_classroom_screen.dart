@@ -14,6 +14,10 @@ import '../../services/live_session_recorder.dart';
 import '../../services/livekit_room_service.dart';
 import '../../services/recording_director.dart';
 import '../../services/recording_scene.dart';
+import '../../services/hand_raise/hand_raise_bell.dart';
+import '../../services/hand_raise/hand_raise_ringer.dart';
+import '../../domain/entities/hand_raise_request.dart';
+import '../../domain/entities/speaking_mode_state.dart';
 import '../../domain/participant_roles.dart';
 import '../controllers/classroom_controller.dart';
 import '../widgets/capture_devices_dialog.dart';
@@ -22,6 +26,7 @@ import '../widgets/classroom_controls_bar.dart';
 import '../widgets/classroom_stage_switcher.dart';
 import '../widgets/enhanced_dynamic_watermark.dart';
 import '../widgets/interactive_whiteboard_canvas.dart';
+import '../widgets/raised_hand_banner.dart';
 import '../widgets/raised_hands_dialog.dart';
 import '../widgets/speaking_panel.dart';
 import '../widgets/student_speaking_widgets.dart';
@@ -38,11 +43,15 @@ class LiveClassroomScreen extends StatefulWidget {
   final String? roomTitle;
   final ClassroomController controller;
 
+  /// Injected in tests.
+  final HandRaiseRinger? handRinger;
+
   const LiveClassroomScreen({
     super.key,
     required this.sessionId,
     this.roomTitle,
     required this.controller,
+    this.handRinger,
   });
 
   @override
@@ -80,6 +89,15 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
   StreamSubscription<bool>? _speakingGrantSub;
   bool _grantBannerDismissed = false;
   bool _studentMicBusy = false;
+  // Raised hands (teacher side): the ring, and the banner above the class.
+  StreamSubscription<HandRaiseRequest>? _handRaiseSub;
+  late final HandRaiseRinger _handRinger = widget.handRinger ?? HandRaiseRinger();
+  final HandRaiseBell _handBell = HandRaiseBell();
+  bool _handRingerReady = false;
+  bool _handBannerVisible = false;
+  bool _handBusy = false;
+  Timer? _handBannerTimer;
+  static const Duration _handBannerDuration = Duration(seconds: 25);
   // Speaking mode (teacher side): what this device last told the room about its own recording.
   bool _announcedRecording = false;
   AppLifecycleListener? _lifecycle;
@@ -95,6 +113,7 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
     widget.controller.addListener(_onClassroomStateChanged);
     widget.controller.roomService.isRecordingProbe = _isRecordingNow;
     _speakingGrantSub = widget.controller.speakingGrantChanges.listen(_onSpeakingGrantChanged);
+    _handRaiseSub = widget.controller.handRaises.listen(_onHandRaised);
     _deviceNoticeSub = widget.controller.roomService.captureDevices.notices.listen(_onDeviceNotice);
     if (!kIsWeb) {
       // A phone in the pocket keeps the voice and stops paying for video nobody sees.
@@ -178,6 +197,11 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
       setState(() => _shieldBuiltForPublisher = controller.canPublish);
     }
     if (!controller.canPublish || !controller.isConnected) return;
+
+    if (!_handRingerReady) {
+      _handRingerReady = true;
+      _handRinger.prepare();
+    }
 
     if (_recorder.isRecording) {
       _recordingDirector.sync();
@@ -318,6 +342,9 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
     if (room.isRecordingProbe == _isRecordingNow) room.isRecordingProbe = null;
     unawaited(_speakingGrantSub?.cancel());
     unawaited(_deviceNoticeSub?.cancel());
+    unawaited(_handRaiseSub?.cancel());
+    _handBannerTimer?.cancel();
+    _handRinger.dispose();
     _autoRecordRetryTimer?.cancel();
     _recTicker?.cancel();
     _chromeHideTimer?.cancel();
@@ -364,6 +391,71 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
         backgroundColor: granted ? const Color(0xFF10B981) : const Color(0xFF334155),
         duration: const Duration(seconds: 3),
       ));
+  }
+
+  /// A student asks to speak: the teacher hears it even while writing, sharing or reading the chat.
+  void _onHandRaised(HandRaiseRequest hand) {
+    if (!mounted || !widget.controller.canPublish) return;
+    if (_handBell.shouldRing(hand.participantIdentity)) unawaited(_handRinger.ring());
+    _handBannerTimer?.cancel();
+    _handBannerTimer = Timer(_handBannerDuration, _hideHandBanner);
+    setState(() => _handBannerVisible = true);
+  }
+
+  void _hideHandBanner() {
+    _handBannerTimer?.cancel();
+    if (mounted) setState(() => _handBannerVisible = false);
+  }
+
+  void _openRaisedHands() {
+    final controller = widget.controller;
+    showDialog(
+      context: context,
+      builder: (_) => RaisedHandsDialog(
+        listenable: controller,
+        raisedHands: () => controller.raisedHands,
+        onLowerHand: controller.lowerHand,
+        speaking: controller.speaking,
+      ),
+    );
+  }
+
+  Future<void> _openMicForHand(HandRaiseRequest hand) async {
+    final speaking = widget.controller.speaking;
+    if (speaking == null || _handBusy) return;
+    setState(() => _handBusy = true);
+    final messenger = ScaffoldMessenger.of(context);
+    final error = await speaking.toggle(hand.participantIdentity);
+    if (!mounted) return;
+    setState(() => _handBusy = false);
+    if (error == null) {
+      unawaited(widget.controller.lowerHand(hand.participantIdentity));
+      return;
+    }
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(error), backgroundColor: const Color(0xFFEF4444)));
+  }
+
+  Widget _buildHandBanner(ClassroomController controller) {
+    final hands = controller.raisedHands;
+    final speaking = controller.speaking;
+    final canOpen = speaking != null &&
+        speaking.isAvailable &&
+        speaking.isEnabled &&
+        !speaking.isFull &&
+        studentIdFromIdentity(hands.last.participantIdentity) != null &&
+        !speaking.isGranted(hands.last.participantIdentity);
+    return RaisedHandBanner(
+      hands: hands,
+      busy: _handBusy,
+      onOpenMic: canOpen ? () => _openMicForHand(hands.last) : null,
+      onShowAll: () {
+        _hideHandBanner();
+        _openRaisedHands();
+      },
+      onDismiss: _hideHandBanner,
+    );
   }
 
   Future<void> _setStudentMicrophone(bool enabled) async {
@@ -1222,15 +1314,8 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
                           },
                           onOpenRaisedHandsQueue: controller.canPublish
                               ? () {
-                                  showDialog(
-                                    context: context,
-                                    builder: (_) => RaisedHandsDialog(
-                                      listenable: controller,
-                                      raisedHands: () => controller.raisedHands,
-                                      onLowerHand: controller.lowerHand,
-                                      speaking: controller.speaking,
-                                    ),
-                                  );
+                                  _hideHandBanner();
+                                  _openRaisedHands();
                                 }
                               : null,
                           onOpenSpeakingPanel: controller.speaking?.isAvailable == true
@@ -1266,6 +1351,18 @@ class _LiveClassroomScreenState extends State<LiveClassroomScreen> {
                         currentUserRole: controller.canPublish ? 'teacher' : 'student',
                         onClose: () => setState(() => _isChatOpen = false),
                       ),
+                    ),
+
+                  // 5. A student asks to speak: above everything, the chat included
+                  if (controller.isConnectedOrReconnecting &&
+                      controller.canPublish &&
+                      _handBannerVisible &&
+                      controller.raisedHands.isNotEmpty)
+                    Positioned(
+                      top: _isFullScreen ? 14 : (isWideHeader ? 64 : 108),
+                      left: 12,
+                      right: 12,
+                      child: Center(child: _buildHandBanner(controller)),
                     ),
                 ],
               ),
