@@ -241,6 +241,7 @@ class LiveKitRoomService extends ChangeNotifier {
   // Speaking mode (students): the teacher opened this student's microphone on the server.
   bool _speakingGranted = false;
   final StreamController<bool> _speakingGrantChanges = StreamController<bool>.broadcast();
+  final StreamController<HandRaiseRequest> _handRaises = StreamController<HandRaiseRequest>.broadcast();
 
   // The teacher's device is recording the class (announced to everyone over the data channel).
   bool _deviceRecordingAnnounced = false;
@@ -350,6 +351,9 @@ class LiveKitRoomService extends ChangeNotifier {
 
   List<ClassroomChatMessage> get messages => List.unmodifiable(_messages);
   List<HandRaiseRequest> get raisedHands => List.unmodifiable(_raisedHands);
+
+  /// Each hand as it goes up (drives the teacher's ring).
+  Stream<HandRaiseRequest> get handRaises => _handRaises.stream;
   bool get isHandRaised => _isHandRaised;
   int get raisedHandsCount => _raisedHands.length;
 
@@ -975,10 +979,13 @@ class LiveKitRoomService extends ChangeNotifier {
             notifyListeners();
           } else if (type == 'hand_raise' || type == 'raise_hand') {
             final identity = data['participant_identity'] as String? ?? '';
-            if (!_raisedHands.any((h) => h.participantIdentity == identity)) {
-              _raisedHands.add(HandRaiseRequest.fromJson(data));
-              notifyListeners();
-            }
+            // A student who left with a raised hand and came back may ask again.
+            final hand = HandRaiseRequest.fromJson(data);
+            _raisedHands
+              ..removeWhere((h) => h.participantIdentity == identity)
+              ..add(hand);
+            if (!_handRaises.isClosed) _handRaises.add(hand);
+            notifyListeners();
           } else if (type == 'lower_hand') {
             final identity = data['participant_identity'] as String? ?? '';
             _raisedHands.removeWhere((h) => h.participantIdentity == identity);
@@ -1871,6 +1878,7 @@ class LiveKitRoomService extends ChangeNotifier {
     _isDisposed = true;
     disconnect(notify: false);
     unawaited(_speakingGrantChanges.close());
+    unawaited(_handRaises.close());
     whiteboard.dispose();
     captureDevices.dispose();
     super.dispose();

@@ -276,6 +276,7 @@ class ClassroomController extends ChangeNotifier {
 
   List<ClassroomChatMessage> get messages => roomService.messages;
   List<HandRaiseRequest> get raisedHands => roomService.raisedHands;
+  Stream<HandRaiseRequest> get handRaises => roomService.handRaises;
   bool get isHandRaised => roomService.isHandRaised;
   int get raisedHandsCount => roomService.raisedHandsCount;
 
