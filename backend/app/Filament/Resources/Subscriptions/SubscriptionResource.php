@@ -126,7 +126,8 @@ class SubscriptionResource extends Resource
                     ->formatStateUsing(fn ($state) => AdminFormat::dzd($state))
                     ->color(fn ($state) => (float) $state > 0 ? 'success' : 'gray'),
                 TextColumn::make('sessions')->label('الحصص الباقية')
-                    ->getStateUsing(fn (CohortMember $r) => $r->live_access ? "{$r->remainingSessions()} من {$r->sessions_quota}" : null)->placeholder('—'),
+                    ->getStateUsing(fn (CohortMember $r) => $r->live_access ? "{$r->remainingSessions()} من {$r->sessions_quota}" : null)->placeholder('—')
+                    ->description(fn (CohortMember $r) => $r->sessions_absent > 0 ? "غاب عن {$r->sessions_absent}" : null),
                 TextColumn::make('ends_at')->label('الاشتراك')
                     ->getStateUsing(fn (CohortMember $r) => self::stateLabel($r)),
             ])

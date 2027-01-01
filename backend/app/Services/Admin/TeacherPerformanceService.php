@@ -26,6 +26,11 @@ class TeacherPerformanceService
         $planned = (clone $sessions)->where('scheduled_at', '>=', $since)->where('scheduled_at', '<=', now())->count();
         $cancelled = (clone $sessions)->where('status', ClassroomSession::STATUS_CANCELLED)->where('updated_at', '>=', $since)->count();
 
+        // Classes the teacher never started, or left almost at once. Students lose nothing for them.
+        $missed = (clone $sessions)->where('scheduled_at', '>=', $since)->where('scheduled_at', '<=', now())
+            ->whereIn('status', [ClassroomSession::STATUS_SCHEDULED, ClassroomSession::STATUS_ENDED])
+            ->get()->filter->wasMissedByTeacher()->count();
+
         // Attendance rate: distinct students present / active members of the cohort, per class.
         $rates = [];
         foreach ($held as $session) {
@@ -49,6 +54,7 @@ class TeacherPerformanceService
             'sessions_held' => $held->count(),
             'sessions_planned' => $planned,
             'sessions_cancelled' => $cancelled,
+            'sessions_missed' => $missed,
             'hours_taught' => round($minutes / 60, 1),
             'attendance_rate' => $rates === [] ? null : round(array_sum($rates) / count($rates)),
             'late_or_missed_alerts' => LiveAlert::whereIn('classroom_session_id', $sessionIds)->whereIn('type', [LiveAlert::NOT_STARTED, LiveAlert::TEACHER_DROPPED])->where('created_at', '>=', $since)->count(),

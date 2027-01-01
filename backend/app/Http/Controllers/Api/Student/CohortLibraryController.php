@@ -15,6 +15,7 @@ use App\Models\User;
 use App\Support\FileDelivery;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -199,9 +200,13 @@ class CohortLibraryController extends Controller
             ->whereIn('session_id', $sessions->pluck('session_id'))
             ->pluck('session_id')
             ->flip();
+        $missed = DB::table('session_quota_uses')->where('student_id', $student->id)->where('absent', true)
+            ->whereIn('classroom_session_id', $sessionIds)
+            ->pluck('classroom_session_id')
+            ->flip();
 
         $now = now();
-        $items = $sessions->map(function (ClassroomSession $session, int $idx) use ($recordingsBySession, $rollCall, $entered, $hasLibrary, $now) {
+        $items = $sessions->map(function (ClassroomSession $session, int $idx) use ($recordingsBySession, $rollCall, $entered, $missed, $hasLibrary, $now) {
             $rec = $recordingsBySession->get($session->id);
             $at = ($session->scheduled_at ?? $session->created_at)?->copy()->timezone(config('notifications.display_timezone', 'Africa/Algiers'));
             $isLive = $session->isEffectivelyLive($now);
@@ -213,7 +218,14 @@ class CohortLibraryController extends Controller
                 'L' => 'متأخر',
                 'A' => 'غائب',
                 'E' => 'مبرر',
-                default => $entered->has($session->session_id) ? 'حاضر' : ($isLive ? 'مباشر الآن 🔴' : ($isPast ? 'منتهية' : 'قادمة ⏳')),
+                default => match (true) {
+                    // The teacher did not teach it, so it is not taken from anyone's balance.
+                    $session->wasMissedByTeacher() => 'لم تُعقد',
+                    $entered->has($session->session_id) => 'حاضر',
+                    $missed->has($session->id) => 'غائب',
+                    $isLive => 'مباشر الآن 🔴',
+                    default => $isPast ? 'منتهية' : 'قادمة ⏳',
+                },
             };
 
             return [
