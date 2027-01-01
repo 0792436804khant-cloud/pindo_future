@@ -76,7 +76,7 @@ class CohortInvitationService
                 'body' => $free
                     ? "أضافك الأستاذ {$cohort->teacher?->name} إلى فوج «{$cohort->name}». تجده في «حصصي»."
                     : "يدعوك الأستاذ {$cohort->teacher?->name} إلى فوج «{$cohort->name}». افتح الفوج واختر باقتك وأرسل وصل الدفع لتدخل.",
-                'data' => ['cohort_id' => $cohort->id],
+                'data' => ['cohort_id' => $cohort->id, 'teacher_id' => $cohort->teacher?->teacher_id],
             ]);
 
             return $member;
