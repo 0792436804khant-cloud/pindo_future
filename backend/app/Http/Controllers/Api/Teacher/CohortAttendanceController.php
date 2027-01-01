@@ -14,6 +14,7 @@ use App\Services\NotificationService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class CohortAttendanceController extends Controller
 {
@@ -56,6 +57,7 @@ class CohortAttendanceController extends Controller
                     'sessions_quota' => $quota,
                     'unlimited_sessions' => $m->hasUnlimitedSessions(),
                     'sessions_attended' => $attended,
+                    'sessions_absent' => (int) $m->sessions_absent,
                     'first_session_number' => (int) ($m->first_session_number ?? 1),
                     'last_session_number' => (int) ($m->last_session_number ?? $quota),
                     'joined_at' => $m->joined_at?->toIso8601String(),
@@ -110,6 +112,14 @@ class CohortAttendanceController extends Controller
         $recordsMap = [];
 
         if (! empty($sessionIds)) {
+            // Who came and who did not, as the live class saw it; the teacher's own marks go over it.
+            $seen = DB::table('session_quota_uses')
+                ->join('cohort_attendance_sessions', 'cohort_attendance_sessions.classroom_session_id', '=', 'session_quota_uses.classroom_session_id')
+                ->whereIn('cohort_attendance_sessions.id', $sessionIds)
+                ->get(['session_quota_uses.student_id', 'session_quota_uses.absent', 'cohort_attendance_sessions.id as sheet_id']);
+            foreach ($seen as $use) {
+                $recordsMap["{$use->student_id}_{$use->sheet_id}"] = $use->absent ? 'A' : 'P';
+            }
             $records = CohortAttendanceRecord::whereIn('attendance_session_id', $sessionIds)->get();
             foreach ($records as $rec) {
                 $recordsMap["{$rec->student_id}_{$rec->attendance_session_id}"] = $rec->status;

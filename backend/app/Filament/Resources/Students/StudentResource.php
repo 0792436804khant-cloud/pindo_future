@@ -113,7 +113,7 @@ class StudentResource extends Resource
                         TextEntry::make('cohort.teacher.name')->label('الأستاذ')->placeholder('—'),
                         TextEntry::make('status')->label('الحالة')->badge(),
                         TextEntry::make('sessions_quota')->label('رصيد الحصص')->formatStateUsing(fn (CohortMember $record) => $record->hasUnlimitedSessions() ? 'دون حد' : $record->sessions_quota),
-                        TextEntry::make('sessions_attended')->label('حضر'),
+                        TextEntry::make('sessions_attended')->label('حصص محسوبة')->formatStateUsing(fn (CohortMember $record) => $record->usedLabel()),
                         TextEntry::make('ends_at')->label('ينتهي')->date('Y-m-d')->placeholder('—'),
                     ])
                     ->columns(6)

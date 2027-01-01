@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\DB;
  * phone that drops and comes back, webhooks that arrive twice or in the wrong order, and two
  * devices at the same time therefore never count more than the time the person was there.
  *
- * Subscription quotas (cohort_members.sessions_attended) are not touched here.
+ * Subscription quotas (cohort_members.sessions_attended) are not touched here; ClassSettlementService reads these rows.
  */
 class LiveAttendanceService
 {

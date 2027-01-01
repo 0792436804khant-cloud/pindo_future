@@ -256,21 +256,23 @@ void main() {
           onJoinLiveClassroom: (_) {},
           loadSessions: (_) async => fails
               ? throw Exception('offline')
-              : {'sessions': [row(4, 'قادمة ⏳', past: false), row(3, 'غائب'), row(2, 'متأخر'), row(1, 'حاضر', recording: 5)]},
+              : {'sessions': [row(5, 'قادمة ⏳', past: false), row(4, 'لم تُعقد'), row(3, 'غائب'), row(2, 'متأخر'), row(1, 'حاضر', recording: 5)]},
         ),
       ));
       await tester.pump();
       fails = false;
       await tester.tap(find.text('إعادة المحاولة'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('الحصة #'), findsNWidgets(4));
+      expect(find.textContaining('الحصة #'), findsNWidgets(5));
       Finder pill(String label, String value) => find.descendant(
           of: find.ancestor(of: find.text(label), matching: find.byType(Row)).first, matching: find.text(value));
       expect(pill('حضرت:', '2'), findsOneWidget);
       expect(pill('غبت:', '1'), findsOneWidget);
+      expect(pill('لم تُعقد:', '1'), findsOneWidget);
+      expect(find.textContaining('وإذا غاب الأستاذ فلا تُحسب عليك'), findsOneWidget);
       expect(find.textContaining('92%'), findsNothing);
       expect(find.textContaining('مشاهدة التسجيل'), findsOneWidget);
-      expect(find.textContaining('لا يوجد تسجيل'), findsNWidgets(2));
+      expect(find.textContaining('لا يوجد تسجيل'), findsNWidgets(3));
       expect(tester.takeException(), isNull);
     });
 

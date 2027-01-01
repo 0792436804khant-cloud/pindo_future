@@ -40,7 +40,7 @@ class StudentDashboardController extends Controller
                         'cohort:id,teacher_id,name,subject,academic_level,stream,included_sessions_count,extra_sessions_count,extra_sessions_is_paid,extra_session_price_dzd,monthly_price,sells_live,live_sessions_price,sells_library,library_price,sells_bundle,bundle_price,include_library,is_active,free_status,free_until',
                         'cohort.teacher:id,name',
                     ])
-                    ->get(['id', 'cohort_id', 'ends_at', 'live_access', 'library_access', 'library_access_since', 'library_ends_at', 'package_type', 'joined_at', 'created_at', 'sessions_quota', 'sessions_attended']);
+                    ->get(['id', 'cohort_id', 'ends_at', 'live_access', 'library_access', 'library_access_since', 'library_ends_at', 'package_type', 'joined_at', 'created_at', 'sessions_quota', 'sessions_attended', 'sessions_absent']);
                 $cohortIds = $activeMemberships->pluck('cohort_id')->toArray();
                 $activeCohortsCount = count($cohortIds);
                 $remainingCredits = CreditLedger::getStudentBalance($user->id);
@@ -184,7 +184,9 @@ class StudentDashboardController extends Controller
                             'subject' => $cohort->subject ?? 'مادة دراسية',
                             'teacher_name' => $cohort->teacher?->name ?? 'الأستاذ',
                             'sessions_quota' => $quota,
+                            // Classes used up, also those the student missed.
                             'sessions_attended' => $attended,
+                            'sessions_absent' => (int) $m->sessions_absent,
                             'remaining_sessions' => max(0, $quota - $attended),
                             'has_remaining_sessions' => ($quota - $attended) > 0 || $remainingCredits > 0,
                             // Entered by a request, nothing to renew. `sessions_quota` keeps older apps right.
@@ -275,14 +277,26 @@ class StudentDashboardController extends Controller
                         })->toArray()
                     : [];
 
-                // 5. Attendance Summary (Real Data matching classroom_attendances schema)
-                $attendanceCount = ClassroomAttendance::where('user_id', $user->id)->count();
-                $endedCohortSessionsCount = !empty($cohortIds)
-                    ? ClassroomSession::whereIn('cohort_id', $cohortIds)
-                        ->where('status', ClassroomSession::STATUS_ENDED)
-                        ->count()
-                    : 0;
-                $totalSessions = max($attendanceCount, $endedCohortSessionsCount);
+                // 5. Attendance summary: the classes really taught in the student's cohorts since they
+                // joined. A class the teacher missed is nobody's absence.
+                $taught = ! empty($cohortIds)
+                    ? ClassroomSession::where('status', ClassroomSession::STATUS_ENDED)
+                        ->where('session_category', ClassroomSession::CATEGORY_REGULAR)
+                        ->whereNotNull('started_at')
+                        ->where('session_id', 'not like', 'LIB_%') // a video put in the library, not a class
+                        ->where(fn ($q) => $q->whereNull('quota_outcome')
+                            ->orWhereNotIn('quota_outcome', [ClassroomSession::OUTCOME_NOT_HELD, ClassroomSession::OUTCOME_UNKNOWN]))
+                        ->where(function ($q) use ($activeMemberships) {
+                            foreach ($activeMemberships->where('live_access', true) as $m) {
+                                $q->orWhere(fn ($q) => $q->where('cohort_id', $m->cohort_id)->where('started_at', '>=', $m->joined_at ?? $m->created_at));
+                            }
+                            $q->orWhereRaw('1 = 0');
+                        })
+                        ->pluck('session_id')
+                    : collect();
+                $attendanceCount = $taught->isEmpty() ? 0
+                    : ClassroomAttendance::where('user_id', $user->id)->whereIn('session_id', $taught)->distinct()->count('session_id');
+                $totalSessions = $taught->count();
                 $attendanceRate = $totalSessions > 0
                     ? (int) min(100, round(($attendanceCount / $totalSessions) * 100))
                     : 100;

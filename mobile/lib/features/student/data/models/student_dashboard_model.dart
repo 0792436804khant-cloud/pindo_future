@@ -41,7 +41,10 @@ class StudentEnrolledCohortItem {
   final String subject;
   final String teacherName;
   final int sessionsQuota;
+
+  /// Classes used up, also those the student missed ([sessionsAbsent]).
   final int sessionsAttended;
+  final int sessionsAbsent;
   final int remainingSessions;
   final bool hasRemainingSessions;
   final bool liveAccess;
@@ -71,6 +74,7 @@ class StudentEnrolledCohortItem {
     required this.teacherName,
     required this.sessionsQuota,
     required this.sessionsAttended,
+    this.sessionsAbsent = 0,
     required this.remainingSessions,
     required this.hasRemainingSessions,
     required this.liveAccess,
@@ -145,6 +149,7 @@ class StudentEnrolledCohortItem {
       teacherName: json['teacher_name']?.toString() ?? 'الأستاذ',
       sessionsQuota: json['sessions_quota'] is num ? (json['sessions_quota'] as num).toInt() : 8,
       sessionsAttended: json['sessions_attended'] is num ? (json['sessions_attended'] as num).toInt() : 0,
+      sessionsAbsent: json['sessions_absent'] is num ? (json['sessions_absent'] as num).toInt() : 0,
       remainingSessions: json['remaining_sessions'] is num ? (json['remaining_sessions'] as num).toInt() : 0,
       hasRemainingSessions: json['has_remaining_sessions'] != false,
       liveAccess: json['live_access'] != false,

@@ -177,7 +177,7 @@ class CohortResource extends Resource
                         TextEntry::make('student.name')->label('التلميذ'),
                         TextEntry::make('status')->label('الحالة')->badge(),
                         TextEntry::make('sessions_quota')->label('الرصيد')->formatStateUsing(fn (CohortMember $record) => $record->hasUnlimitedSessions() ? 'دون حد' : $record->sessions_quota),
-                        TextEntry::make('sessions_attended')->label('حضر'),
+                        TextEntry::make('sessions_attended')->label('حصص محسوبة')->formatStateUsing(fn (CohortMember $record) => $record->usedLabel()),
                         TextEntry::make('ends_at')->label('ينتهي')->date('Y-m-d')->placeholder('—'),
                     ])
                     ->columns(5)

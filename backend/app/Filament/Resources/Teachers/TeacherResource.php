@@ -206,6 +206,7 @@ class TeacherResource extends Resource
             $entry('hours_taught', 'ساعات التدريس'),
             $entry('attendance_rate', 'متوسط الحضور', fn ($v) => $v === null ? '—' : "{$v}%"),
             $entry('sessions_cancelled', 'حصص ملغاة'),
+            $entry('sessions_missed', 'حصص غاب عنها الأستاذ'),
             $entry('late_or_missed_alerts', 'تأخر / انقطاع'),
             $entry('reports', 'بلاغات ضده'),
             $entry('earned_period', 'أرباح الفترة', fn ($v) => AdminFormat::dzd($v)),

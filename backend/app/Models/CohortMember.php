@@ -25,6 +25,7 @@ class CohortMember extends Model
         'library_ends_at',
         'sessions_quota',
         'sessions_attended',
+        'sessions_absent',
         'first_session_number',
         'last_session_number',
         'joined_at',
@@ -39,6 +40,8 @@ class CohortMember extends Model
         'library_ends_at' => 'datetime',
         'sessions_quota' => 'integer',
         'sessions_attended' => 'integer',
+        'sessions_absent' => 'integer',
+        'live_since' => 'datetime',
         'first_session_number' => 'integer',
         'last_session_number' => 'integer',
         'joined_at' => 'datetime',
@@ -56,13 +59,40 @@ class CohortMember extends Model
             if ($hasLibrary && ($member->library_access_since === null || $justGranted)) {
                 $member->library_access_since = now();
             }
+
+            // An absence counts only when the class was open to the student from its beginning.
+            if (self::opensLive($member->getAttributes()) && ! ($member->exists && self::opensLive($member->getOriginal()))) {
+                $member->live_since = now();
+            }
+            // A new count of used classes starts without the old absences.
+            if ((int) $member->sessions_absent > (int) $member->sessions_attended) {
+                $member->sessions_absent = (int) $member->sessions_attended;
+            }
         });
+    }
+
+    /** Whether these values let the student into the next regular class. */
+    private static function opensLive(array $values): bool
+    {
+        $quota = (int) ($values['sessions_quota'] ?? 8);
+        $endsAt = $values['ends_at'] ?? null;
+
+        return ($values['status'] ?? 'active') === 'active'
+            && (bool) ($values['live_access'] ?? true)
+            && ($endsAt === null || Carbon::parse($endsAt)->isFuture())
+            && ($quota <= 0 || (int) ($values['sessions_attended'] ?? 0) < $quota);
     }
 
     /** Quota 0: classes are not counted down (a free cohort, where there is nothing to renew). */
     public function hasUnlimitedSessions(): bool
     {
         return $this->live_access !== false && $this->sessions_quota === 0;
+    }
+
+    /** Classes used up, and how many of them the student missed: "5 (غاب 2)". */
+    public function usedLabel(): string
+    {
+        return $this->sessions_attended.($this->sessions_absent > 0 ? " (غاب {$this->sessions_absent})" : '');
     }
 
     /** The quota to show in the apps, which expect a number above what was attended. */
