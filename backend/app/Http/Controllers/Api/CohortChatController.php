@@ -97,7 +97,7 @@ class CohortChatController extends Controller
                 'academic_level' => $cohort->academic_level ?? 'ثانوي / متوسط',
                 'last_message_text' => $previewText,
                 'last_message_sender' => $latestMsg?->sender?->name,
-                'last_message_time' => $latestMsg?->created_at?->diffForHumans(),
+                'last_message_time' => $latestMsg?->created_at?->locale('ar')->diffForHumans(),
                 'last_message_at' => $latestMsg?->created_at?->toIso8601String(),
                 'unread_count' => $unreadCount,
                 'members_count' => $totalMembersCount,

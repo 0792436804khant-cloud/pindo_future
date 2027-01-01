@@ -202,7 +202,8 @@ class StudentDashboardController extends Controller
                         ->where('is_published', true)
                         ->with(['cohort:id,name,subject', 'teacher:id,name', 'session.cohort', 'session.teacher'])
                         ->latest()
-                        ->take(60)
+                        // The newest of every cohort: a busy cohort must not hide the others.
+                        ->groupLimit(20, 'cohort_id')
                         ->get()
                         // Library subscribers never see recordings from before their access began.
                         ->filter(function ($rec) use ($activeMemberships, $libraryCohortIds) {
@@ -213,7 +214,7 @@ class StudentDashboardController extends Controller
 
                             return $member === null || $member->canWatchRecording($rec);
                         })
-                        ->take(30)
+                        ->sortByDesc('created_at')
                         ->values()
                         ->map(function ($rec) use ($libraryCohortIds) {
                             $subjectName = $rec->cohort?->subject ?? $rec->session?->cohort?->subject ?? 'مادة دراسية';
@@ -227,7 +228,7 @@ class StudentDashboardController extends Controller
                                 'subject' => $subjectName,
                                 'teacher_name' => $teacherName,
                                 'duration_minutes' => $rec->duration_seconds ? (int) max(1, round($rec->duration_seconds / 60)) : 0,
-                                'created_at' => $rec->created_at ? $rec->created_at->diffForHumans() : 'مؤخراً',
+                                'created_at' => $rec->created_at ? $rec->created_at->locale('ar')->diffForHumans() : 'مؤخراً',
                                 'is_accessible' => in_array($rec->cohort_id, $libraryCohortIds, true),
                             ];
                         })->toArray()
