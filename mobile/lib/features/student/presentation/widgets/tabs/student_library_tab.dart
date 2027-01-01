@@ -64,11 +64,14 @@ class _StudentLibraryTabState extends State<StudentLibraryTab> {
       _selectedFilter = 'الكل';
     }
 
-    // Collect distinct enrolled cohorts that have sessions or recordings so student can open full PDF + Video library
-    final cohortMap = <int, String>{};
+    // Every cohort of the student, also one with summaries only or nothing recorded yet.
+    final cohortMap = <int, String>{
+      for (final c in widget.dashboardData.enrolledCohorts) c.cohortId: c.cohortName,
+    };
+    final locked = {for (final c in widget.dashboardData.enrolledCohorts) if (!c.libraryAccess) c.cohortId};
     for (final r in recordings) {
       if (r.cohortId != null) {
-        cohortMap[r.cohortId!] = r.cohortName;
+        cohortMap.putIfAbsent(r.cohortId!, () => r.cohortName);
       }
     }
     for (final s in widget.dashboardData.todaySchedule) {
@@ -170,7 +173,10 @@ class _StudentLibraryTabState extends State<StudentLibraryTab> {
               children: cohortMap.entries
                   .map(
                     (e) => ActionChip(
-                      avatar: const Icon(Icons.folder_special_rounded, color: Color(0xFF00E5FF), size: 16),
+                      key: Key('cohort_library_${e.key}'),
+                      avatar: locked.contains(e.key)
+                          ? const Icon(Icons.lock_rounded, color: Colors.amber, size: 16)
+                          : const Icon(Icons.folder_special_rounded, color: Color(0xFF00E5FF), size: 16),
                       label: Text(
                         e.value,
                         style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),

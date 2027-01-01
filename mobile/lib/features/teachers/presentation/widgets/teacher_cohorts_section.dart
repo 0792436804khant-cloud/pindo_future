@@ -3,8 +3,10 @@ import 'package:flutter/material.dart';
 import '../../../auth/domain/entities/user.dart';
 import '../../../cohorts/data/free_cohort_api.dart';
 import '../../../cohorts/domain/entities/cohort_offers.dart';
+import '../../../cohorts/domain/entities/study_cohort_entity.dart';
 import '../../../cohorts/presentation/widgets/cohort_preview_sheet.dart';
 import '../../../cohorts/presentation/widgets/join_cohort.dart';
+import '../../../cohorts/presentation/widgets/my_cohort_sheet.dart';
 import '../../data/teacher_page_api.dart';
 
 /// «أفواج الأستاذ»: every cohort open to students, each with its own way in.
@@ -234,7 +236,7 @@ class _TeacherCohortsSectionState extends State<TeacherCohortsSection> {
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
             ),
-            onPressed: () => showCohortPreview(context, c),
+            onPressed: () => _mine.contains(c.id) ? _openMine(c) : showCohortPreview(context, c),
             child: const Text('التفاصيل', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
           ),
           const SizedBox(width: 10),
@@ -243,6 +245,22 @@ class _TeacherCohortsSectionState extends State<TeacherCohortsSection> {
       ]),
     );
   }
+
+  /// What a member finds: their subscription, the next classes, the library and the chat.
+  void _openMine(StudyCohortEntity c) => showMyCohort(
+        context,
+        cohortId: c.id,
+        cohortName: c.name,
+        description: c.description,
+        apiClient: widget.api.client,
+        tokenProvider: widget.api.token,
+        // The subscription ended since the page was opened: the buttons offer to come back.
+        onNotMember: () {
+          if (!mounted) return;
+          _load();
+          showCohortPreview(context, c);
+        },
+      );
 
   /// The way into the cohort for the person who is looking.
   Widget _way(TeacherCohort item) {
@@ -258,7 +276,7 @@ class _TeacherCohortsSectionState extends State<TeacherCohortsSection> {
     final inside = _mine.contains(c.id);
     final waiting = c.isFree && _waiting.contains(c.id);
     final (label, icon) = inside
-        ? ('أنت في هذا الفوج', Icons.check_circle_rounded)
+        ? ('ادخل إلى فوجك', Icons.check_circle_rounded)
         : waiting
             ? ('طلبك ينتظر الرد', Icons.hourglass_top_rounded)
             : c.isFull
@@ -271,25 +289,27 @@ class _TeacherCohortsSectionState extends State<TeacherCohortsSection> {
       style: ElevatedButton.styleFrom(
         backgroundColor: _green,
         foregroundColor: Colors.white,
-        disabledBackgroundColor: inside ? _green.withValues(alpha: 0.25) : Colors.white12,
-        disabledForegroundColor: inside ? const Color(0xFF6EE7B7) : Colors.white54,
+        disabledBackgroundColor: Colors.white12,
+        disabledForegroundColor: Colors.white54,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 13),
       ),
       icon: Icon(icon, size: 18),
       label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
-      onPressed: inside || (c.isFull && !waiting)
-          ? null
-          : () => joinCohort(
-                context,
-                cohort: c,
-                student: student,
-                freeApi: widget.freeApi,
-                ownerName: item.institutionName,
-                onChanged: () {
-                  if (mounted) _load();
-                },
-              ),
+      onPressed: inside
+          ? () => _openMine(c)
+          : c.isFull && !waiting
+              ? null
+              : () => joinCohort(
+                    context,
+                    cohort: c,
+                    student: student,
+                    freeApi: widget.freeApi,
+                    ownerName: item.institutionName,
+                    onChanged: () {
+                      if (mounted) _load();
+                    },
+                  ),
     );
   }
 }

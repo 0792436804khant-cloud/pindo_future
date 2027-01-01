@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:pindo_future_mobile/features/cohorts/presentation/widgets/free/join_requests_sheet.dart';
+import 'package:pindo_future_mobile/features/cohorts/presentation/widgets/my_cohort_sheet.dart';
 import 'package:pindo_future_mobile/features/support/presentation/support_screens.dart';
 import 'package:pindo_future_mobile/features/teachers/presentation/open_teacher_page.dart';
 import 'package:pindo_future_mobile/core/network/api_client.dart';
@@ -160,6 +161,20 @@ class _NotificationScopeState extends State<NotificationScope> {
     if (data['type'] == 'teacher_new_cohort' && teacherId.isNotEmpty) {
       openTeacherPage(Navigator.of(context),
           teacherId: teacherId, viewer: widget.user, cohortId: int.tryParse('${data['cohort_id']}'));
+      return;
+    }
+    final cohortId = int.tryParse('${data['cohort_id']}');
+    if (data['action'] == 'renew' && cohortId != null) {
+      // Ended already: the teacher's page offers to come back.
+      void comeBack() {
+        if (mounted && teacherId.isNotEmpty) {
+          openTeacherPage(Navigator.of(context), teacherId: teacherId, viewer: widget.user, cohortId: cohortId);
+        }
+      }
+
+      data['type'] == 'subscription_ended' && teacherId.isNotEmpty
+          ? comeBack()
+          : showMyCohort(context, cohortId: cohortId, onNotMember: comeBack);
       return;
     }
     if (data['type'] == 'cohort_join_requested') {

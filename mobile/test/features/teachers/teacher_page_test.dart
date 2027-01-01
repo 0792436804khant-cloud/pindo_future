@@ -40,6 +40,8 @@ class _Server {
   List<Map<String, dynamic>> cohorts = [_cohort(1, 'فوج البكالوريا'), _cohort(2, 'فوج مجاني', price: 0), _cohort(3, 'فوج ممتلئ', enrolled: 30)];
   List<Map<String, dynamic>> mine = [];
   List<Map<String, dynamic>> courses = [];
+  List<Map<String, dynamic>> enrolled = [];
+  bool dashboardFails = false;
   bool following = false;
   bool cohortsFail = false;
   bool followFails = false;
@@ -50,6 +52,9 @@ class _Server {
     calls.add('${r.method} $path${r.url.hasQuery ? '?${r.url.query}' : ''}');
     if (path == '/cohorts') return cohortsFail ? _json({'message': 'x'}, 422) : _json({'data': cohorts});
     if (path == '/student/cohorts') return _json({'data': mine});
+    if (path == '/student/dashboard') return dashboardFails ? _json({'message': 'x'}, 422) : _json({'data': {'student': {'id': 5, 'name': 'تلميذ'}, 'enrolled_cohorts': enrolled}});
+    if (path.startsWith('/cohorts/') && path.endsWith('/preview')) return _json({'message': 'x'}, 404);
+    if (path.endsWith('/library')) return _json({'is_subscribed': true, 'recordings': [], 'materials': []});
     if (path == '/student/join-requests') return _json({'data': []});
     if (path == '/student/followed-teachers') {
       return _json({
@@ -147,8 +152,78 @@ void main() {
   testWidgets('a member sees that they are inside', (tester) async {
     server.mine = [{'id': 1, 'pivot': {'status': 'active'}}];
     await pump(tester);
-    expect(inside(join(1), 'أنت في هذا الفوج'), findsOneWidget);
-    expect(enabled(tester, join(1)), isFalse);
+    expect(inside(join(1), 'ادخل إلى فوجك'), findsOneWidget);
+  });
+
+  Map<String, dynamic> enrolled({bool free = false, int left = 1, bool live = false}) => {
+        'cohort_id': 1, 'cohort_name': 'فوج البكالوريا', 'subject': 'الرياضيات', 'teacher_name': 'prof de math',
+        'sessions_quota': 8, 'sessions_attended': 8 - left, 'remaining_sessions': left, 'has_remaining_sessions': left > 0,
+        'unlimited_sessions': free, 'is_free': free, 'live_access': true, 'library_access': true, 'package_type': 'full_bundle',
+        'ends_at': free ? null : DateTime.now().add(const Duration(days: 20)).toIso8601String().substring(0, 10),
+        'renewal': free ? null : {'sells_live': true, 'live_price': 2500, 'sells_library': false, 'sells_bundle': true, 'bundle_price': 3500},
+        'upcoming_sessions': [
+          {'id': 1, 'session_id': 'SES_1', 'cohort_id': 1, 'title': 'الدوال الأسية', 'scheduled_at': DateTime.now().add(Duration(days: live ? 0 : 1)).toIso8601String(), 'duration_minutes': 90, 'status': 'scheduled', 'is_live': live},
+        ],
+      };
+
+  for (final key in ['teacher_cohort_details_1', 'teacher_cohort_join_1']) {
+    testWidgets('a member gets the real details from $key', (tester) async {
+      server
+        ..mine = [{'id': 1, 'pivot': {'status': 'active'}}]
+        ..enrolled = [enrolled()];
+      await pump(tester, width: 320);
+      await tester.tap(find.byKey(Key(key)));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('my_cohort_sheet')), findsOneWidget);
+      expect(find.text('بقيت 1 من 8'), findsOneWidget);
+      expect(find.text('الدوال الأسية'), findsOneWidget);
+      expect(find.byKey(const Key('my_cohort_warning')), findsOneWidget);
+      expect(find.textContaining('ملاحظة الخصوصية'), findsNothing);
+      await tester.tap(find.byKey(const Key('my_cohort_renew')));
+      await tester.pumpAndSettle();
+      expect(find.byType(SubscriptionPackageModal), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('a free cohort asks its member for nothing and opens its library', (tester) async {
+    server
+      ..mine = [{'id': 1, 'pivot': {'status': 'active'}}]
+      ..enrolled = [enrolled(free: true)];
+    await pump(tester);
+    await tester.tap(find.byKey(const Key('teacher_cohort_details_1')));
+    await tester.pumpAndSettle();
+    expect(find.text('دون حد'), findsOneWidget);
+    expect(find.byKey(const Key('my_cohort_renew')), findsNothing);
+    expect(find.byKey(const Key('my_cohort_warning')), findsNothing);
+    await tester.tap(find.byKey(const Key('my_cohort_library')));
+    await tester.pumpAndSettle();
+    expect(server.calls, contains('GET /student/cohorts/1/library'));
+  });
+
+  testWidgets('a subscription that ended meanwhile falls back to the offer, a cut is tried again', (tester) async {
+    server
+      ..mine = [{'id': 1, 'pivot': {'status': 'active'}}]
+      ..dashboardFails = true;
+    await pump(tester);
+    await tester.tap(find.byKey(const Key('teacher_cohort_details_1')));
+    await tester.pumpAndSettle();
+    server
+      ..dashboardFails = false
+      ..mine = [];
+    await tester.tap(find.text('إعادة المحاولة'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('my_cohort_sheet')), findsNothing);
+    expect(find.textContaining('ملاحظة الخصوصية'), findsOneWidget);
+    expect(inside(join(1), 'انضم إلى الفوج'), findsOneWidget);
+  });
+
+  testWidgets('a visitor sees no invented experience or wilaya', (tester) async {
+    await pump(tester);
+    await tester.tap(find.byKey(const Key('teacher_cohort_details_1')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('خبرة'), findsNothing);
+    expect(find.textContaining('العاصمة'), findsNothing);
   });
 
   testWidgets('following and leaving the page', (tester) async {

@@ -13,6 +13,7 @@ import '../../data/free_cohort_api.dart';
 import '../widgets/cohort_preview_sheet.dart';
 import '../widgets/free/my_join_requests_card.dart';
 import '../widgets/join_cohort.dart';
+import '../widgets/my_cohort_sheet.dart';
 import '../../domain/entities/cohort_offers.dart';
 import '../../domain/entities/study_cohort_entity.dart';
 import '../controllers/cohort_controller.dart';
@@ -57,6 +58,21 @@ class _StudentCohortExplorerScreenState extends State<StudentCohortExplorerScree
   int _requestsVersion = 0;
 
   bool _isWaiting(int cohortId) => _waiting.contains(cohortId);
+
+  bool _isMine(int cohortId) => widget.cohortController.studentCohorts.any((c) => c.id == cohortId);
+
+  void _openMine(StudyCohortEntity cohort) => showMyCohort(
+        context,
+        cohortId: cohort.id,
+        cohortName: cohort.name,
+        description: cohort.description,
+        tokenProvider: () async => widget.student.token,
+        onNotMember: () {
+          if (!mounted) return;
+          _loadData();
+          showCohortPreview(context, cohort);
+        },
+      );
 
   Future<void> _loadRequests() async {
     if (widget.student.token == null) return;
@@ -428,22 +444,24 @@ class _StudentCohortExplorerScreenState extends State<StudentCohortExplorerScree
                     ),
                     icon: const Icon(Icons.visibility_outlined, size: 16),
                     label: const Text('ملف الأستاذ والفوج', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-                    onPressed: () => showCohortPreview(context, cohort),
+                    onPressed: () => _isMine(cohort.id) ? _openMine(cohort) : showCohortPreview(context, cohort),
                   ),
                   const SizedBox(width: 8),
                   ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: cohort.isFull ? Colors.grey : const Color(0xFF10B981),
+                      backgroundColor: cohort.isFull && !_isMine(cohort.id) ? Colors.grey : const Color(0xFF10B981),
                       foregroundColor: Colors.white,
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                     ),
                     icon: const Icon(Icons.group_add, size: 17),
                     label: Text(
-                      !cohort.isFree ? 'اشتراك الآن' : (_isWaiting(cohort.id) ? 'طلبك ينتظر الرد' : 'طلب الدخول'),
+                      _isMine(cohort.id) ? 'ادخل إلى فوجك' : !cohort.isFree ? 'اشتراك الآن' : (_isWaiting(cohort.id) ? 'طلبك ينتظر الرد' : 'طلب الدخول'),
                       style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
                     ),
-                    onPressed: cohort.isFull && !_isWaiting(cohort.id)
+                    onPressed: _isMine(cohort.id)
+                        ? () => _openMine(cohort)
+                        : cohort.isFull && !_isWaiting(cohort.id)
                         ? null
                         : () async {
                             await joinCohort(
@@ -552,6 +570,18 @@ class _StudentCohortExplorerScreenState extends State<StudentCohortExplorerScree
                   Text('المادة: ${cohort.subject} | الأستاذ: ${cohort.teacherName ?? "أستاذ المادة"}',
                       style: TextStyle(color: Colors.white.withValues(alpha: 0.7), fontSize: 13)),
                   const SizedBox(height: 12),
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF10B981),
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      minimumSize: const Size.fromHeight(40),
+                    ),
+                    icon: const Icon(Icons.info_outline_rounded, size: 18),
+                    label: const Text('تفاصيل الفوج واشتراكي', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                    onPressed: () => _openMine(cohort),
+                  ),
+                  const SizedBox(height: 8),
                   ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFF6C5CE7).withValues(alpha: 0.2),
