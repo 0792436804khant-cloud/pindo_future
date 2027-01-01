@@ -174,6 +174,7 @@ class NotificationCenterSheet extends StatelessWidget {
                   ((item.channel == 'live' && item.data['session_id'] != null) ||
                       (item.type == 'support_case' && item.data['case_id'] != null) ||
                       item.type == 'cohort_join_requested' ||
+                      (item.data['action'] == 'renew' && item.data['cohort_id'] != null) ||
                       (item.type == 'teacher_new_cohort' && item.data['teacher_id'] != null))) {
                 Navigator.of(context).pop();
                 handler({...item.data, 'type': item.type, 'channel': item.channel, 'notification_id': item.id});

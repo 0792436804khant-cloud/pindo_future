@@ -11,10 +11,12 @@ class CohortSessionHistoryView extends StatefulWidget {
   final String subject;
   final String studentName;
   final String studentEmail;
-  final String initialEnrollmentDate;
   final int remainingCredits;
   final bool unlimitedSessions;
   final Function(String sessionId) onJoinLiveClassroom;
+
+  /// Replaces the server in tests.
+  final Future<Map<String, dynamic>> Function(int cohortId)? loadSessions;
 
   const CohortSessionHistoryView({
     super.key,
@@ -24,10 +26,10 @@ class CohortSessionHistoryView extends StatefulWidget {
     required this.subject,
     required this.studentName,
     required this.studentEmail,
-    required this.initialEnrollmentDate,
     required this.remainingCredits,
     this.unlimitedSessions = false,
     required this.onJoinLiveClassroom,
+    this.loadSessions,
   });
 
   static void open(
@@ -38,7 +40,6 @@ class CohortSessionHistoryView extends StatefulWidget {
     required String subject,
     required String studentName,
     required String studentEmail,
-    required String initialEnrollmentDate,
     required int remainingCredits,
     bool unlimitedSessions = false,
     required Function(String sessionId) onJoinLiveClassroom,
@@ -52,7 +53,6 @@ class CohortSessionHistoryView extends StatefulWidget {
           subject: subject,
           studentName: studentName,
           studentEmail: studentEmail,
-          initialEnrollmentDate: initialEnrollmentDate,
           remainingCredits: remainingCredits,
           unlimitedSessions: unlimitedSessions,
           onJoinLiveClassroom: onJoinLiveClassroom,
@@ -67,7 +67,7 @@ class CohortSessionHistoryView extends StatefulWidget {
 
 class _CohortSessionHistoryViewState extends State<CohortSessionHistoryView> {
   int _selectedFilterIndex = 0; // 0: الكل, 1: السابقة, 2: القادمة
-  final Set<int> _alarmEnabledSessions = {10, 11};
+
   bool _isLoadingSessions = false;
 
   static const Color _brightCyan = Color(0xFF00E5FF);
@@ -75,6 +75,9 @@ class _CohortSessionHistoryViewState extends State<CohortSessionHistoryView> {
   static const Color _deepIndigo = Color(0xFF070B14);
 
   List<Map<String, dynamic>> _allSessions = [];
+
+  /// The server did not answer: say so instead of showing an empty list.
+  bool _loadFailed = false;
 
   @override
   void initState() {
@@ -84,22 +87,18 @@ class _CohortSessionHistoryViewState extends State<CohortSessionHistoryView> {
       _isLoadingSessions = true;
       _loadRealSessions(numericCohortId);
     } else {
-      _allSessions = _legacyPreviewFallbackSessions();
+      _loadFailed = true;
     }
+  }
+
+  static Future<Map<String, dynamic>> _fetchSessions(int cohortId) async {
+    final token = await AuthLocalDataSourceImpl().getToken();
+    return Map<String, dynamic>.from(await ApiClient().get('/student/cohorts/$cohortId/sessions', token: token) as Map);
   }
 
   Future<void> _loadRealSessions(int cohortId) async {
     try {
-      final token = await AuthLocalDataSourceImpl().getToken();
-      if (token == null || token.isEmpty) {
-        if (mounted) setState(() => _isLoadingSessions = false);
-        return;
-      }
-
-      final res = await ApiClient().get(
-        '/student/cohorts/$cohortId/sessions',
-        token: token,
-      );
+      final res = await (widget.loadSessions ?? _fetchSessions)(cohortId);
       final rawList = (res['sessions'] as List<dynamic>? ?? [])
           .whereType<Map<String, dynamic>>()
           .toList();
@@ -119,41 +118,20 @@ class _CohortSessionHistoryViewState extends State<CohortSessionHistoryView> {
             'isLive': s['is_live'] == true,
             'isPast': s['is_past'] == true,
             'recordingId': (s['recording_id'] as num?)?.toInt(),
+            'hasRecording': s['has_recording'] == true,
           };
         }).toList();
         _isLoadingSessions = false;
       });
     } catch (_) {
-      if (mounted) setState(() => _isLoadingSessions = false);
+      if (mounted) {
+        setState(() {
+          _isLoadingSessions = false;
+          _loadFailed = true;
+        });
+      }
     }
   }
-
-  List<Map<String, dynamic>> _legacyPreviewFallbackSessions() => [
-        {
-          'index': 1,
-          'sessionId': widget.cohortId,
-          'title': 'مدخل إلى الدوال العددية، النهايات، وقابلية الاشتقاق',
-          'date': '2026-09-05',
-          'time': '18:00 - 19:30',
-          'status': 'حاضر',
-          'duration': '92 دقيقة',
-          'isLive': false,
-          'isPast': true,
-          'recordingId': null,
-        },
-        {
-          'index': 9,
-          'sessionId': widget.cohortId,
-          'title': 'الأعداد المركبة: الشكل الجبري، المثلثي، ودستور موافر',
-          'date': '2026-11-03',
-          'time': '18:00 - 19:30',
-          'status': 'مجدولة ⏳',
-          'duration': '90 دقيقة',
-          'isLive': false,
-          'isPast': false,
-          'recordingId': null,
-        },
-      ];
 
   Future<void> _openRecording(int recordingId, String title) async {
     showDialog(
@@ -198,36 +176,6 @@ class _CohortSessionHistoryViewState extends State<CohortSessionHistoryView> {
     }
   }
 
-  void _toggleAlarm(int index) {
-    setState(() {
-      if (_alarmEnabledSessions.contains(index)) {
-        _alarmEnabledSessions.remove(index);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('تم إلغاء التنبيه لهذه الحصة.'),
-            backgroundColor: Color(0xFF0F172A),
-            duration: Duration(seconds: 2),
-          ),
-        );
-      } else {
-        _alarmEnabledSessions.add(index);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Row(
-              children: [
-                Icon(Icons.alarm_on, color: Color(0xFF34D399), size: 18),
-                SizedBox(width: 8),
-                Text('تم تفعيل التنبيه بنجاح! ستتلقى إشعاراً قبل 15 دقيقة من انطلاق الحصة ⏰'),
-              ],
-            ),
-            backgroundColor: Color(0xFF10B981),
-            duration: Duration(seconds: 3),
-          ),
-        );
-      }
-    });
-  }
-
   @override
   Widget build(BuildContext context) {
     final filteredSessions = _allSessions.where((s) {
@@ -236,7 +184,7 @@ class _CohortSessionHistoryViewState extends State<CohortSessionHistoryView> {
       return true;
     }).toList();
 
-    return Scaffold(
+    return Directionality(textDirection: TextDirection.rtl, child: Scaffold(
       backgroundColor: _deepIndigo,
       appBar: AppBar(
         backgroundColor: const Color(0xFF0F172A).withValues(alpha: 0.95),
@@ -253,7 +201,6 @@ class _CohortSessionHistoryViewState extends State<CohortSessionHistoryView> {
               context,
               cohortId: widget.cohortId,
               cohortName: widget.cohortName,
-              academicLevel: 'ثالثة ثانوي',
               currentUserName: widget.studentName,
               currentUserRole: 'student',
             ),
@@ -288,7 +235,7 @@ class _CohortSessionHistoryViewState extends State<CohortSessionHistoryView> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Column(
+                      Expanded(child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
@@ -301,7 +248,8 @@ class _CohortSessionHistoryViewState extends State<CohortSessionHistoryView> {
                             style: const TextStyle(color: Colors.white70, fontSize: 12),
                           ),
                         ],
-                      ),
+                      )),
+                      const SizedBox(width: 8),
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                         decoration: BoxDecoration(
@@ -323,9 +271,9 @@ class _CohortSessionHistoryViewState extends State<CohortSessionHistoryView> {
                     spacing: 16,
                     runSpacing: 8,
                     children: [
-                      _statPill('تاريخ أول اشتراك:', widget.initialEnrollmentDate),
-                      _statPill('إجمالي الحصص:', '${_allSessions.length} حصة'),
-                      _statPill('نسبة الحضور:', '92% (11 حاضر / 1 غائب)'),
+                      _statPill('كل الحصص:', '${_allSessions.length}'),
+                      _statPill('حضرت:', '$_attended'),
+                      if (_absent > 0) _statPill('غبت:', '$_absent'),
                     ],
                   ),
                 ],
@@ -337,10 +285,10 @@ class _CohortSessionHistoryViewState extends State<CohortSessionHistoryView> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text(
-                  'جدول الحصص التاريخي الكامل (من أول اشتراك):',
+                const Expanded(child: Text(
+                  'كل حصص الفوج',
                   style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.bold),
-                ),
+                )),
                 Text(
                   '${filteredSessions.length} حصة',
                   style: const TextStyle(color: Colors.white54, fontSize: 12),
@@ -372,6 +320,25 @@ class _CohortSessionHistoryViewState extends State<CohortSessionHistoryView> {
                 padding: EdgeInsets.symmetric(vertical: 32),
                 child: Center(child: CircularProgressIndicator(color: _brightCyan)),
               )
+            else if (_loadFailed)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 20),
+                child: Column(children: [
+                  const Text('تعذّر تحميل حصص الفوج. تحقّق من اتصال الإنترنت.',
+                      textAlign: TextAlign.center, style: TextStyle(color: Colors.white70, fontSize: 13.5)),
+                  TextButton.icon(
+                    onPressed: () {
+                      setState(() {
+                        _loadFailed = false;
+                        _isLoadingSessions = true;
+                      });
+                      _loadRealSessions(int.tryParse(widget.cohortId) ?? 0);
+                    },
+                    icon: const Icon(Icons.refresh_rounded, color: _brightCyan),
+                    label: const Text('إعادة المحاولة', style: TextStyle(color: _brightCyan, fontWeight: FontWeight.bold)),
+                  ),
+                ]),
+              )
             else if (filteredSessions.isEmpty)
               Container(
                 width: double.infinity,
@@ -392,8 +359,12 @@ class _CohortSessionHistoryViewState extends State<CohortSessionHistoryView> {
           ],
         ),
       ),
-    );
+    ));
   }
+
+  // Only what the roll call and the live class recorded.
+  int get _attended => _allSessions.where((s) => s['status'] == 'حاضر' || s['status'] == 'متأخر').length;
+  int get _absent => _allSessions.where((s) => s['status'] == 'غائب').length;
 
   Widget _statPill(String label, String value) {
     return Row(
@@ -456,8 +427,6 @@ class _CohortSessionHistoryViewState extends State<CohortSessionHistoryView> {
       statusColor = _brightCyan;
     }
 
-    final hasAlarm = _alarmEnabledSessions.contains(index);
-
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(14),
@@ -472,30 +441,27 @@ class _CohortSessionHistoryViewState extends State<CohortSessionHistoryView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Header Row: Session # & Status
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          // Header: session number, date and status; the status goes below on a narrow phone.
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: _electricPurple.withValues(alpha: 0.20),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: _electricPurple.withValues(alpha: 0.5)),
-                    ),
-                    child: Text(
-                      'الحصة #$index',
-                      style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    '$date • $time',
-                    style: const TextStyle(color: Colors.white60, fontSize: 11),
-                  ),
-                ],
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: _electricPurple.withValues(alpha: 0.20),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: _electricPurple.withValues(alpha: 0.5)),
+                ),
+                child: Text(
+                  'الحصة #$index',
+                  style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+                ),
+              ),
+              Text(
+                '$date • $time',
+                style: const TextStyle(color: Colors.white60, fontSize: 11),
               ),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -526,7 +492,7 @@ class _CohortSessionHistoryViewState extends State<CohortSessionHistoryView> {
               const Icon(Icons.timelapse_outlined, color: Colors.white54, size: 14),
               const SizedBox(width: 4),
               Text(
-                'مدة الحضور: $duration',
+                'مدة الحصة: $duration',
                 style: const TextStyle(color: Colors.white54, fontSize: 11),
               ),
             ],
@@ -571,23 +537,13 @@ class _CohortSessionHistoryViewState extends State<CohortSessionHistoryView> {
               ),
             )
           else
-            SizedBox(
-              width: double.infinity,
-              height: 38,
-              child: OutlinedButton.icon(
-                onPressed: () => _toggleAlarm(index),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: hasAlarm ? const Color(0xFF10B981) : Colors.white70,
-                  side: BorderSide(color: hasAlarm ? const Color(0xFF10B981) : Colors.white24),
-                  backgroundColor: hasAlarm ? const Color(0xFF10B981).withValues(alpha: 0.12) : Colors.transparent,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                ),
-                icon: Icon(hasAlarm ? Icons.alarm_on : Icons.alarm_add, size: 16, color: hasAlarm ? const Color(0xFF34D399) : Colors.white60),
-                label: Text(
-                  hasAlarm ? 'تم تفعيل التنبيه ⏰ (منبه مفعّل)' : 'تفعيل تنبيه الحصة 🔔',
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5),
-                ),
-              ),
+            Text(
+              !isPast
+                  ? 'يصلك تذكير قبل الحصة.'
+                  : session['hasRecording'] == true
+                      ? 'تسجيل هذه الحصة غير مشمول في اشتراكك.'
+                      : 'لا يوجد تسجيل لهذه الحصة.',
+              style: const TextStyle(color: Colors.white54, fontSize: 12),
             ),
         ],
       ),

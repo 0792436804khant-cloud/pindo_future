@@ -252,7 +252,6 @@ class _StudentMyClassesTabState extends State<StudentMyClassesTab> {
                 teacherName: c.teacherName,
                 remainingCredits: c.remainingSessions,
                 unlimitedSessions: c.unlimitedSessions,
-                initialEnrollmentDate: 'فوج نشط ومسجل',
                 scheduledAtRaw: cNext?.scheduledAt ?? '',
                 durationMinutes: cNext?.durationMinutes ?? 120,
                 isLiveNow: cNext?.isLive ?? false,
@@ -273,7 +272,6 @@ class _StudentMyClassesTabState extends State<StudentMyClassesTab> {
             subject: nextSession.subject,
             teacherName: nextSession.teacherName,
             remainingCredits: subs.remainingSessions > 0 ? subs.remainingSessions : subs.remainingCredits,
-            initialEnrollmentDate: 'فوج نشط ومسجل',
             scheduledAtRaw: nextSession.scheduledAt,
             durationMinutes: nextSession.durationMinutes,
             isLiveNow: nextSession.isLive,
@@ -334,7 +332,6 @@ class _StudentMyClassesTabState extends State<StudentMyClassesTab> {
     required String teacherName,
     required int remainingCredits,
     bool unlimitedSessions = false,
-    required String initialEnrollmentDate,
     required String scheduledAtRaw,
     required int durationMinutes,
     required bool isLiveNow,
@@ -530,7 +527,6 @@ class _StudentMyClassesTabState extends State<StudentMyClassesTab> {
                     context,
                     cohortId: cohortId,
                     cohortName: title,
-                    academicLevel: 'ثالثة ثانوي',
                     currentUserName: student.name,
                     currentUserRole: 'student',
                   ),
@@ -561,7 +557,6 @@ class _StudentMyClassesTabState extends State<StudentMyClassesTab> {
                 subject: subject,
                 studentName: student.name,
                 studentEmail: student.email,
-                initialEnrollmentDate: initialEnrollmentDate,
                 remainingCredits: remainingCredits,
                 unlimitedSessions: unlimitedSessions,
                 onJoinLiveClassroom: widget.onJoinLiveClassroom,
@@ -734,17 +729,6 @@ class _StudentMyClassesTabState extends State<StudentMyClassesTab> {
       );
     }
 
-    final records = <Map<String, String>>[
-      {
-        'date': 'الحصة الأخيرة',
-        'session': 'حصة تفاعلية معتمدة',
-        'join': '--:--',
-        'leave': '--:--',
-        'duration': 'مكتملة',
-        'status': 'حاضر',
-      },
-    ];
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -769,7 +753,7 @@ class _StudentMyClassesTabState extends State<StudentMyClassesTab> {
                   const Text('نسبة الحضور الإجمالية للفوج', style: TextStyle(color: Colors.white70, fontSize: 12)),
                   const SizedBox(height: 4),
                   Text(
-                    '${attendance.attendanceRate}% مواظبة ممتازة',
+                    '${attendance.attendanceRate}%',
                     style: const TextStyle(color: Color(0xFF10B981), fontSize: 18, fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 2),
@@ -783,59 +767,11 @@ class _StudentMyClassesTabState extends State<StudentMyClassesTab> {
             ],
           ),
         ),
-        const SizedBox(height: 18),
-
+        const SizedBox(height: 14),
         const Text(
-          'سجل الحضور والغياب الموثّق (قيد الحفظ الآلي):',
-          style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold),
+          'لترى حضورك حصة بحصة، افتح «جدول الحصص الكامل» من بطاقة الفوج.',
+          style: TextStyle(color: Colors.white60, fontSize: 12.5, height: 1.5),
         ),
-        const SizedBox(height: 10),
-
-        ...records.map((r) {
-          final isPresent = r['status'] == 'حاضر';
-          return Container(
-            margin: const EdgeInsets.only(bottom: 8),
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.04),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: Colors.white10),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(r['session']!, style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold)),
-                    const SizedBox(height: 3),
-                    Text('التاريخ: ${r['date']} • المدة: ${r['duration']}', style: const TextStyle(color: Colors.white60, fontSize: 11)),
-                  ],
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: isPresent
-                        ? const Color(0xFF10B981).withValues(alpha: 0.15)
-                        : const Color(0xFFF59E0B).withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: isPresent ? const Color(0xFF10B981) : const Color(0xFFF59E0B),
-                    ),
-                  ),
-                  child: Text(
-                    r['status']!,
-                    style: TextStyle(
-                      color: isPresent ? const Color(0xFF34D399) : const Color(0xFFFBBF24),
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          );
-        }),
       ],
     );
   }

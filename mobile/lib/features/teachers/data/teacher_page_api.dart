@@ -58,6 +58,9 @@ class TeacherPageApi {
       : _api = apiClient ?? ApiClient(),
         _token = tokenProvider ?? AuthLocalDataSourceImpl().getToken;
 
+  ApiClient get client => _api;
+  Future<String?> Function() get token => _token;
+
   /// Moves each time a teacher is followed or left, so that open lists read again.
   static final ValueNotifier<int> followChanges = ValueNotifier(0);
 

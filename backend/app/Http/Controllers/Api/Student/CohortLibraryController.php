@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\Student;
 use App\Http\Controllers\Controller;
 use App\Models\ClassroomAttendance;
 use App\Models\ClassroomSession;
+use App\Models\CohortAttendanceRecord;
 use App\Models\CohortMaterial;
 use App\Models\CohortMember;
 use App\Models\Role;
@@ -189,25 +190,30 @@ class CohortLibraryController extends Controller
             ->filter(fn (SessionRecording $rec) => ! $hasLibrary || $member->canWatchRecording($rec))
             ->keyBy('classroom_session_id');
 
-        $attendanceBySession = ClassroomAttendance::where('user_id', $student->id)
-            ->whereIn('classroom_session_id', $sessionIds)
-            ->get()
-            ->keyBy('classroom_session_id');
+        // The teacher's roll call comes first; without one, entering the live class is being present.
+        $rollCall = CohortAttendanceRecord::where('student_id', $student->id)
+            ->join('cohort_attendance_sessions', 'cohort_attendance_sessions.id', '=', 'cohort_attendance_records.attendance_session_id')
+            ->whereIn('cohort_attendance_sessions.classroom_session_id', $sessionIds)
+            ->pluck('cohort_attendance_records.status', 'cohort_attendance_sessions.classroom_session_id');
+        $entered = ClassroomAttendance::where('user_id', $student->id)
+            ->whereIn('session_id', $sessions->pluck('session_id'))
+            ->pluck('session_id')
+            ->flip();
 
         $now = now();
-        $items = $sessions->map(function (ClassroomSession $session, int $idx) use ($recordingsBySession, $attendanceBySession, $hasLibrary, $now) {
+        $items = $sessions->map(function (ClassroomSession $session, int $idx) use ($recordingsBySession, $rollCall, $entered, $hasLibrary, $now) {
             $rec = $recordingsBySession->get($session->id);
-            $att = $attendanceBySession->get($session->id);
+            $at = ($session->scheduled_at ?? $session->created_at)?->copy()->timezone(config('notifications.display_timezone', 'Africa/Algiers'));
             $isLive = $session->isEffectivelyLive($now);
             $isPast = $session->status === ClassroomSession::STATUS_ENDED
                 || ($session->scheduled_at && $session->scheduled_at->isPast() && ! $isLive);
 
-            $attStatus = match ($att?->status) {
-                'present' => 'حاضر',
-                'late' => 'متأخر',
-                'absent' => 'غائب',
-                'excused' => 'مبرر',
-                default => $isLive ? 'مباشر الآن 🔴' : ($isPast ? 'منتهية' : 'قادمة ⏳'),
+            $attStatus = match ($rollCall->get($session->id)) {
+                'P' => 'حاضر',
+                'L' => 'متأخر',
+                'A' => 'غائب',
+                'E' => 'مبرر',
+                default => $entered->has($session->session_id) ? 'حاضر' : ($isLive ? 'مباشر الآن 🔴' : ($isPast ? 'منتهية' : 'قادمة ⏳')),
             };
 
             return [
@@ -215,8 +221,8 @@ class CohortLibraryController extends Controller
                 'session_id' => $session->session_id,
                 'session_number' => $session->session_number ?? ($idx + 1),
                 'title' => $session->title,
-                'date' => $session->scheduled_at?->format('Y-m-d') ?? $session->created_at?->format('Y-m-d'),
-                'time' => $session->scheduled_at?->format('H:i') ?? '18:00',
+                'date' => $at?->format('Y-m-d'),
+                'time' => $at?->format('H:i') ?? '',
                 'duration_minutes' => $session->getDurationMinutes(),
                 'status' => $attStatus,
                 'is_live' => $isLive,

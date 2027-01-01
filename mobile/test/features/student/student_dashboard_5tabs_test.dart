@@ -235,39 +235,43 @@ void main() {
       expect(find.textContaining('حوالة CCP'), findsWidgets);
     });
 
-    testWidgets('Pillar 2: CohortSessionHistoryView displays chronological session table from day 1', (tester) async {
-      tester.view.physicalSize = const Size(1200, 1800);
+    testWidgets('CohortSessionHistoryView shows the real classes and the real presence', (tester) async {
+      tester.view.physicalSize = const Size(320, 1800);
       tester.view.devicePixelRatio = 1.0;
-      addTearDown(() => tester.view.resetPhysicalSize());
-
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: CohortSessionHistoryView(
-              cohortId: 'SES_8PP4LVG1',
-              cohortName: 'فوج النخبة للبكالوريا — الرياضيات',
-              teacherName: 'الأستاذ محمد أمين بن عيسى',
-              subject: 'الرياضيات',
-              studentName: 'أحمد أمين',
-              studentEmail: 'student.amine@pindofuture.com',
-              initialEnrollmentDate: '01 سبتمبر 2026',
-              remainingCredits: 4,
-              onJoinLiveClassroom: (_) {},
-            ),
-          ),
+      addTearDown(tester.view.reset);
+      var fails = true;
+      Map<String, dynamic> row(int n, String status, {bool past = true, int? recording}) => {
+            'session_number': n, 'session_id': 'SES_$n', 'title': 'الدرس $n', 'date': '2027-01-0$n', 'time': '18:00',
+            'status': status, 'is_past': past, 'is_live': false, 'recording_id': recording, 'has_recording': recording != null,
+          };
+      await tester.pumpWidget(MaterialApp(
+        home: CohortSessionHistoryView(
+          cohortId: '7',
+          cohortName: 'فوج النخبة',
+          teacherName: 'الأستاذ محمد أمين بن عيسى',
+          subject: 'الرياضيات',
+          studentName: 'أحمد أمين',
+          studentEmail: 's@example.test',
+          remainingCredits: 4,
+          onJoinLiveClassroom: (_) {},
+          loadSessions: (_) async => fails
+              ? throw Exception('offline')
+              : {'sessions': [row(4, 'قادمة ⏳', past: false), row(3, 'غائب'), row(2, 'متأخر'), row(1, 'حاضر', recording: 5)]},
         ),
-      );
-
+      ));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
-
-      expect(find.textContaining('فوج النخبة للبكالوريا'), findsWidgets);
-      expect(find.textContaining('تاريخ أول اشتراك:'), findsOneWidget);
-      expect(find.textContaining('01 سبتمبر 2026'), findsOneWidget);
-      expect(find.textContaining('جدول الحصص التاريخي الكامل'), findsOneWidget);
-      expect(find.textContaining('الحصة #1'), findsWidgets);
-      expect(find.textContaining('الحصة #9'), findsWidgets);
-      expect(find.textContaining('محادثة الفوج 💬'), findsWidgets);
+      fails = false;
+      await tester.tap(find.text('إعادة المحاولة'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('الحصة #'), findsNWidgets(4));
+      Finder pill(String label, String value) => find.descendant(
+          of: find.ancestor(of: find.text(label), matching: find.byType(Row)).first, matching: find.text(value));
+      expect(pill('حضرت:', '2'), findsOneWidget);
+      expect(pill('غبت:', '1'), findsOneWidget);
+      expect(find.textContaining('92%'), findsNothing);
+      expect(find.textContaining('مشاهدة التسجيل'), findsOneWidget);
+      expect(find.textContaining('لا يوجد تسجيل'), findsNWidgets(2));
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('StudentMyAccountTab allows setting photo de profil and toggling preferences', (tester) async {

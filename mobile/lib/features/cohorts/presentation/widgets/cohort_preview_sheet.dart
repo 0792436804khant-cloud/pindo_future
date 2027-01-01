@@ -21,10 +21,12 @@ Future<void> showCohortPreview(BuildContext context, StudyCohortEntity cohort) a
   final cMap = previewData?['cohort'] as Map<String, dynamic>?;
   final tMap = previewData?['teacher'] as Map<String, dynamic>?;
   final teacherName = tMap?['name']?.toString() ?? cohort.teacherName ?? 'أستاذ المادة';
-  final headline = tMap?['headline']?.toString() ?? cohort.teacherHeadline ?? 'أستاذ معتمد في منصة Pindo Future';
+  final headline = tMap?['headline']?.toString() ?? cohort.teacherHeadline ?? 'أستاذ في منصة Pindo Future';
   final bio = tMap?['bio']?.toString() ?? cohort.teacherBio ?? '';
-  final yearsExp = tMap?['years_of_experience'] ?? cohort.teacherYearsExperience ?? 0;
-  final wilayaText = tMap?['wilaya_ar']?.toString() ?? cohort.wilayaName;
+  final yearsExp = int.tryParse('${tMap?['years_of_experience'] ?? cohort.teacherYearsExperience}') ?? 0;
+  // Only what the teacher wrote: an empty wilaya or experience is not shown.
+  final hasWilaya = (tMap != null ? tMap['wilaya'] : cohort.teacherWilaya) != null;
+  final wilayaText = hasWilaya ? (tMap?['wilaya_ar']?.toString() ?? cohort.wilayaName) : '';
   final teachingYears = (tMap?['teaching_years'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? cohort.teacherYears;
   final teachingSubjects = (tMap?['teaching_subjects'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? cohort.teacherSubjects;
   final upcomingSessions = (cMap?['upcoming_sessions_preview'] as List<dynamic>?) ?? const [];
@@ -89,8 +91,10 @@ Future<void> showCohortPreview(BuildContext context, StudyCohortEntity cohort) a
                         Wrap(
                           spacing: 8,
                           children: [
-                            Text('خبرة $yearsExp سنوات', style: const TextStyle(color: Colors.amber, fontSize: 11, fontWeight: FontWeight.w600)),
-                            Text('• $wilayaText', style: const TextStyle(color: Color(0xFF38BDF8), fontSize: 11)),
+                            if (yearsExp > 0)
+                              Text('خبرة $yearsExp سنوات', style: const TextStyle(color: Colors.amber, fontSize: 11, fontWeight: FontWeight.w600)),
+                            if (wilayaText.isNotEmpty)
+                              Text(yearsExp > 0 ? '• $wilayaText' : wilayaText, style: const TextStyle(color: Color(0xFF38BDF8), fontSize: 11)),
                           ],
                         ),
                       ],
@@ -200,7 +204,7 @@ Future<void> showCohortPreview(BuildContext context, StudyCohortEntity cohort) a
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'ملاحظة الخصوصية: لا يمكنك الاطلاع على دردشة التلاميذ أو الدخول إلى البث المباشر أو رؤية قائمة المنخرطين إلا بعد ${cohort.isFree ? 'قبول طلبك' : 'إتمام الاشتراك وتأكيده'}.',
+                        'ملاحظة الخصوصية: لا يمكنك الاطلاع على دردشة التلاميذ أو الدخول إلى البث المباشر إلا بعد ${cohort.isFree ? 'قبول طلبك' : 'إتمام الاشتراك وتأكيده'}.',
                         style: const TextStyle(color: Color(0xFFFDE68A), fontSize: 11.5, height: 1.4),
                       ),
                     ),

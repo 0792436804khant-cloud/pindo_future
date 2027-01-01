@@ -115,7 +115,10 @@ class CohortRemoteDataSourceImpl implements CohortRemoteDataSource {
   @override
   Future<List<dynamic>> fetchStudentCohorts(String token) async {
     final response = await apiClient.get('/student/cohorts', token: token);
-    return (response['data'] as List<dynamic>?) ?? [];
+    // The server also sends the cohorts whose subscription ended: those are not «أفواجي» any more.
+    return ((response['data'] as List<dynamic>?) ?? [])
+        .where((c) => c is! Map || c['pivot'] is! Map || c['pivot']['status'] == 'active')
+        .toList();
   }
 
   @override
