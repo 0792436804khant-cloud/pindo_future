@@ -2,7 +2,6 @@
 
 namespace App\Services\Cohorts;
 
-use App\Models\AppNotification;
 use App\Models\ClassroomSession;
 use App\Models\CohortMember;
 use App\Models\Role;
@@ -16,6 +15,8 @@ use Illuminate\Support\Facades\DB;
  */
 class SessionQuotaService
 {
+    public function __construct(private readonly RenewalNoticeService $renewals) {}
+
     /** Only regular classes of a cohort use the quota; extra ones have their own rules. */
     public function appliesTo(ClassroomSession $session, User $user): bool
     {
@@ -64,19 +65,7 @@ class SessionQuotaService
             ]);
             $member->update(['sessions_attended' => ++$attended]);
 
-            if ($quota > 0 && $attended >= $quota) {
-                AppNotification::create([
-                    'user_id' => $student->id,
-                    'type' => 'subscription_quota_reached',
-                    'title' => 'وصلت إلى الحصة الأخيرة في اشتراكك',
-                    'body' => "هذه هي الحصة الأخيرة ({$attended}/{$quota}) ضمن دورتك الحالية. يرجى تجديد اشتراكك قبل الحصة القادمة.",
-                    'data' => [
-                        'cohort_id' => $session->cohort_id,
-                        'sessions_attended' => $attended,
-                        'sessions_quota' => $quota,
-                    ],
-                ]);
-            }
+            $this->renewals->sessionCounted($member);
 
             return true;
         });

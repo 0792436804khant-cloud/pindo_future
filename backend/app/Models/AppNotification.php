@@ -21,6 +21,12 @@ class AppNotification extends Model
     public const TYPE_GUARDIAN_ALERT = 'guardian_alert';
     public const TYPE_TEACHER_VERIFIED = 'teacher_verified';
     public const TYPE_TEACHER_NEW_COHORT = 'teacher_new_cohort';
+    public const TYPE_SUBSCRIPTION_LOW = 'subscription_sessions_low';
+    public const TYPE_SUBSCRIPTION_QUOTA_REACHED = 'subscription_quota_reached';
+    public const TYPE_SUBSCRIPTION_SESSIONS_USED = 'subscription_sessions_used';
+    public const TYPE_SUBSCRIPTION_ENDING = 'subscription_ending';
+    public const TYPE_SUBSCRIPTION_ENDED = 'subscription_ended';
+    public const TYPE_SUBSCRIPTION_LIBRARY_ENDED = 'subscription_library_ended';
     public const TYPE_SESSION = 'session';
     public const TYPE_SESSION_CANCELLED = 'session_cancelled';
     public const TYPE_SESSION_RESCHEDULED = 'session_rescheduled';
@@ -61,7 +67,8 @@ class AppNotification extends Model
             return 'live';
         }
         if (in_array($type, [self::TYPE_LIVE_SESSION_STARTING, self::TYPE_SESSION, self::TYPE_SESSION_CANCELLED, self::TYPE_SESSION_RESCHEDULED, 'reminder'], true)
-            || ! empty($data['reminder_window'])) {
+            || ! empty($data['reminder_window'])
+            || ($data['action'] ?? null) === 'renew') {
             return 'sessions';
         }
 
