@@ -3,6 +3,8 @@
 namespace App\Services\Admin;
 
 use App\Models\CohortMember;
+use App\Models\ParentStudent;
+use App\Models\StudyCohort;
 use App\Models\User;
 use App\Services\NotificationService;
 use App\Support\Admin\AcademicLevels;
@@ -21,12 +23,20 @@ class BroadcastService
         private readonly AuditLogger $audit,
     ) {}
 
-    /** @param array{roles?: list<string>, wilayas?: list<int>, levels?: list<string>, cohort_id?: ?int} $audience */
+    /**
+     * A chosen cohort is the whole choice: wilaya and level are not looked at, because many students
+     * never wrote theirs and would be left out of a message meant for their own cohort.
+     *
+     * @param array{roles?: list<string>, wilayas?: list<int>, levels?: list<string>, cohort_id?: ?int} $audience
+     */
     public function audienceQuery(array $audience, User $actor): Builder
     {
         $roles = array_values(array_intersect((array) ($audience['roles'] ?? []), ['student', 'teacher', 'parent']));
         $query = User::query()->whereIn('role', $roles ?: ['student'])->whereNull('suspended_at');
 
+        if (! empty($audience['cohort_id'])) {
+            return $this->scopes->users($query->whereIn('id', $this->peopleOfCohort((int) $audience['cohort_id'], $roles ?: ['student'])), $actor, 'student');
+        }
         if (! empty($audience['wilayas'])) {
             $query->whereIn('wilaya', array_map('intval', $audience['wilayas']));
         }
@@ -38,12 +48,32 @@ class BroadcastService
                 }
             });
         }
-        if (! empty($audience['cohort_id'])) {
-            $query->whereIn('id', CohortMember::where('cohort_id', $audience['cohort_id'])->where('status', 'active')->select('student_id'));
-        }
 
         // A regional supervisor only reaches people inside their own wilayas / levels.
         return $this->scopes->users($query, $actor, 'student');
+    }
+
+    /** Members of the cohort, its teacher and the members' parents, for the chosen roles. */
+    private function peopleOfCohort(int $cohortId, array $roles): array
+    {
+        $members = CohortMember::where('cohort_id', $cohortId)->where('status', 'active')->pluck('student_id');
+
+        return collect()
+            ->when(in_array('student', $roles, true), fn ($ids) => $ids->merge($members))
+            ->when(in_array('teacher', $roles, true), fn ($ids) => $ids->push(StudyCohort::whereKey($cohortId)->value('teacher_id')))
+            ->when(in_array('parent', $roles, true), fn ($ids) => $ids->merge(
+                ParentStudent::whereIn('student_id', $members)->where('status', 'active')->pluck('parent_id')))
+            ->filter()->unique()->values()->all();
+    }
+
+    /** People of the chosen roles who never wrote their wilaya, so that a wilaya filter misses them. */
+    public function withoutWilaya(array $audience, User $actor): int
+    {
+        if (empty($audience['wilayas']) || ! empty($audience['cohort_id'])) {
+            return 0;
+        }
+
+        return $this->audienceQuery(['wilayas' => []] + $audience, $actor)->whereNull('wilaya')->count();
     }
 
     public function count(array $audience, User $actor): int

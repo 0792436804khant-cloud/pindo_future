@@ -4,8 +4,10 @@ namespace Tests\Feature\Control;
 
 use App\Models\AppNotification;
 use App\Models\ClassroomSession;
+use App\Models\CohortMember;
 use App\Models\LiveAlert;
 use App\Models\Order;
+use App\Models\ParentStudent;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\StudyCohort;
@@ -205,6 +207,30 @@ class ControlCenterOperationsTest extends TestCase
         // A regional supervisor cannot reach outside their wilayas.
         $supervisor = $this->staff(['regional_supervisor'], [16], email: 'rs@pindofuture.test');
         $this->assertSame(0, $service->count(['roles' => ['student'], 'wilayas' => [25]], $supervisor));
+    }
+
+    public function test_a_message_to_a_cohort_reaches_every_member_whatever_their_wilaya(): void
+    {
+        $teacher = $this->makeUser('teacher', ['wilaya' => 25]);
+        $cohort = StudyCohort::create(['teacher_id' => $teacher->id, 'name' => 'تلت', 'subject' => 'رياضيات', 'academic_level' => '3AS', 'is_active' => true]);
+        $join = fn (User $s, string $status) => CohortMember::create(['cohort_id' => $cohort->id, 'student_id' => $s->id, 'status' => $status]);
+        $member = $this->makeUser('student', ['wilaya' => null]);
+        $join($member, 'active');
+        $join($this->makeUser('student', ['wilaya' => 16]), 'active');
+        $join($this->makeUser('student', ['wilaya' => 25]), 'suspended');
+        $parent = $this->makeUser('parent');
+        ParentStudent::create(['parent_id' => $parent->id, 'student_id' => $member->id, 'status' => 'active']);
+        $service = app(BroadcastService::class);
+        $admin = $this->superAdmin();
+
+        $audience = ['wilayas' => [25], 'levels' => ['3as'], 'cohort_id' => $cohort->id];
+        $this->assertSame(2, $service->count(['roles' => ['student']] + $audience, $admin));
+        $this->assertSame(4, $service->count(['roles' => ['student', 'teacher', 'parent']] + $audience, $admin));
+        $this->assertSame(2, $service->send(['roles' => ['student']] + $audience, 'شكرا', 'شكرا لكم جميعا', $admin));
+        $this->assertSame(1, $member->appNotifications()->where('type', BroadcastService::TYPE)->count());
+
+        // Without a cohort, the panel says how many people the wilaya leaves out.
+        $this->assertSame(1, $service->withoutWilaya(['roles' => ['student'], 'wilayas' => [25]], $admin));
     }
 
     public function test_small_student_groups_are_hidden_on_the_map(): void

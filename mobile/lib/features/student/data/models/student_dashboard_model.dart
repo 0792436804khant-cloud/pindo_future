@@ -55,6 +55,12 @@ class StudentEnrolledCohortItem {
 
   /// Classes are not counted down.
   final bool unlimitedSessions;
+
+  /// The paid time is over: the student is outside until it is renewed.
+  final bool hasEnded;
+
+  /// A payment receipt for this cohort waits for an answer.
+  final bool receiptPending;
   final StudentNextSession? nextSession;
   final List<StudentNextSession> upcomingSessions;
 
@@ -74,13 +80,32 @@ class StudentEnrolledCohortItem {
     this.renewal,
     this.isFree = false,
     this.unlimitedSessions = false,
+    this.hasEnded = false,
+    this.receiptPending = false,
     this.nextSession,
     this.upcomingSessions = const [],
   });
 
   String get packageName => CohortOffers.nameOf(packageType);
 
-  factory StudentEnrolledCohortItem.fromJson(Map<String, dynamic> json) {
+  /// Why this subscription should be renewed now; null when there is no hurry or nothing to pay.
+  String? get renewalReason {
+    if (!(renewal?.isPaid ?? false)) return null;
+    if (hasEnded) return 'انتهى اشتراكك يوم $endsAt. جدده لتعود إلى الحصص والمكتبة.';
+    if (liveAccess && !unlimitedSessions && remainingSessions == 0) {
+      return 'نفدت حصص اشتراكك. جدده لتدخل الحصة القادمة.';
+    }
+    final end = DateTime.tryParse(endsAt ?? '');
+    if (end != null && end.difference(DateTime.now()).inDays < 3) {
+      return 'ينتهي اشتراكك يوم $endsAt. جدده لتواصل دون انقطاع.';
+    }
+    if (liveAccess && !unlimitedSessions && remainingSessions == 1) {
+      return 'بقيت لك حصة واحدة. جدد اشتراكك لتواصل دون انقطاع.';
+    }
+    return null;
+  }
+
+  factory StudentEnrolledCohortItem.fromJson(Map<String, dynamic> json, {bool ended = false}) {
     final rawNext = json['next_session'] is Map<String, dynamic>
         ? StudentNextSession.fromJson(json['next_session'] as Map<String, dynamic>)
         : null;
@@ -131,6 +156,8 @@ class StudentEnrolledCohortItem {
           : null,
       isFree: json['is_free'] == true,
       unlimitedSessions: json['unlimited_sessions'] == true,
+      hasEnded: ended,
+      receiptPending: json['receipt_pending'] == true,
       nextSession: validNext,
       upcomingSessions: effectiveUpcoming,
     );
@@ -143,9 +170,16 @@ class StudentDashboardData {
   final StudentSubscriptionSummary subscriptions;
   final List<TodayScheduleItem> todaySchedule;
   final List<StudentEnrolledCohortItem> enrolledCohorts;
+
+  /// Paid subscriptions that are over and can be renewed.
+  final List<StudentEnrolledCohortItem> endedCohorts;
   final List<RecentRecordingItem> recentRecordings;
   final StudentAttendanceSummary attendance;
   final List<StudentNotificationItem> notifications;
+
+  /// What to renew now, the ended ones first.
+  List<StudentEnrolledCohortItem> get toRenew =>
+      [...endedCohorts, ...enrolledCohorts].where((c) => c.renewalReason != null).toList();
 
   const StudentDashboardData({
     required this.student,
@@ -153,6 +187,7 @@ class StudentDashboardData {
     required this.subscriptions,
     required this.todaySchedule,
     this.enrolledCohorts = const [],
+    this.endedCohorts = const [],
     required this.recentRecordings,
     required this.attendance,
     required this.notifications,
@@ -189,6 +224,10 @@ class StudentDashboardData {
       enrolledCohorts: (json['enrolled_cohorts'] as List<dynamic>? ?? [])
           .whereType<Map<String, dynamic>>()
           .map(StudentEnrolledCohortItem.fromJson)
+          .toList(),
+      endedCohorts: (json['ended_cohorts'] as List<dynamic>? ?? [])
+          .whereType<Map<String, dynamic>>()
+          .map((c) => StudentEnrolledCohortItem.fromJson(c, ended: true))
           .toList(),
       recentRecordings: (json['recent_recordings'] as List<dynamic>? ?? [])
           .map((e) => RecentRecordingItem.fromJson(e as Map<String, dynamic>))

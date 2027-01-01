@@ -1,5 +1,6 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:pindo_future_mobile/features/classroom/presentation/live_class_route.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/utils/course_visual_helper.dart';
 import '../../../../core/widgets/glassmorphism.dart';
@@ -936,7 +937,7 @@ class _TeacherCourseBuilderScreenState
     );
 
     Navigator.of(context).push(
-      MaterialPageRoute(
+      LiveClassRoute(
         builder: (_) => LiveClassroomScreen(
           sessionId: sessionId,
           controller: classroomController,

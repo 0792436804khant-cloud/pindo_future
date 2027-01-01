@@ -10,7 +10,7 @@ import '../../../library/data/repositories/library_repository_impl.dart';
 import '../../../library/presentation/controllers/library_controller.dart';
 import '../../../library/presentation/screens/cohort_library_screen.dart';
 import '../../../student/data/models/student_dashboard_model.dart';
-import '../../../student/presentation/widgets/modals/subscription_package_modal.dart';
+import '../../../student/presentation/widgets/renew_subscription_card.dart';
 import '../../../student/presentation/widgets/views/cohort_session_history_view.dart';
 
 /// A cohort as its member sees it: what is left of the subscription, the next classes, and the way to
@@ -82,7 +82,7 @@ class _MyCohortSheetState extends State<MyCohortSheet> {
       final response = await (widget.apiClient ?? ApiClient()).get('/student/dashboard', token: _token);
       final data = StudentDashboardData.fromJson(Map<String, dynamic>.from(response['data'] as Map));
       if (!mounted) return;
-      final mine = data.enrolledCohorts.where((c) => c.cohortId == widget.cohortId);
+      final mine = [...data.enrolledCohorts, ...data.endedCohorts].where((c) => c.cohortId == widget.cohortId);
       if (mine.isEmpty) {
         Navigator.of(context).pop(false);
         return;
@@ -136,7 +136,10 @@ class _MyCohortSheetState extends State<MyCohortSheet> {
                   onPressed: () => Navigator.of(context).pop(),
                 ),
               ]),
-              if (cohort != null)
+              if (cohort != null && cohort.hasEnded) ...[
+                const SizedBox(height: 6),
+                RenewSubscriptionCard(cohort: cohort, student: _student!, token: _token, onReceiptSubmitted: _load),
+              ] else if (cohort != null)
                 ..._details(cohort)
               else if (_failed) ...[
                 const Padding(
@@ -172,7 +175,7 @@ class _MyCohortSheetState extends State<MyCohortSheet> {
     final join = NotificationCenter.instance?.joinLiveHandler;
     final renewal = c.renewal;
     final canRenew = renewal != null && renewal.isPaid;
-    final warning = canRenew ? _warning(c) : null;
+    final warning = c.receiptPending ? 'وصلك قيد المراجعة. يُضاف اشتراكك الجديد فور قبوله.' : c.renewalReason;
     final about = widget.description?.trim() ?? '';
     return [
       Text('${c.subject} • ${c.teacherName}', style: const TextStyle(color: Colors.white70, fontSize: 13)),
@@ -250,19 +253,6 @@ class _MyCohortSheetState extends State<MyCohortSheet> {
     ];
   }
 
-  /// Said before it is too late, and only where there is something to pay.
-  String? _warning(StudentEnrolledCohortItem c) {
-    if (c.liveAccess && !c.unlimitedSessions && c.remainingSessions == 0) {
-      return 'نفدت حصص اشتراكك. جدد الدفع لتدخل الحصة القادمة.';
-    }
-    final end = DateTime.tryParse(c.endsAt ?? '');
-    if (end != null && end.difference(DateTime.now()).inDays < 3) return 'ينتهي اشتراكك قريباً. جدده لتواصل دون انقطاع.';
-    if (c.liveAccess && !c.unlimitedSessions && c.remainingSessions == 1) {
-      return 'بقيت لك حصة واحدة. جدد اشتراكك لتواصل دون انقطاع.';
-    }
-    return null;
-  }
-
   Widget _line(IconData icon, Color color, String label, String value) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 4),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -328,24 +318,5 @@ class _MyCohortSheetState extends State<MyCohortSheet> {
         onJoinLiveClassroom: (id) => NotificationCenter.instance?.joinLiveHandler?.call(id),
       );
 
-  void _renew() {
-    final c = _cohort!;
-    final offer = c.renewal!;
-    SubscriptionPackageModal.show(
-      context,
-      cohortId: c.cohortId,
-      cohortName: c.cohortName,
-      teacherName: c.teacherName,
-      subject: c.subject,
-      offers: offer.offers,
-      currentPackageType: c.packageType,
-      includedSessionsCount: offer.includedSessionsCount,
-      extraSessionsCount: offer.extraSessionsCount,
-      extraSessionsIsPaid: offer.extraSessionsIsPaid,
-      extraSessionPriceDzd: offer.extraSessionPrice,
-      studentToken: _token,
-      studentName: _student!.name,
-      studentEmail: _student!.email,
-    );
-  }
+  void _renew() => openRenewal(context, _cohort!, _student!, token: _token);
 }

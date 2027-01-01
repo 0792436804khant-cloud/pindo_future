@@ -9,6 +9,7 @@ import 'package:pindo_future_mobile/features/monetization/domain/entities/subscr
 import 'package:pindo_future_mobile/core/network/api_client.dart';
 import 'package:pindo_future_mobile/features/auth/data/datasources/auth_local_datasource.dart';
 import '../modals/subscription_package_modal.dart';
+import '../renew_subscription_card.dart';
 import '../modals/algerian_payment_sheet_modal.dart';
 
 class StudentSubscriptionsTab extends StatefulWidget {
@@ -149,6 +150,21 @@ class _StudentSubscriptionsTabState extends State<StudentSubscriptionsTab> {
                 const SizedBox(height: 16),
               ],
 
+              // Ended subscriptions come first: this is what the student has to do
+              if (dashboardData.endedCohorts.isNotEmpty) ...[
+                const Text('اشتراكات انتهت:', style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 10),
+                for (final c in dashboardData.endedCohorts) ...[
+                  RenewSubscriptionCard(
+                    cohort: c,
+                    student: dashboardData.student,
+                    receiptPending: pending.any((p) => p.cohortId == c.cohortId),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                const SizedBox(height: 6),
+              ],
+
               // Informational Tip
               Container(
                 padding: const EdgeInsets.all(12),
@@ -175,13 +191,15 @@ class _StudentSubscriptionsTabState extends State<StudentSubscriptionsTab> {
               const SizedBox(height: 18),
 
               // Enrolled Subscriptions
-              const Text(
-                'الأفواج والاشتراكات المنخرط بها:',
-                style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 12),
+              if (dashboardData.enrolledCohorts.isNotEmpty || dashboardData.endedCohorts.isEmpty) ...[
+                const Text(
+                  'الأفواج والاشتراكات المنخرط بها:',
+                  style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 12),
+              ],
 
-              if (dashboardData.enrolledCohorts.isEmpty)
+              if (dashboardData.enrolledCohorts.isEmpty && dashboardData.endedCohorts.isEmpty)
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(28),
@@ -523,8 +541,8 @@ class _StudentSubscriptionsTabState extends State<StudentSubscriptionsTab> {
           child: TextButton.icon(
             key: Key('payment_problem_${line.id}'),
             onPressed: () => _complain(line),
-            icon: const Icon(Icons.report_problem_outlined, size: 18, color: Color(0xFFFBBF24)),
-            label: const Text('لدي مشكلة', style: TextStyle(color: Color(0xFFFBBF24), fontSize: 12.5)),
+            icon: const Icon(Icons.help_outline_rounded, size: 16, color: Colors.white54),
+            label: const Text('مشكلة في هذا الدفع؟', style: TextStyle(color: Colors.white54, fontSize: 12)),
           ),
         ),
     ];
@@ -562,6 +580,10 @@ class _PaymentLine {
   final String reference;
   final String status;
   final int id;
+  final int cohortId;
+
+  /// Accepted, used to its end: what is due now is a renewal.
+  final bool isOver;
 
   /// The review took longer than promised.
   final bool isLate;
@@ -582,6 +604,8 @@ class _PaymentLine {
     required this.reference,
     required this.status,
     this.id = 0,
+    this.cohortId = 0,
+    this.isOver = false,
     this.isLate = false,
     this.rejectionReason = '',
     this.creditedDays = 0,
@@ -604,6 +628,8 @@ class _PaymentLine {
         reference: json['order_number']?.toString() ?? '',
         status: json['status']?.toString() ?? '',
         id: (json['id'] as num?)?.toInt() ?? 0,
+        cohortId: (json['cohort_id'] as num?)?.toInt() ?? 0,
+        isOver: json['subscription_over'] == true,
         isLate: json['status'] == 'pending' &&
             (DateTime.tryParse('${json['review_due_at']}')?.isBefore(DateTime.now()) ?? false),
         rejectionReason: json['status'] == 'failed' ? json['rejection_reason']?.toString() ?? '' : '',
@@ -628,6 +654,7 @@ class _PaymentLine {
   bool get isPending => status == 'pending';
 
   String get statusLabel => switch (status) {
+        'completed' when isOver => 'انتهى الاشتراك',
         'completed' => 'مقبول ومفعل ✓',
         'pending' => 'قيد المراجعة ⏱️',
         'refunded' => 'أُرجع المال',
@@ -635,6 +662,7 @@ class _PaymentLine {
       };
 
   Color get statusColor => switch (status) {
+        'completed' when isOver => const Color(0xFF94A3B8),
         'completed' => const Color(0xFF10B981),
         'pending' => const Color(0xFFF59E0B),
         'refunded' => const Color(0xFF94A3B8),

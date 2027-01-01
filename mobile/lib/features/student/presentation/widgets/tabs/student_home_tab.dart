@@ -1,4 +1,5 @@
 import 'package:pindo_future_mobile/features/student/presentation/widgets/pay_extra_session_button.dart';
+import 'package:pindo_future_mobile/features/student/presentation/widgets/renew_subscription_card.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:pindo_future_mobile/core/utils/session_window_helper.dart';
@@ -223,6 +224,12 @@ class _StudentHomeTabState extends State<StudentHomeTab> {
             // Search: teachers, live classes, schools, academies and cohorts
             SearchEntry(onSearch: (type) => widget.onSearch?.call(type)),
             const SizedBox(height: 18),
+
+            // A subscription that ended or is about to: seen first, and renewed from here
+            for (final c in widget.dashboardData.toRenew.take(3)) ...[
+              RenewSubscriptionCard(cohort: c, student: student, onReceiptSubmitted: widget.onRefresh),
+              const SizedBox(height: 12),
+            ],
 
             // 2. Teacher Stories Tray (شريط القصص المنشورة من طرف الأساتذة)
             _buildTeacherStoriesTray(),

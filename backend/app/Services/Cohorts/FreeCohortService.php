@@ -308,6 +308,7 @@ class FreeCohortService
 
     private function tell(int $userId, string $type, string $title, string $body, StudyCohort $cohort): void
     {
-        AppNotification::create(['user_id' => $userId, 'type' => $type, 'title' => $title, 'body' => $body, 'data' => ['cohort_id' => $cohort->id]]);
+        AppNotification::create(['user_id' => $userId, 'type' => $type, 'title' => $title, 'body' => $body,
+            'data' => ['cohort_id' => $cohort->id, 'teacher_id' => $cohort->teacher?->teacher_id]]);
     }
 }

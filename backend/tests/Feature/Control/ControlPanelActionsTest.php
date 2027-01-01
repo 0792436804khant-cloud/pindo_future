@@ -195,6 +195,20 @@ class ControlPanelActionsTest extends TestCase
         }
     }
 
+    public function test_broadcast_page_explains_an_empty_audience(): void
+    {
+        $this->makeUser('student', ['wilaya' => null]);
+        Livewire::test(BroadcastNotifications::class)
+            ->set('data.wilayas', [25])
+            ->assertSee('عدد المستلمين: 0')
+            ->assertSee('لم يكتبوا ولايتهم')
+            ->assertActionDisabled('send')
+            ->set('data.wilayas', [])
+            ->assertSee('عدد المستلمين: 1')
+            ->assertDontSee('لم يكتبوا ولايتهم')
+            ->assertActionEnabled('send');
+    }
+
     public function test_broadcast_page_sends_to_students(): void
     {
         $this->makeUser('student', ['wilaya' => 25]);

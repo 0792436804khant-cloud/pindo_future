@@ -126,14 +126,59 @@ class RenewalNoticeTest extends TestCase
         $this->pass();
         $this->assertSame(['subscription_ending'], $this->told());
 
+        $this->travelTo($member->ends_at->copy()->subHours(20)); // the last day
+        $this->pass();
+        $this->pass();
+        $this->assertSame(['subscription_ending', 'subscription_ending'], $this->told());
+
         $this->travelTo($member->ends_at->copy()->addHours(13)); // 23:00 of the last day
         $this->pass();
         $this->assertSame('suspended', $member->fresh()->status);
-        $this->assertCount(1, $this->told());
+        $this->assertCount(2, $this->told());
         $this->travel(10)->hours();
         $this->pass();
         $this->pass();
-        $this->assertSame(['subscription_ending', 'subscription_ended'], $this->told());
+        $this->assertSame(['subscription_ending', 'subscription_ending', 'subscription_ended'], $this->told());
+    }
+
+    public function test_someone_whose_subscription_ended_before_the_notices_existed_is_told_once(): void
+    {
+        $this->member(['status' => 'suspended', 'ends_at' => now()->subDays(3)]);
+        $this->member(['status' => 'suspended', 'ends_at' => now()->subDays(50)], $this->cohort('فوج قديم'));
+        $this->member(['status' => 'cancelled', 'ends_at' => now()->subDays(3)], $this->cohort('فوج مسترجع'));
+        $this->pass();
+        $this->pass();
+        $this->assertSame(['subscription_ended'], $this->told());
+    }
+
+    public function test_an_ended_subscription_shows_its_renewal_and_no_complaint(): void
+    {
+        $member = $this->member(['ends_at' => now()->addDays(20)]);
+        $order = fn (string $status) => Order::create(['user_id' => $this->student->id, 'cohort_id' => $this->cohort->id, 'order_number' => 'ORD_'.$status,
+            'amount' => 2500, 'currency' => 'DZD', 'status' => $status, 'package_type' => 'full_bundle', 'payment_method' => 'CCP']);
+        $order('completed');
+        $this->actingAs($this->student, 'sanctum');
+        $this->getJson('/api/v1/student/orders')->assertJsonPath('data.0.subscription_over', false)
+            ->assertJsonPath('data.0.complaint_reasons.0.key', 'not_activated');
+        $this->getJson('/api/v1/student/dashboard')->assertJsonCount(1, 'data.enrolled_cohorts')->assertJsonCount(0, 'data.ended_cohorts');
+
+        $this->travel(21)->days();
+        $this->pass();
+        $this->getJson('/api/v1/student/orders')->assertJsonPath('data.0.subscription_over', true)->assertJsonPath('data.0.complaint_reasons', []);
+        $this->getJson('/api/v1/student/dashboard')->assertJsonCount(0, 'data.enrolled_cohorts')
+            ->assertJsonPath('data.ended_cohorts.0.cohort_id', $this->cohort->id)
+            ->assertJsonPath('data.ended_cohorts.0.ends_at', $member->ends_at->toDateString())
+            ->assertJsonPath('data.ended_cohorts.0.receipt_pending', false)
+            ->assertJsonPath('data.ended_cohorts.0.renewal.bundle_price', 2500);
+
+        $order('pending');
+        \Illuminate\Support\Facades\Cache::flush();
+        $this->getJson('/api/v1/student/dashboard')->assertJsonPath('data.ended_cohorts.0.receipt_pending', true);
+
+        // A closed cohort cannot be renewed.
+        $this->cohort->update(['is_active' => false]);
+        \Illuminate\Support\Facades\Cache::flush();
+        $this->getJson('/api/v1/student/dashboard')->assertJsonCount(0, 'data.ended_cohorts');
     }
 
     public function test_someone_who_paid_is_not_asked_to_pay(): void

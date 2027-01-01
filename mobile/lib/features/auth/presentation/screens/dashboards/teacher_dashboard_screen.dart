@@ -1,6 +1,9 @@
 import 'dart:async';
 import '../../../../institutions/presentation/screens/teacher_institutions_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:pindo_future_mobile/core/notifications/notification_center.dart';
+import 'package:pindo_future_mobile/features/classroom/presentation/live_class_route.dart';
+import 'package:pindo_future_mobile/features/teachers/presentation/widgets/modals/cohort_members_modal.dart';
 import 'package:pindo_future_mobile/features/teachers/presentation/controllers/teacher_verification_controller.dart';
 import 'package:pindo_future_mobile/features/teachers/presentation/open_teacher_page.dart';
 import 'package:pindo_future_mobile/core/network/api_client.dart';
@@ -65,6 +68,21 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
     api: TeacherVerificationApi(tokenProvider: () async => _currentUser.token ?? await AuthLocalDataSourceImpl().getToken()),
   );
 
+  /// What a tapped notification can open here.
+  late final DashboardActions _actions = DashboardActions(
+    openTab: (index) {
+      if (!mounted) return;
+      _onTabSelected(index);
+      _fetchDashboardData();
+    },
+    openCohort: (cohortId) {
+      if (!mounted) return;
+      final cohort = _dashboard.cohorts.where((c) => c.id == cohortId).firstOrNull;
+      CohortMembersModal.show(context,
+          cohortId: cohortId, cohortName: cohort?.name ?? 'تلاميذ الفوج', onMembersChanged: _fetchDashboardData);
+    },
+  );
+
   @override
   void initState() {
     super.initState();
@@ -80,6 +98,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
         teachingYears: widget.user.teachingYears,
       ),
     );
+    NotificationCenter.instance?.dashboard = _actions;
     _fetchDashboardData();
     _verification.load();
     _notificationSyncTimer = Timer.periodic(const Duration(seconds: 60), (_) {
@@ -90,6 +109,8 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
   @override
   void dispose() {
     _notificationSyncTimer?.cancel();
+    final center = NotificationCenter.instance;
+    if (center != null && identical(center.dashboard, _actions)) center.dashboard = null;
     _verification.dispose();
     super.dispose();
   }
@@ -457,7 +478,7 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
 
     if (!mounted) return;
     await Navigator.of(context).push(
-      MaterialPageRoute(
+      LiveClassRoute(
         builder: (_) => LiveClassroomScreen(
           sessionId: targetSessionId,
           roomTitle: targetTitle,

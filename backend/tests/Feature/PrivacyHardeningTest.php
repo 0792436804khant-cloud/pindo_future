@@ -149,6 +149,9 @@ class PrivacyHardeningTest extends TestCase
         $this->postJson("/api/v1/teacher/cohorts/{$cohort->id}/members", ['student_identifier' => $student->email])->assertUnprocessable();
 
         $this->assertDatabaseHas('app_notifications', ['user_id' => $student->id, 'type' => 'cohort_invitation']);
+        // A tap opens the teacher's page on this cohort.
+        $invitation = \App\Models\AppNotification::where('user_id', $student->id)->where('type', 'cohort_invitation')->sole();
+        $this->assertEquals(['cohort_id' => $cohort->id, 'teacher_id' => $cohort->teacher->teacher_id], $invitation->data);
         $this->assertSame(0, $cohort->fresh()->enrolled_count);
         $this->actingAs($student, 'sanctum')->postJson("/api/v1/sessions/{$session->session_id}/token")->assertForbidden();
     }

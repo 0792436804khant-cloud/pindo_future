@@ -1,5 +1,6 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:pindo_future_mobile/features/classroom/presentation/live_class_route.dart';
 import 'package:pindo_future_mobile/features/support/presentation/support_widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
@@ -143,7 +144,7 @@ class _TeacherShowcaseScreenState extends State<TeacherShowcaseScreen> {
     );
 
     Navigator.of(context).push(
-      MaterialPageRoute(
+      LiveClassRoute(
         builder: (_) => LiveClassroomScreen(
           sessionId: sessionId,
           controller: classroomController,

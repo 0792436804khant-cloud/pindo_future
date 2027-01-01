@@ -219,7 +219,11 @@ class CohortJoinRequestService
     {
         AppNotification::create([
             'user_id' => $userId, 'type' => $type, 'title' => $title, 'body' => $body,
-            'data' => ['cohort_id' => $request->cohort_id, 'join_request_id' => $request->id],
+            'data' => [
+                'cohort_id' => $request->cohort_id,
+                'teacher_id' => $request->cohort?->teacher?->teacher_id,
+                'join_request_id' => $request->id,
+            ],
         ]);
     }
 }

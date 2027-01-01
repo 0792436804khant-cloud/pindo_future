@@ -8,6 +8,7 @@ use App\Models\ClassroomAttendance;
 use App\Models\ClassroomSession;
 use App\Models\CohortMember;
 use App\Models\CreditLedger;
+use App\Models\Order;
 use App\Models\SessionRecording;
 use App\Models\StudyCohort;
 use Carbon\Carbon;
@@ -17,6 +18,9 @@ use Illuminate\Http\Request;
 
 class StudentDashboardController extends Controller
 {
+    /** How long an ended subscription stays in the app with its renewal button. */
+    private const ENDED_SHOWN_DAYS = 90;
+
     /**
      * Retrieve complete unified student dashboard payload.
      * Aligns with Pindo Future Student Module Specification.
@@ -140,9 +144,32 @@ class StudentDashboardController extends Controller
                         ];
                     })->toArray();
 
+                // What renewing costs today; null when there is nothing to pay or the cohort is closed.
+                $renewal = fn (StudyCohort $cohort): ?array => $cohort->is_active && ! $cohort->isFree() ? [
+                        'offers' => $cohort->offers(),
+                        'sells_live' => $cohort->sells_live,
+                        'sells_library' => $cohort->sells_library,
+                        'sells_bundle' => $cohort->sells_bundle,
+                        // Read by app versions from before separate offers.
+                        'live_price' => (int) round((float) $cohort->live_sessions_price),
+                        'library_price' => (int) round((float) $cohort->library_price),
+                        'bundle_price' => (int) round((float) $cohort->bundle_price),
+                        'include_library' => (bool) $cohort->include_library,
+                        'included_sessions_count' => (int) ($cohort->included_sessions_count ?? 8),
+                        'extra_sessions_count' => (int) ($cohort->extra_sessions_count ?? 0),
+                        'extra_sessions_is_paid' => (bool) $cohort->extra_sessions_is_paid,
+                        'extra_session_price' => (int) round((float) $cohort->extra_session_price_dzd),
+                ] : null;
+
+                $receiptsUnderReview = Order::where('user_id', $user->id)
+                    ->whereNotNull('cohort_id')
+                    ->whereNull('classroom_session_id')
+                    ->where('status', Order::STATUS_PENDING)
+                    ->pluck('cohort_id');
+
                 $enrolledCohorts = $activeMemberships
                     ->filter(fn ($m) => $m->cohort !== null)
-                    ->map(function ($m) use ($upcomingCohortSessions, $formatSessionPayload, $remainingCredits) {
+                    ->map(function ($m) use ($upcomingCohortSessions, $formatSessionPayload, $remainingCredits, $renewal, $receiptsUnderReview) {
                         $cohort = $m->cohort->asSeenByStudents();
                         $quota = $m->shownQuota($cohort->sessionsPerCycle());
                         $attended = (int) ($m->sessions_attended ?? 0);
@@ -168,21 +195,8 @@ class StudentDashboardController extends Controller
                             'package_type' => $m->package_type ?? StudyCohort::PACKAGE_FULL_BUNDLE,
                             'ends_at' => $m->ends_at?->toDateString(),
                             // Today's prices, for renewing or changing the package.
-                            'renewal' => $cohort->is_active && ! $cohort->isFree() ? [
-                                'offers' => $cohort->offers(),
-                                'sells_live' => $cohort->sells_live,
-                                'sells_library' => $cohort->sells_library,
-                                'sells_bundle' => $cohort->sells_bundle,
-                                // Read by app versions from before separate offers.
-                                'live_price' => (int) round((float) $cohort->live_sessions_price),
-                                'library_price' => (int) round((float) $cohort->library_price),
-                                'bundle_price' => (int) round((float) $cohort->bundle_price),
-                                'include_library' => (bool) $cohort->include_library,
-                                'included_sessions_count' => (int) ($cohort->included_sessions_count ?? 8),
-                                'extra_sessions_count' => (int) ($cohort->extra_sessions_count ?? 0),
-                                'extra_sessions_is_paid' => (bool) $cohort->extra_sessions_is_paid,
-                                'extra_session_price' => (int) round((float) $cohort->extra_session_price_dzd),
-                            ] : null,
+                            'renewal' => $renewal($cohort),
+                            'receipt_pending' => $receiptsUnderReview->contains($cohort->id),
                             'next_session' => $cohortNext ? $formatSessionPayload($cohortNext) : null,
                             'upcoming_sessions' => $cohortSessionsList
                                 ->map(fn (ClassroomSession $s) => $formatSessionPayload($s))
@@ -190,6 +204,33 @@ class StudentDashboardController extends Controller
                                 ->toArray(),
                         ];
                     })->values()->toArray();
+
+                // Paid subscriptions that ended and can be renewed. Apart from the list above, which older
+                // apps read as "inside the cohort".
+                $endedMemberships = CohortMember::where('student_id', $user->id)
+                    ->whereIn('status', ['active', 'suspended'])
+                    ->whereBetween('ends_at', [$now->copy()->subDays(self::ENDED_SHOWN_DAYS), $now])
+                    ->with('cohort.teacher:id,name')
+                    ->orderByDesc('ends_at')
+                    ->get();
+                $endedCohorts = $endedMemberships
+                    ->filter(fn ($m) => $m->cohort !== null)
+                    ->map(function ($m) use ($renewal, $receiptsUnderReview) {
+                        $cohort = $m->cohort->asSeenByStudents();
+
+                        return [
+                            'cohort_id' => $cohort->id,
+                            'cohort_name' => $cohort->name ?? 'فوج دراسي',
+                            'subject' => $cohort->subject ?? 'مادة دراسية',
+                            'teacher_name' => $cohort->teacher?->name ?? 'الأستاذ',
+                            'package_type' => $m->package_type ?? StudyCohort::PACKAGE_FULL_BUNDLE,
+                            'ends_at' => $m->ends_at->toDateString(),
+                            'receipt_pending' => $receiptsUnderReview->contains($cohort->id),
+                            'renewal' => $renewal($cohort),
+                        ];
+                    })
+                    ->filter(fn (array $c) => $c['renewal'] !== null)
+                    ->values()->toArray();
 
                 // 4. Protected Recordings across Enrolled Library Cohorts (Real Data)
                 $libraryCohortIds = $activeMemberships
@@ -289,6 +330,7 @@ class StudentDashboardController extends Controller
                     ],
                     'today_schedule' => $todaySchedule,
                     'enrolled_cohorts' => $enrolledCohorts,
+                    'ended_cohorts' => $endedCohorts,
                     'recent_recordings' => $recentRecordings,
                     'attendance' => [
                         'attendance_rate' => $attendanceRate,

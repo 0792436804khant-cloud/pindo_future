@@ -12,16 +12,20 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Tells a student in time that a paid subscription must be renewed: one class left, the last class,
- * classes used up, a few days before the end, and at the end. Free cohorts have nothing to renew.
+ * classes used up, three days and one day before the end, and at the end. Free cohorts have nothing to renew.
  */
 class RenewalNoticeService
 {
     public const ENDING = 'ending';
+    public const LAST_DAY = 'last_day';
     public const ENDED = 'ended';
     public const SESSIONS_USED = 'sessions_used';
     public const LIBRARY_ENDED = 'library_ended';
 
     private const DAYS_BEFORE_END = 3;
+
+    /** Someone whose subscription ended this recently and was never told is still told. */
+    private const DAYS_AFTER_END = 30;
 
     /** The last class is announced when it begins; this one follows when it is over. */
     private const HOURS_AFTER_LAST_CLASS = 3;
@@ -79,7 +83,12 @@ class RenewalNoticeService
     public function sendDue(): int
     {
         $this->queue(self::ENDING, CohortMember::where('status', 'active')
-            ->whereBetween('ends_at', [now(), now()->addDays(self::DAYS_BEFORE_END)])->get());
+            ->whereBetween('ends_at', [now()->addDay(), now()->addDays(self::DAYS_BEFORE_END)])->get());
+        $this->queue(self::LAST_DAY, CohortMember::where('status', 'active')
+            ->whereBetween('ends_at', [now(), now()->addDay()])->get());
+        // Also those that ended before these notices existed, or that were closed in another way.
+        $this->queue(self::ENDED, CohortMember::where('status', 'suspended')
+            ->whereBetween('ends_at', [now()->subDays(self::DAYS_AFTER_END), now()])->get());
         $this->queue(self::SESSIONS_USED, CohortMember::where('status', 'active')
             ->where('live_access', true)
             ->where('sessions_quota', '>', 0)
@@ -127,6 +136,8 @@ class RenewalNoticeService
             [$type, $title, $body] = match ($notice->kind) {
                 self::ENDING => [AppNotification::TYPE_SUBSCRIPTION_ENDING, 'اشتراكك ينتهي قريباً',
                     "ينتهي اشتراكك في فوج «{$cohort->name}» يوم {$day}. جدده الآن لتواصل دون انقطاع."],
+                self::LAST_DAY => [AppNotification::TYPE_SUBSCRIPTION_ENDING, 'آخر يوم في اشتراكك',
+                    "ينتهي اشتراكك في فوج «{$cohort->name}» خلال 24 ساعة. جدده الآن حتى لا تفوتك الحصة القادمة."],
                 self::ENDED => [AppNotification::TYPE_SUBSCRIPTION_ENDED, 'انتهى اشتراكك',
                     "انتهى اشتراكك في فوج «{$cohort->name}». جدد الدفع لتعود إلى الفوج."],
                 self::SESSIONS_USED => [AppNotification::TYPE_SUBSCRIPTION_SESSIONS_USED, 'نفدت حصص اشتراكك',
@@ -145,6 +156,8 @@ class RenewalNoticeService
         $active = $member->status === 'active' && ! $member->hasEnded();
 
         return match ($notice->kind) {
+            // Less than a day left: the last-day notice says it.
+            self::ENDING => $active && $member->ends_at?->gt(now()->addDay()) && $notice->cycle === $this->cycle($notice->kind, $member),
             self::ENDED => $member->status === 'suspended' && $notice->cycle === $this->cycle($notice->kind, $member),
             self::LIBRARY_ENDED => $active && ! $member->hasLibraryNow(),
             self::SESSIONS_USED => $active && ! $member->hasRemainingQuota() && $notice->cycle === $this->cycle($notice->kind, $member),

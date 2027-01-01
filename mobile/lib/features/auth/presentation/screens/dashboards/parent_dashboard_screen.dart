@@ -1,5 +1,6 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:pindo_future_mobile/core/notifications/notification_center.dart';
 import 'package:pindo_future_mobile/features/teachers/presentation/open_teacher_page.dart';
 import 'package:pindo_future_mobile/features/search/presentation/open_search.dart';
 import 'package:pindo_future_mobile/features/search/presentation/search_screen.dart';
@@ -47,12 +48,27 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
   static const Color _brightCyan = Color(0xFF00E5FF);
   static const Color _neonGreen = Color(0xFF10B981);
 
+  /// What a tapped notification can open here.
+  late final DashboardActions _actions = DashboardActions(openTab: (index) {
+    if (!mounted) return;
+    _parentController?.setActiveTab(index);
+    _parentController?.loadChildren();
+  });
+
+  @override
+  void dispose() {
+    final center = NotificationCenter.instance;
+    if (center != null && identical(center.dashboard, _actions)) center.dashboard = null;
+    super.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
     if (widget.parentController != null) {
       _parentController = widget.parentController;
       _isInitializing = false;
+      NotificationCenter.instance?.dashboard = _actions;
     } else {
       _initController();
     }
@@ -79,6 +95,7 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
           _parentController = controller;
           _isInitializing = false;
         });
+        NotificationCenter.instance?.dashboard = _actions;
       }
     } catch (e) {
       if (mounted) {

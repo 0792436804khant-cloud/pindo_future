@@ -8,6 +8,15 @@ import 'package:pindo_future_mobile/features/notifications/data/models/app_notif
 
 import 'local_notifier.dart';
 
+/// What the dashboard on screen can open for a notification.
+class DashboardActions {
+  final void Function(int index) openTab;
+  final void Function(int recordingId)? openRecording;
+  final void Function(int cohortId)? openCohort;
+
+  const DashboardActions({required this.openTab, this.openRecording, this.openCohort});
+}
+
 /// Single source of truth for the signed-in user's notifications, shared by every screen
 /// (bell badge, center sheet, live banner) so they never disagree with each other.
 ///
@@ -89,6 +98,47 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
   /// Set by the student dashboard: opens the live classroom for a session id.
   void Function(String sessionId)? joinLiveHandler;
 
+  DashboardActions? _dashboard;
+  void Function(DashboardActions dashboard)? _waitingForDashboard;
+
+  /// Set by each dashboard when it can show its sections, and null when it goes away.
+  set dashboard(DashboardActions? value) {
+    _dashboard = value;
+    final waiting = _waitingForDashboard;
+    if (value == null || waiting == null) return;
+    _waitingForDashboard = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (identical(_dashboard, value)) waiting(value);
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  DashboardActions? get dashboard => _dashboard;
+
+  /// Runs [action] on the dashboard, or as soon as it is ready when a notification started the app.
+  void withDashboard(void Function(DashboardActions dashboard) action) {
+    final current = _dashboard;
+    if (current != null) {
+      action(current);
+    } else {
+      _waitingForDashboard = action;
+    }
+  }
+
+  /// The listed notification a tap is about. One sent to a whole cohort comes without its own number:
+  /// it is the newest of the same kind about the same thing.
+  AppNotificationModel? match(Map<String, dynamic> data) {
+    final id = int.tryParse('${data['notification_id'] ?? ''}');
+    for (final n in _items) {
+      if (id != null ? n.id == id : _isSameNews(n, data)) return n;
+    }
+    return null;
+  }
+
+  static bool _isSameNews(AppNotificationModel n, Map<String, dynamic> data) =>
+      n.type == data['type'] &&
+      const ['session_id', 'cohort_id', 'scheduled_at', 'teacher_id'].every((key) => '${n.data[key] ?? ''}' == '${data[key] ?? ''}');
+
   /// Set by the notification scope: what to do when a notification is tapped
   /// (from the tray, the browser, or the banner).
   void Function(Map<String, dynamic> data)? openHandler;
@@ -114,6 +164,8 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
     if (!_incoming.isClosed) _incoming.close();
     joinLiveHandler = null;
     openHandler = null;
+    _dashboard = null;
+    _waitingForDashboard = null;
   }
 
   @override
@@ -280,7 +332,7 @@ class NotificationCenter extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Handles a tap on a notification coming from outside the list (tray, browser, banner).
   void handleOpen(Map<String, dynamic> data) {
-    final id = int.tryParse('${data['notification_id'] ?? ''}');
+    final id = int.tryParse('${data['notification_id'] ?? ''}') ?? match(data)?.id;
     if (id != null) markRead(id);
     openHandler?.call(data);
   }

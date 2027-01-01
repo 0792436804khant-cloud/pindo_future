@@ -6,6 +6,8 @@ import 'package:pindo_future_mobile/features/cohorts/presentation/widgets/free/j
 import 'package:pindo_future_mobile/features/cohorts/presentation/widgets/my_cohort_sheet.dart';
 import 'package:pindo_future_mobile/features/support/presentation/support_screens.dart';
 import 'package:pindo_future_mobile/features/teachers/presentation/open_teacher_page.dart';
+import 'package:pindo_future_mobile/features/teachers/presentation/widgets/modals/teacher_cohort_library_modal.dart';
+import 'package:pindo_future_mobile/core/constants/api_constants.dart';
 import 'package:pindo_future_mobile/core/network/api_client.dart';
 import 'package:pindo_future_mobile/core/notifications/local_notifier.dart';
 import 'package:pindo_future_mobile/core/notifications/notification_center.dart';
@@ -14,9 +16,13 @@ import 'package:pindo_future_mobile/core/notifications/push_service.dart';
 import 'package:pindo_future_mobile/features/auth/data/datasources/auth_local_datasource.dart';
 import 'package:pindo_future_mobile/features/auth/domain/entities/user.dart';
 import 'package:pindo_future_mobile/features/auth/presentation/controllers/auth_controller.dart';
+import 'package:pindo_future_mobile/features/classroom/presentation/live_class_route.dart';
+import 'package:pindo_future_mobile/features/institutions/presentation/screens/teacher_institutions_screen.dart';
 import 'package:pindo_future_mobile/features/notifications/data/datasources/notification_remote_datasource.dart';
 import 'package:pindo_future_mobile/features/notifications/data/models/app_notification_model.dart';
+import 'package:url_launcher/url_launcher.dart';
 
+import '../notification_destination.dart';
 import 'floating_live_alert_banner.dart';
 import 'notification_center_sheet.dart';
 import 'notification_permission_prompt.dart';
@@ -140,48 +146,96 @@ class _NotificationScopeState extends State<NotificationScope> {
     if (n.channel == 'live') _showBanner(n);
   }
 
+  /// Opens what the notification is about, wherever the tap came from: the list, the banner, the
+  /// phone's tray or the browser.
   void _handleOpen(Map<String, dynamic> data) {
     if (!mounted) return;
-    final sessionId = data['session_id']?.toString();
-    final isLive = data['channel'] == 'live' || data['channel'] == 'pindo_live' || data['type'] == 'live_session_started';
+    final to = NotificationDestination.of(data, widget.user.role);
     final join = _center.joinLiveHandler;
-    if (isLive && sessionId != null && sessionId.isNotEmpty && join != null) {
+    if (to.target == NotificationTarget.live && join != null) {
       _hideBanner();
-      join(sessionId);
+      join('${data['session_id']}');
       return;
     }
-    final caseId = int.tryParse('${data['case_id']}');
-    if (data['type'] == 'support_case' && caseId != null) {
-      Navigator.of(context).push(MaterialPageRoute<void>(
-        builder: (_) => SupportConversationScreen(type: data['case_type'] == 'report' ? 'reports' : 'cases', id: caseId),
-      ));
+    // Someone in a live class stays in it: they read the message above the class.
+    if (LiveClassRoute.isOpen) {
+      unawaited(_showMessage(data));
       return;
     }
-    final teacherId = data['teacher_id']?.toString() ?? '';
-    if (data['type'] == 'teacher_new_cohort' && teacherId.isNotEmpty) {
-      openTeacherPage(Navigator.of(context),
-          teacherId: teacherId, viewer: widget.user, cohortId: int.tryParse('${data['cohort_id']}'));
-      return;
-    }
-    final cohortId = int.tryParse('${data['cohort_id']}');
-    if (data['action'] == 'renew' && cohortId != null) {
-      // Ended already: the teacher's page offers to come back.
-      void comeBack() {
-        if (mounted && teacherId.isNotEmpty) {
-          openTeacherPage(Navigator.of(context), teacherId: teacherId, viewer: widget.user, cohortId: cohortId);
-        }
-      }
 
-      data['type'] == 'subscription_ended' && teacherId.isNotEmpty
-          ? comeBack()
-          : showMyCohort(context, cohortId: cohortId, onNotMember: comeBack);
+    final navigator = Navigator.of(context);
+    switch (to.target) {
+      case NotificationTarget.supportCase:
+        navigator.push(MaterialPageRoute<void>(builder: (_) => SupportConversationScreen(type: to.page!, id: to.id!)));
+      case NotificationTarget.teacherPage:
+        openTeacherPage(navigator, teacherId: to.teacherId!, viewer: widget.user, cohortId: to.id);
+      case NotificationTarget.myCohort:
+        showMyCohort(context, cohortId: to.id!, onNotMember: () {
+          if (!mounted) return;
+          // Not inside (any more): the teacher's page shows what is open now.
+          if (to.teacherId != null) {
+            openTeacherPage(navigator, teacherId: to.teacherId!, viewer: widget.user, cohortId: to.id);
+          } else {
+            unawaited(_showMessage(data));
+          }
+        });
+      case NotificationTarget.recording:
+        _center.withDashboard((d) => d.openRecording?.call(to.id!));
+      case NotificationTarget.cohortStudents:
+        _center.withDashboard((d) => d.openCohort?.call(to.id!));
+      case NotificationTarget.joinRequests:
+        JoinRequestsSheet.show(context, cohortId: to.id);
+      case NotificationTarget.teacherLibrary:
+        TeacherCohortLibraryModal.show(context);
+      case NotificationTarget.teacherInstitutions:
+        navigator.push(MaterialPageRoute<void>(builder: (_) => const TeacherInstitutionsScreen()));
+      case NotificationTarget.tab:
+        navigator.popUntil((route) => route.isFirst); // the section is behind whatever is open
+        _center.withDashboard((d) => d.openTab(to.tab!));
+      case NotificationTarget.controlCenter:
+        unawaited(launchUrl(Uri.parse('${ApiConstants.webOrigin}/control/${to.page}'), mode: LaunchMode.externalApplication));
+      case NotificationTarget.live || NotificationTarget.message:
+        unawaited(_showMessage(data));
+    }
+  }
+
+  /// The whole text of a notification that has nothing else to open.
+  Future<void> _showMessage(Map<String, dynamic> data) async {
+    if (_center.match(data) == null) await _center.sync(ring: false);
+    if (!mounted) return;
+    final item = _center.match(data);
+    if (item == null) {
+      unawaited(NotificationCenterSheet.show(context, _center));
       return;
     }
-    if (data['type'] == 'cohort_join_requested') {
-      JoinRequestsSheet.show(context, cohortId: int.tryParse('${data['cohort_id']}'));
-      return;
-    }
-    NotificationCenterSheet.show(context, _center);
+    await showDialog<void>(
+      context: context,
+      builder: (dialog) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          key: const Key('notification_message'),
+          backgroundColor: const Color(0xFF0F172A),
+          title: Text(item.title, style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.bold)),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SelectableText(item.body, style: const TextStyle(color: Colors.white, fontSize: 14.5, height: 1.7)),
+                const SizedBox(height: 12),
+                Text(item.timeAgo, style: const TextStyle(color: Colors.white54, fontSize: 12)),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialog).pop(),
+              child: const Text('حسناً', style: TextStyle(color: Color(0xFF00E5FF), fontWeight: FontWeight.bold)),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   void _showBanner(AppNotificationModel n) {
