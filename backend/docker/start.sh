@@ -89,6 +89,8 @@ done) &
     sleep 60
     artisan pindo:scan-live-alerts >/dev/null 2>&1 || true
     artisan pindo:alert-late-receipts >/dev/null 2>&1 || true
+    # Finished classes: absences use a class of the quota, a class the teacher missed does not.
+    artisan pindo:settle-classes >/dev/null 2>&1 || true
 done) &
 
 (while true; do

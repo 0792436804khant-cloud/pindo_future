@@ -63,6 +63,14 @@ class RenewalNoticeService
             .($renews ? ' يرجى تجديد اشتراكك قبل الحصة القادمة.' : ''));
     }
 
+    /** Called when a missed class is taken; with none left, sendDue() tells it. */
+    public function absenceCounted(CohortMember $member): void
+    {
+        if ((int) $member->sessions_quota - (int) $member->sessions_attended === 1) {
+            $this->sessionCounted($member);
+        }
+    }
+
     /** Remembers that these subscriptions or libraries just ended; told by the next sendDue(). */
     public function queue(string $kind, iterable $members): void
     {
@@ -97,6 +105,7 @@ class RenewalNoticeService
             ->whereNotExists(fn ($q) => $q->from('session_quota_uses')
                 ->whereColumn('session_quota_uses.cohort_id', 'cohort_members.cohort_id')
                 ->whereColumn('session_quota_uses.student_id', 'cohort_members.student_id')
+                ->where('session_quota_uses.absent', false)
                 ->where('session_quota_uses.created_at', '>', now()->subHours(self::HOURS_AFTER_LAST_CLASS)))
             ->get());
 

@@ -11,7 +11,8 @@ use Illuminate\Support\Facades\DB;
 /**
  * Counts the sessions of a subscription. A student uses one session of the quota the first time
  * they enter a regular class; coming back to the same class is free. The server counts when it
- * hands out the entry token, so nothing depends on what the app reports.
+ * hands out the entry token, so nothing depends on what the app reports. A class the student
+ * missed is used up too, once it is over and the teacher did teach it (ClassSettlementService).
  */
 class SessionQuotaService
 {
@@ -68,6 +69,59 @@ class SessionQuotaService
             $this->renewals->sessionCounted($member);
 
             return true;
+        });
+    }
+
+    /** The class was taught and this member did not come. True when it was written down. */
+    public function countAbsence(ClassroomSession $session, int $memberId): bool
+    {
+        return DB::transaction(function () use ($session, $memberId) {
+            $member = CohortMember::whereKey($memberId)->lockForUpdate()->first();
+            $quota = (int) ($member?->sessions_quota ?? 8);
+            if (! $member || ($quota > 0 && $member->sessions_attended >= $quota)) {
+                return false; // the subscription did not cover this class
+            }
+            $written = DB::table('session_quota_uses')->insertOrIgnore([
+                'cohort_id' => $session->cohort_id,
+                'classroom_session_id' => $session->id,
+                'student_id' => $member->student_id,
+                'absent' => true,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+            if ($written === 0) {
+                return false;
+            }
+            // Without a limit there is nothing to use up; the absence is only remembered.
+            if ($quota > 0) {
+                $member->update([
+                    'sessions_attended' => $member->sessions_attended + 1,
+                    'sessions_absent' => $member->sessions_absent + 1,
+                ]);
+                $this->renewals->absenceCounted($member);
+            }
+
+            return true;
+        });
+    }
+
+    /**
+     * The teacher did not teach this class: whoever entered gets it back.
+     *
+     * @return list<int> their ids
+     */
+    public function giveBack(ClassroomSession $session): array
+    {
+        return DB::transaction(function () use ($session) {
+            $uses = DB::table('session_quota_uses')->where('classroom_session_id', $session->id);
+            $studentIds = (clone $uses)->where('absent', false)->pluck('student_id')->map(fn ($id) => (int) $id)->all();
+            CohortMember::where('cohort_id', $session->cohort_id)->whereIn('student_id', $studentIds)
+                ->where('sessions_attended', '>', 0)
+                ->orderBy('id')->lockForUpdate()->get()
+                ->each(fn (CohortMember $m) => $m->update(['sessions_attended' => $m->sessions_attended - 1]));
+            $uses->delete();
+
+            return $studentIds;
         });
     }
 }

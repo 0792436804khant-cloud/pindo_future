@@ -24,6 +24,11 @@ class ClassroomSession extends Model
     public const CATEGORY_EXTRA_FREE = 'extra_free';
     public const CATEGORY_EXTRA_PAID = 'extra_paid';
 
+    /** How a finished class counts in the students' quotas (`quota_outcome`, see ClassSettlementService). */
+    public const OUTCOME_HELD = 'held';
+    public const OUTCOME_NOT_HELD = 'not_held';
+    public const OUTCOME_UNKNOWN = 'unknown';
+
     public const EARLY_JOIN_LEAD_MINUTES = 15;
     public const GRACE_END_MINUTES = 30;
 
@@ -376,6 +381,13 @@ class ClassroomSession extends Model
         }
 
         return $this->getBroadcastWindow($referenceNow)['state'] === 'expired';
+    }
+
+    /** The teacher never started it, or did not stay to teach it. */
+    public function wasMissedByTeacher(): bool
+    {
+        return $this->quota_outcome === self::OUTCOME_NOT_HELD && $this->isEnded()
+            || $this->isScheduled() && $this->isExpired();
     }
 
     /**
