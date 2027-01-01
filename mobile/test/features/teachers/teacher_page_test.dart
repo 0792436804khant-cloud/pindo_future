@@ -157,7 +157,7 @@ void main() {
 
   Map<String, dynamic> enrolled({bool free = false, int left = 1, bool live = false}) => {
         'cohort_id': 1, 'cohort_name': 'فوج البكالوريا', 'subject': 'الرياضيات', 'teacher_name': 'prof de math',
-        'sessions_quota': 8, 'sessions_attended': 8 - left, 'remaining_sessions': left, 'has_remaining_sessions': left > 0,
+        'sessions_quota': 8, 'sessions_attended': 8 - left, 'sessions_absent': free ? 0 : 2, 'remaining_sessions': left, 'has_remaining_sessions': left > 0,
         'unlimited_sessions': free, 'is_free': free, 'live_access': true, 'library_access': true, 'package_type': 'full_bundle',
         'ends_at': free ? null : DateTime.now().add(const Duration(days: 20)).toIso8601String().substring(0, 10),
         'renewal': free ? null : {'sells_live': true, 'live_price': 2500, 'sells_library': false, 'sells_bundle': true, 'bundle_price': 3500},
@@ -176,6 +176,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('my_cohort_sheet')), findsOneWidget);
       expect(find.text('بقيت 1 من 8'), findsOneWidget);
+      expect(find.text('حصص غبت عنها'), findsOneWidget);
+      expect(find.byKey(const Key('absence_rule')), findsOneWidget);
       expect(find.text('الدوال الأسية'), findsOneWidget);
       expect(find.byKey(const Key('my_cohort_warning')), findsOneWidget);
       expect(find.textContaining('ملاحظة الخصوصية'), findsNothing);
@@ -194,6 +196,7 @@ void main() {
     await tester.tap(find.byKey(const Key('teacher_cohort_details_1')));
     await tester.pumpAndSettle();
     expect(find.text('دون حد'), findsOneWidget);
+    expect(find.byKey(const Key('absence_rule')), findsNothing);
     expect(find.byKey(const Key('my_cohort_renew')), findsNothing);
     expect(find.byKey(const Key('my_cohort_warning')), findsNothing);
     await tester.tap(find.byKey(const Key('my_cohort_library')));

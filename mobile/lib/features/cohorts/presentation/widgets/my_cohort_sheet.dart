@@ -196,6 +196,18 @@ class _MyCohortSheetState extends State<MyCohortSheet> {
           if (c.liveAccess)
             _line(Icons.sensors_rounded, _cyan, 'الحصص المباشرة',
                 c.unlimitedSessions ? 'دون حد' : 'بقيت ${c.remainingSessions} من ${c.sessionsQuota}'),
+          if (c.liveAccess && !c.unlimitedSessions) ...[
+            if (c.sessionsAbsent > 0)
+              _line(Icons.event_busy_rounded, _amber, 'حصص غبت عنها', '${c.sessionsAbsent}'),
+            const Padding(
+              padding: EdgeInsets.only(bottom: 6),
+              child: Text(
+                'الحصة التي تغيب عنها تُحسب من رصيدك. وإذا غاب الأستاذ فلا تُحسب عليك.',
+                key: Key('absence_rule'),
+                style: TextStyle(color: Colors.white54, fontSize: 11.5, height: 1.45),
+              ),
+            ),
+          ],
           _line(Icons.video_library_rounded, c.libraryAccess ? _cyan : Colors.white38, 'المكتبة',
               c.libraryAccess ? 'مفتوحة لك' : 'غير مشمولة في باقتك'),
           if (c.endsAt != null) _line(Icons.event_rounded, _amber, 'ينتهي اشتراكك في', c.endsAt!),

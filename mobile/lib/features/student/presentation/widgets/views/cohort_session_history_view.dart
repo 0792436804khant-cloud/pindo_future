@@ -274,8 +274,16 @@ class _CohortSessionHistoryViewState extends State<CohortSessionHistoryView> {
                       _statPill('كل الحصص:', '${_allSessions.length}'),
                       _statPill('حضرت:', '$_attended'),
                       if (_absent > 0) _statPill('غبت:', '$_absent'),
+                      if (_notHeld > 0) _statPill('لم تُعقد:', '$_notHeld'),
                     ],
                   ),
+                  if (!widget.unlimitedSessions) ...[
+                    const SizedBox(height: 8),
+                    const Text(
+                      'الحصة التي تغيب عنها تُحسب من رصيدك. وإذا غاب الأستاذ فلا تُحسب عليك.',
+                      style: TextStyle(color: Colors.white54, fontSize: 11, height: 1.45),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -365,6 +373,7 @@ class _CohortSessionHistoryViewState extends State<CohortSessionHistoryView> {
   // Only what the roll call and the live class recorded.
   int get _attended => _allSessions.where((s) => s['status'] == 'حاضر' || s['status'] == 'متأخر').length;
   int get _absent => _allSessions.where((s) => s['status'] == 'غائب').length;
+  int get _notHeld => _allSessions.where((s) => s['status'] == 'لم تُعقد').length;
 
   Widget _statPill(String label, String value) {
     return Row(
@@ -422,7 +431,9 @@ class _CohortSessionHistoryViewState extends State<CohortSessionHistoryView> {
     } else if (status.contains('متأخر')) {
       statusColor = const Color(0xFFF59E0B);
     } else if (status.contains('غائب')) {
-      statusColor = const Color(0xFF6B7280);
+      statusColor = const Color(0xFFF87171);
+    } else if (status.contains('لم تُعقد')) {
+      statusColor = Colors.white54;
     } else {
       statusColor = _brightCyan;
     }
