@@ -1,5 +1,6 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:pindo_future_mobile/core/notifications/notification_center.dart';
 import 'package:pindo_future_mobile/features/support/presentation/support_screens.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 
@@ -72,10 +73,25 @@ class _InstitutionDashboardScreenState extends State<InstitutionDashboardScreen>
   int _index = 0;
   final Set<int> _visited = {0};
 
+  /// What a tapped notification can open here.
+  late final DashboardActions _actions = DashboardActions(openTab: (index) {
+    if (!mounted) return;
+    _go(index);
+    _load(quiet: true);
+  });
+
   @override
   void initState() {
     super.initState();
+    NotificationCenter.instance?.dashboard = _actions;
     _load();
+  }
+
+  @override
+  void dispose() {
+    final center = NotificationCenter.instance;
+    if (center != null && identical(center.dashboard, _actions)) center.dashboard = null;
+    super.dispose();
   }
 
   Future<void> _load({bool quiet = false}) async {

@@ -2,6 +2,7 @@ import 'dart:async';
 import '../../../../../core/theme/app_theme.dart';
 import '../../../../institutions/presentation/screens/languages_academies_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:pindo_future_mobile/features/classroom/presentation/live_class_route.dart';
 import '../../../../../core/network/api_client.dart';
 import '../../../../auth/data/datasources/auth_local_datasource.dart';
 import '../../../../../core/widgets/pindo_brand_logo.dart';
@@ -62,6 +63,16 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
   final ApiClient _apiClient = ApiClient();
   static final Listenable _noNotifications = ChangeNotifier();
 
+  /// What a tapped notification can open here.
+  late final DashboardActions _actions = DashboardActions(
+    openTab: (index) {
+      if (!mounted) return;
+      setState(() => _currentTabIndex = index);
+      _loadDashboardData();
+    },
+    openRecording: _openProtectedRecording,
+  );
+
   @override
   void initState() {
     super.initState();
@@ -72,6 +83,7 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
     });
     // "Join now" from a live-class alert (banner, tray or browser notification) opens the classroom.
     NotificationCenter.instance?.joinLiveHandler = _joinClassroom;
+    NotificationCenter.instance?.dashboard = _actions;
   }
 
   @override
@@ -79,6 +91,7 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
     _notificationSyncTimer?.cancel();
     final center = NotificationCenter.instance;
     if (center != null && center.joinLiveHandler == _joinClassroom) center.joinLiveHandler = null;
+    if (center != null && identical(center.dashboard, _actions)) center.dashboard = null;
     super.dispose();
   }
 
@@ -144,7 +157,7 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
     );
 
     Navigator.of(context).push(
-      MaterialPageRoute(
+      LiveClassRoute(
         builder: (_) => LiveClassroomScreen(
           sessionId: cleanId,
           roomTitle: 'Live Classroom ($cleanId)',

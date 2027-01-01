@@ -1,5 +1,6 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:pindo_future_mobile/core/notifications/notification_center.dart';
 import 'package:pindo_future_mobile/core/errors/exceptions.dart';
 import 'package:pindo_future_mobile/core/constants/api_constants.dart';
 import 'package:pindo_future_mobile/core/network/api_client.dart';
@@ -39,9 +40,24 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   static const Color _brightCyan = Color(0xFF00E5FF);
   static const Color _neonGreen = Color(0xFF10B981);
 
+  /// What a tapped notification can open here.
+  late final DashboardActions _actions = DashboardActions(openTab: (index) {
+    if (!mounted) return;
+    setState(() => _selectedTab = index);
+    _fetchDashboardData();
+  });
+
+  @override
+  void dispose() {
+    final center = NotificationCenter.instance;
+    if (center != null && identical(center.dashboard, _actions)) center.dashboard = null;
+    super.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
+    NotificationCenter.instance?.dashboard = _actions;
     _dashboard = AdminDashboardModel.empty();
     _fetchDashboardData();
   }
