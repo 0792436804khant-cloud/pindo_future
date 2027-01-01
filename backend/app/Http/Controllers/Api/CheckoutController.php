@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\CohortMember;
 use App\Models\Course;
 use App\Models\Enrollment;
 use App\Models\Order;
@@ -186,11 +187,15 @@ class CheckoutController extends Controller
         $user = $request->user();
         $cases = app(SupportCaseService::class);
 
+        $memberships = CohortMember::where('student_id', $user->id)->get()->keyBy('cohort_id');
+
         $orders = Order::where('user_id', $user->id)
             ->with(['course.teacher:id,name', 'cohort.teacher:id,name', 'classroomSession:id,title', 'supportCases'])
             ->orderBy('created_at', 'desc')
             ->get()
-            ->map(function (Order $order) use ($cases) {
+            ->map(function (Order $order) use ($cases, $memberships) {
+                $order->setRelation('membership', $memberships->get($order->cohort_id));
+                $over = $order->subscriptionIsOver();
                 $case = $order->supportCases->sortByDesc('id')->first();
 
                 return [
@@ -213,9 +218,11 @@ class CheckoutController extends Controller
                     'credited_days' => $order->credited_days,
                     'refunded_amount' => (float) $order->refunded_amount,
                     'case' => $case ? SupportCasePresenter::summary($case) : null,
-                    // Empty when there is nothing to complain about (or a complaint is already open).
-                    'complaint_reasons' => $case?->isOpen() ? [] : SupportCasePresenter::options($cases->reasonsFor($order)),
+                    // Empty when there is nothing to complain about (or a complaint is already open). A payment
+                    // whose subscription is over offers its renewal instead.
+                    'complaint_reasons' => $over || $case?->isOpen() ? [] : SupportCasePresenter::options($cases->reasonsFor($order)),
                     'subscription_ends_at' => $order->subscription_ends_at?->toIso8601String(),
+                    'subscription_over' => $over,
                     // What was bought: a course or a cohort. Both can be deleted since.
                     'course' => [
                         'id' => $order->course_id ?? $order->cohort_id ?? 0,

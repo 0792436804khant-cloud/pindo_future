@@ -141,6 +141,23 @@ class Order extends Model
         return $this->classroomSession ? "{$this->classroomSession->title}، {$title}" : $title;
     }
 
+    /**
+     * This payment was accepted, its subscription ran, and it is over: what is due now is a renewal,
+     * not a complaint. Set the `membership` relation first when asking for many orders.
+     */
+    public function subscriptionIsOver(): bool
+    {
+        if ($this->status !== self::STATUS_COMPLETED || ! $this->cohort_id || $this->classroom_session_id) {
+            return false;
+        }
+        $member = $this->relationLoaded('membership')
+            ? $this->getRelation('membership')
+            : CohortMember::where('cohort_id', $this->cohort_id)->where('student_id', $this->user_id)->first();
+
+        return $member !== null && $member->status !== 'cancelled' && $member->hasEnded()
+            && ($this->decided_at ?? $this->created_at)->lt($member->ends_at);
+    }
+
     public function taughtBy(): ?User
     {
         return $this->cohort?->teacher ?? $this->course?->teacher;
