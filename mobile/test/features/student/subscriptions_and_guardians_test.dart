@@ -64,6 +64,47 @@ void main() {
     expect([live.cohortId, live.packageType, live.priceDzd], [11, PlatformPaymentConfig.packageLiveOnly, 2200]);
   });
 
+  testWidgets('an ended subscription asks for the renewal, not for a complaint', (tester) async {
+    final ended = StudentDashboardData.fromJson({
+      'student': {'id': 1, 'name': 'أمين', 'email': 'a@example.com'},
+      'subscriptions': <String, dynamic>{},
+      'ended_cohorts': [
+        for (final id in [21, 22])
+          {
+            'cohort_id': id, 'cohort_name': 'فوج $id', 'subject': 'الرياضيات', 'teacher_name': 'الأستاذ', 'package_type': 'full_bundle',
+            'ends_at': '2026-12-29', 'receipt_pending': id == 22,
+            'renewal': {'sells_live': false, 'sells_library': false, 'sells_bundle': true, 'bundle_price': 3500, 'included_sessions_count': 8},
+          },
+      ],
+    });
+    expect(ended.toRenew.length, 2);
+    await _pump(
+      tester,
+      StudentSubscriptionsTab(
+        dashboardData: ended,
+        onOpenCohortsExplorer: () {},
+        loadOrders: () async => [
+          {
+            'id': 5, 'cohort_id': 21, 'order_number': 'ORD_1', 'amount': '3500.00', 'status': 'completed', 'package_type': 'full_bundle',
+            'subscription_over': true, 'complaint_reasons': <dynamic>[], 'course': {'title': 'فوج 21'},
+          },
+        ],
+      ),
+    );
+    expect(find.textContaining('انتهى اشتراكك يوم 2026-12-29'), findsOneWidget);
+    expect(find.textContaining('وصلك قيد المراجعة'), findsOneWidget);
+    expect(find.text('انتهى الاشتراك'), findsOneWidget);
+    expect(find.textContaining('مقبول ومفعل'), findsNothing);
+    expect(find.textContaining('مشكلة'), findsNothing);
+    expect(find.text('لا توجد اشتراكات نشطة حالياً'), findsNothing);
+    expect(find.byKey(const Key('renew_button_22')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('renew_button_21')));
+    await tester.pumpAndSettle();
+    final modal = tester.widget<SubscriptionPackageModal>(find.byType(SubscriptionPackageModal));
+    expect([modal.cohortId, modal.currentPackageType, modal.offers.bundle], [21, 'full_bundle', 3500]);
+  });
+
   testWidgets('a library-only cohort does not offer live sessions alone', (tester) async {
     await _pump(tester, StudentSubscriptionsTab(dashboardData: dashboard, onOpenCohortsExplorer: () {}, loadOrders: () async => []));
 
