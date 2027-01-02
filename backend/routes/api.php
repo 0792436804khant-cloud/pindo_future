@@ -350,6 +350,8 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/cohort-join-requests/{joinRequest}/reject', [\App\Http\Controllers\Api\CohortJoinRequestController::class, 'reject'])->whereNumber('joinRequest')->name('api.v1.cohort_join_requests.reject');
     Route::post('/cohorts/{cohort}/free-review', [\App\Http\Controllers\Api\FreeCohortController::class, 'request'])->whereNumber('cohort')->middleware('throttle:10,1,free-review')->name('api.v1.cohorts.free_review.request');
     Route::post('/cohorts/{cohort}/free-review/accept-terms', [\App\Http\Controllers\Api\FreeCohortController::class, 'acceptTerms'])->whereNumber('cohort')->name('api.v1.cohorts.free_review.accept_terms');
+    Route::post('/student/photo', [\App\Http\Controllers\Api\Student\StudentPhotoController::class, 'store'])->middleware('throttle:20,60,student-photo')->name('api.v1.student.photo.store');
+    Route::delete('/student/photo', [\App\Http\Controllers\Api\Student\StudentPhotoController::class, 'destroy'])->name('api.v1.student.photo.destroy');
     Route::get('/student/guardians', [\App\Http\Controllers\Api\Student\GuardianController::class, 'index'])->name('api.v1.student.guardians.index');
     Route::delete('/student/guardians/{guardianId}', [\App\Http\Controllers\Api\Student\GuardianController::class, 'destroy'])->whereNumber('guardianId')->name('api.v1.student.guardians.destroy');
     Route::get('/student/payment-account', \App\Http\Controllers\Api\Student\PaymentAccountController::class)->name('api.v1.student.payment_account');

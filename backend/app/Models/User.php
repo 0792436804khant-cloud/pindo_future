@@ -59,6 +59,7 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
         'two_factor_secret',
         'two_factor_recovery_codes',
         'guardian_link_code', // secret: whoever has it can follow the student
+        'avatar_path', // the student's photo: only their own dashboard returns it
     ];
 
     /**

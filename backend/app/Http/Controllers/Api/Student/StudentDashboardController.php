@@ -13,6 +13,7 @@ use App\Models\SessionRecording;
 use App\Models\StudyCohort;
 use Carbon\Carbon;
 use App\Services\Cohorts\ExtraSessionService;
+use App\Services\Profiles\StudentPhotoService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -327,6 +328,10 @@ class StudentDashboardController extends Controller
                         'guardian_link_code' => $user->guardian_link_code,
                         // Older apps show this field: it is the same secret code.
                         'family_code' => $user->guardian_link_code,
+                        'avatar_url' => StudentPhotoService::url($user),
+                        'wilaya' => $user->wilaya,
+                        'academic_level' => $user->academic_level,
+                        'stream' => $user->stream,
                     ],
                     'next_session' => $nextSessionData,
                     'subscriptions' => [
