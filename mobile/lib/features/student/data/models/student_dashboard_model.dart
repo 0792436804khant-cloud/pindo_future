@@ -374,6 +374,12 @@ class StudentProfile {
   final String? guardianLinkCode;
   final String? familyCode;
 
+  /// The student's own photo, and what they gave at registration (null when not given).
+  final String? avatarUrl;
+  final int? wilaya;
+  final String? academicLevel;
+  final String? stream;
+
   const StudentProfile({
     required this.id,
     required this.name,
@@ -382,6 +388,10 @@ class StudentProfile {
     this.studentId,
     this.guardianLinkCode,
     this.familyCode,
+    this.avatarUrl,
+    this.wilaya,
+    this.academicLevel,
+    this.stream,
   });
 
   factory StudentProfile.fromJson(Map<String, dynamic> json) {
@@ -393,6 +403,10 @@ class StudentProfile {
       studentId: json['student_id'] as String?,
       guardianLinkCode: json['guardian_link_code'] as String?,
       familyCode: json['family_code'] as String?,
+      avatarUrl: json['avatar_url']?.toString(),
+      wilaya: json['wilaya'] is num ? (json['wilaya'] as num).toInt() : null,
+      academicLevel: json['academic_level']?.toString(),
+      stream: json['stream']?.toString(),
     );
   }
 }
