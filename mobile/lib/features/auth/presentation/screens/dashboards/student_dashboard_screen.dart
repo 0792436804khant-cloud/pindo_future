@@ -443,6 +443,7 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
                   // Tab 4: حسابي (My Account)
                   StudentMyAccountTab(
                     dashboardData: _dashboardData,
+                    onPhotoChanged: _loadDashboardData,
                     onOpenAccountSettings: () => UserAccountSettingsModal.show(
                       context,
                       user: widget.user,
