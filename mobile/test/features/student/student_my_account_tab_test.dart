@@ -121,7 +121,7 @@ void main() {
     expect(find.textContaining('قسنطينة'), findsOneWidget);
     expect(find.text('3 ثانوي • رياضيات'), findsOneWidget);
     expect(find.text('75%'), findsOneWidget);
-    expect(find.text('3 من 4 حصة'), findsOneWidget);
+    expect(find.text('حضرت 3 من 4'), findsOneWidget);
     expect(find.text('15'), findsOneWidget);
     expect(find.text('من 16 حصة'), findsOneWidget);
     expect(find.text('متاحة'), findsOneWidget);
@@ -149,8 +149,12 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('حُفظت صورتك.'), findsOneWidget);
-    expect((photo(tester)! as NetworkImage).url, endsWith('photo-x.png'));
+    expect(photo(tester), isA<MemoryImage>(), reason: 'no flash while the saved file loads');
     expect(changed, 1);
+
+    // Another photo saved from another phone replaces it.
+    await open(tester, _data(student: {'avatar_url': 'https://example.com/other.png'}));
+    expect((photo(tester)! as NetworkImage).url, endsWith('other.png'));
   });
 
   testWidgets('a refused photo brings the previous one back and says why', (tester) async {
@@ -158,7 +162,7 @@ void main() {
     await choose(tester, 'التقاط صورة جديدة بالكاميرا');
     expect(picks, [true]);
 
-    api.answer.completeError(ServerException(message: 'حجم الصورة يجب ألا يتجاوز 6 ميغا.', statusCode: 422));
+    api.answer.completeError(const ServerException(message: 'حجم الصورة يجب ألا يتجاوز 6 ميغا.', statusCode: 422));
     await tester.pump();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));

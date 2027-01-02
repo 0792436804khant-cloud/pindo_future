@@ -42,9 +42,9 @@ class _StudentMyAccountTabState extends State<StudentMyAccountTab> {
   static const Color _electricPurple = Color(0xFF7C4DFF);
   static const Color _deepIndigo = Color(0xFF311B92);
 
-  /// The photo saved on the server, and the chosen one while it is being sent.
+  /// The photo saved on the server, and the one chosen here (kept on screen once it is saved).
   late String? _photoUrl = widget.dashboardData.student.avatarUrl;
-  Uint8List? _sendingPhoto;
+  Uint8List? _chosenPhoto;
   bool _photoBusy = false;
   late final StudentPhotoApi _photoApi = widget.photoApi ?? StudentPhotoApi();
 
@@ -52,7 +52,10 @@ class _StudentMyAccountTabState extends State<StudentMyAccountTab> {
   void didUpdateWidget(StudentMyAccountTab oldWidget) {
     super.didUpdateWidget(oldWidget);
     final url = widget.dashboardData.student.avatarUrl;
-    if (url != oldWidget.dashboardData.student.avatarUrl) _photoUrl = url;
+    if (url != oldWidget.dashboardData.student.avatarUrl && url != _photoUrl) {
+      _photoUrl = url;
+      _chosenPhoto = null;
+    }
   }
 
   void _tell(String message, {bool error = false}) {
@@ -82,35 +85,35 @@ class _StudentMyAccountTabState extends State<StudentMyAccountTab> {
     }
     if (!mounted || bytes == null || bytes.isEmpty) return;
     final chosen = bytes;
-    await _savePhoto(() async {
-      setState(() => _sendingPhoto = chosen);
-      return _photoApi.upload(chosen);
-    }, 'حُفظت صورتك.');
+    await _savePhoto(chosen, () => _photoApi.upload(chosen), 'حُفظت صورتك.');
   }
 
-  Future<void> _removePhoto() => _savePhoto(() async {
+  Future<void> _removePhoto() => _savePhoto(null, () async {
         await _photoApi.remove();
         return null;
       }, 'أُزيلت صورتك.');
 
-  Future<void> _savePhoto(Future<String?> Function() send, String done) async {
+  Future<void> _savePhoto(Uint8List? chosen, Future<String?> Function() send, String done) async {
     if (_photoBusy) return;
-    setState(() => _photoBusy = true);
+    final previous = _chosenPhoto;
+    setState(() {
+      _photoBusy = true;
+      if (chosen != null) _chosenPhoto = chosen;
+    });
     try {
       final url = await send();
       if (!mounted) return;
-      setState(() => _photoUrl = url);
+      setState(() {
+        _photoUrl = url;
+        _chosenPhoto = chosen;
+      });
       _tell(done);
       widget.onPhotoChanged?.call();
     } catch (e) {
+      if (mounted) setState(() => _chosenPhoto = previous);
       _tell(institutionErrorMessage(e), error: true);
     } finally {
-      if (mounted) {
-        setState(() {
-          _sendingPhoto = null;
-          _photoBusy = false;
-        });
-      }
+      if (mounted) setState(() => _photoBusy = false);
     }
   }
 
@@ -223,7 +226,7 @@ class _StudentMyAccountTabState extends State<StudentMyAccountTab> {
           ),
           const SizedBox(height: 4),
           const Text(
-            'بياناتك، ومواظبتك على الحصص، وإعدادات حسابك.',
+            'بياناتك، ومواظبتك على الحصص، وإعدادات حسابك',
             style: TextStyle(color: Colors.white60, fontSize: 12, height: 1.4),
           ),
           const SizedBox(height: 18),
@@ -306,8 +309,8 @@ class _StudentMyAccountTabState extends State<StudentMyAccountTab> {
 
   // 1. Student Passport Card with Photo de Profil
   Widget _buildStudentPassportCard(StudentProfile student) {
-    final ImageProvider? photo = _sendingPhoto != null
-        ? MemoryImage(_sendingPhoto!)
+    final ImageProvider? photo = _chosenPhoto != null
+        ? MemoryImage(_chosenPhoto!)
         : (_photoUrl != null ? NetworkImage(_photoUrl!) as ImageProvider : null);
     final level = [student.academicLevel, student.stream].whereType<String>().where((v) => v.trim().isNotEmpty).join(' • ');
 
@@ -515,7 +518,7 @@ class _StudentMyAccountTabState extends State<StudentMyAccountTab> {
               value: attendance.totalSessions == 0 ? '—' : '${attendance.attendanceRate}%',
               subtitle: attendance.totalSessions == 0
                   ? 'لم تُعقد حصص بعد'
-                  : '${attendance.attendedSessions} من ${attendance.totalSessions} حصة',
+                  : 'حضرت ${attendance.attendedSessions} من ${attendance.totalSessions}',
             ),
           ],
         ),
@@ -715,7 +718,7 @@ class _StudentMyAccountTabState extends State<StudentMyAccountTab> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'يظهر اسمك «${student.name}» فوق الحصص والتسجيلات التي تشاهدها، فلا تنشرها.',
+                  'يظهر اسمك «${student.name}» فوق الحصص والتسجيلات التي تشاهدها، فلا تنشرها',
                   style: const TextStyle(color: Colors.white60, fontSize: 11.5, height: 1.5),
                 ),
               ],
